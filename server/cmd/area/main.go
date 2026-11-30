@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -66,6 +67,9 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		Addr:              httpAddr(),
 		Handler:           api.NewServer(checker, logger).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
+		// Bounds slow request bodies too; large enough for webhook payloads.
+		ReadTimeout: 30 * time.Second,
+		IdleTimeout: 120 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
@@ -92,19 +96,35 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
+// healthURL turns the listen address into the URL of the local health
+// endpoint. Listening on every interface (":8080", "0.0.0.0:8080",
+// "[::]:8080") is probed through the loopback address.
+func healthURL(listenAddr string) (string, error) {
+	host, port, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return "", fmt.Errorf("invalid AREA_HTTP_ADDR %q: %w", listenAddr, err)
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port) + "/health", nil
+}
+
 // runHealthcheck lets distroless images (no curl) report their health.
 func runHealthcheck(ctx context.Context) error {
-	addr := httpAddr()
-	if addr[0] == ':' {
-		addr = "127.0.0.1" + addr
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/health", nil)
+	url, err := healthURL(httpAddr())
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	// A local probe must never go through HTTP(S)_PROXY from the environment.
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
