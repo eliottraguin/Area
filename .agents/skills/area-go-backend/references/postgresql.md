@@ -1,23 +1,23 @@
-# PostgreSQL et migrations
+# PostgreSQL and Migrations
 
-## Modèle de données
+## Data model
 
-- Prendre PostgreSQL comme source des données persistantes. Reprendre le schéma et la version réellement utilisés. Le document d’architecture cible PostgreSQL 18 et décrit des POC sur PostgreSQL 17. Vérifier la version de Compose avant d’utiliser une fonctionnalité spécifique.
-- Modéliser comptes, abonnements, workflows et exécutions avec les relations, clés et contraintes adaptées. Utiliser JSONB pour les définitions ou paramètres variables quand le modèle le prévoit. Documenter le format et la lecture des données des versions antérieures.
-- Donner à chaque module la responsabilité de ses tables. Passer par son interface lorsqu’un autre module a besoin de données ou d’une action. Protéger les lectures et mutations privées avec des requêtes qui tiennent compte de l’identité et de la ressource.
+- Use PostgreSQL as the source for persistent data. Follow the schema and version in use. The architecture targets PostgreSQL 18 and describes prototypes on PostgreSQL 17. Check the Compose version before using version-specific features.
+- Model accounts, subscriptions, workflows, and runs with appropriate relationships, keys, and constraints. Use JSONB for variable definitions or parameters where the model calls for it. Document the format and how older data is read.
+- Give each module ownership of its tables. When another module needs data or an action, use the owner's interface. Scope private queries and mutations to the verified identity and resource.
 
-## Écrire SQL et Go avec pgx
+## Write SQL and Go with pgx
 
-- Réutiliser le pool pgx du processus. Paramétrer les requêtes, passer le contexte et traiter explicitement l’absence de ligne, les conflits attendus et les erreurs de lecture. Fermer les rows et contrôler leur erreur. Préférer une contrainte unique ou une opération atomique pour un invariant qui doit tenir sous concurrence.
-- Mettre les opérations indissociables sur le même handle de transaction, y compris l’insertion River avec InsertTx. Prévoir le rollback même après annulation du contexte de requête et vérifier le résultat du commit. Si l’issue du commit est incertaine, traiter une nouvelle tentative via un identifiant stable ou le mécanisme de déduplication prévu.
-- Faire une transaction courte. Quand le protocole impose de coordonner un rafraîchissement de jeton entre plusieurs workers, suivre le verrouillage ou la réservation retenue et borner l’appel distant. Définir les conditions d’échec et de reprise.
-- Écrire les requêtes dans la source prévue. Si sqlc est adopté, modifier ses fichiers SQL, puis régénérer avec la commande du dépôt. Vérifier les index utiles à partir des accès réels avant d’en ajouter.
+- Reuse the process's pgx pool. Parameterise queries, pass context, and handle missing rows, expected conflicts, and read errors. Close rows and check their error. Use a unique constraint or atomic operation for invariants that must hold under concurrency.
+- Use one transaction handle for operations that must succeed together, including River InsertTx. Ensure rollback can run after request cancellation and check the commit result. If the commit outcome is uncertain, make retries safe with a stable identifier or the agreed deduplication mechanism.
+- Keep transactions short. If multiple workers must coordinate a token refresh, use the agreed lock or reservation and bound the remote call. Define failure and recovery behaviour.
+- Write queries in their designated source. If the project uses sqlc, edit the SQL files and regenerate with the repository command. Check actual access patterns before adding indexes.
 
-## Faire évoluer et vérifier le schéma
+## Evolve and verify the schema
 
-- Utiliser l’outil de migration retenu, par exemple Goose ou golang-migrate selon le dépôt. Préserver les données existantes. Pour un déploiement avec rollback, prévoir une migration compatible avec les versions concernées : étendre, migrer les données, puis supprimer lors d’une livraison ultérieure. Vérifier les privilèges du rôle d’exécution et du rôle de migration.
-- Exécuter les migrations sur une base de test vide et sur un état représentatif avant changement. Pour une nouvelle contrainte ou transaction, vérifier avec PostgreSQL réel, y compris concurrence et rollback si pertinents.
-- Pour une sauvegarde ou une restauration, tenir compte des données sensibles et des jobs River inclus dans la base. Vérifier la récupération en environnement isolé et prévoir l’état des jobs susceptibles de repartir ainsi que la politique de rétention.
+- Use the selected migration tool, such as Goose or golang-migrate. Preserve existing data. For deployments that support rollback, keep affected versions compatible by expanding the schema, migrating the data, and removing old elements in a later release. Verify runtime and migration role privileges.
+- Run migrations on an empty test database and a representative pre-change database. Test new constraints or transactions against real PostgreSQL, including concurrency and rollback when relevant.
+- Account for sensitive data and River jobs when backing up or restoring the database. Verify recovery in an isolated environment, consider which jobs may restart, and document retention.
 
-- [ADR persistance d’AREA](https://github.com/eliottraguin/Area/blob/main/docs/adr/0002-persistence-engine.md)
+- [AREA persistence ADR](https://github.com/eliottraguin/Area/blob/main/docs/adr/0002-persistence-engine.md)
 - [pgxpool](https://pkg.go.dev/github.com/jackc/pgx/v5/pgxpool)

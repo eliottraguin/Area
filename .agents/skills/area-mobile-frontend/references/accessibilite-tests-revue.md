@@ -1,24 +1,24 @@
-# Accessibilité, traductions, tests et revue Android
+# Android Accessibility, Translations, Testing, and Review
 
-## Vérifier l’expérience réelle
+## Verify the user experience
 
-- Suivre la cible WCAG AA d’AREA. Donner aux contrôles des noms, rôles, états et valeurs accessibles. Accompagner la couleur des statuts d’un libellé, rendre les erreurs compréhensibles et annoncer les transitions importantes sans répéter chaque rafraîchissement.
-- Vérifier TalkBack : ordre de lecture, des intitulés explicites, navigation entre écrans, sélecteurs, états activés ou désactivés et retour du focus après un dialogue. Vérifier aussi les cibles tactiles, les contrastes, la police agrandie et l’affichage sur un écran étroit.
-- Utiliser les catalogues partagés pour les libellés, erreurs et annonces accessibles. Respecter les pluriels et formats de date. Vérifier FR/EN sur le parcours modifié et afficher les identifiants techniques avec des libellés adaptés quand ils sont visibles par l’utilisateur.
-- Pour l’audit d’accessibilité, consigner le périmètre, le dispositif de test, les constats et corrections. Indiquer les parcours restant à tester.
+- Follow AREA's WCAG AA target. Give controls accessible names, roles, states, and values. Accompany status colours with labels, make errors understandable, and announce important changes without repeating every refresh.
+- With TalkBack, verify reading order, clear labels, navigation between screens, selectors, enabled and disabled states, and focus restoration after dialogs. Check touch targets, contrast, enlarged text, and narrow layouts.
+- Use shared catalogues for labels, errors, and accessible announcements. Respect plural rules and date formats. Check French and English in the changed flow and label technical identifiers appropriately when users see them.
+- Record the accessibility audit scope, test setup, findings, and fixes. List flows that still need testing.
 
-## Choisir les vérifications utiles
+## Choose relevant checks
 
-| Changement | Preuve attendue |
+| Change | Expected verification |
 |---|---|
-| Écran ou navigation | Test ciblé sur les interactions réelles, état vide, erreur ou accès depuis le bouton Retour selon le diff. |
-| Adresse API ou session | Deux serveurs simulés ou contrôlés, changement d’adresse, session précédente écartée, et réponse tardive ignorée. |
-| Suivi ou mutation | Statut serveur, comportement pendant l’envoi, réponse de refus et état après une nouvelle lecture. |
-| Configuration native | Compilation, installation et exécution sur Android. Vérifier la redirection, la permission ou la dépendance modifiée. |
-| Accessibilité | Contrôles utiles accessibles avec TalkBack, ordre de lecture et rendu avec une taille de police agrandie. |
+| Screen or navigation | Targeted checks for real interactions, empty states, errors, or Back navigation, depending on the diff. |
+| API address or session | Switch between two mocked or controlled servers. Verify that the previous session is cleared and late responses are ignored. |
+| Monitoring or mutation | Check server status, pending behaviour, rejection, and the state after fetching again. |
+| Native configuration | Build, install, and run on Android. Verify the changed redirect, permission, or dependency. |
+| Accessibility | Check TalkBack access to relevant controls, reading order, and rendering with enlarged text. |
 
-- Lancer lint, contrôle TypeScript et tests via les scripts du workspace. Utiliser les outils déjà adoptés, par exemple React Native Testing Library pour les interactions et un dispositif natif pour les parcours complets. Ajouter un test quand il apporte une preuve absente de la suite existante.
-- En revue, présenter les régressions par impact. Relier chaque constat à un fichier et une ligne, une condition et un résultat observable. Exemple : après changement d’adresse, une réponse de l’ancien serveur met à jour la liste. Ignorer ces résultats et tester un changement pendant un chargement.
-- Donner le verdict, les commandes réellement exécutées et les écarts entre tests sur simulateur, appareil, API simulée et API réelle.
+- Run lint, TypeScript checks, and tests through the workspace scripts. Use existing tools, such as React Native Testing Library for interactions and a native setup for complete flows. Add a test when it covers a gap in the current suite.
+- In review, order regressions by impact. Give the file and line, condition, and observable result. For example, an old server response can update the list after the server address changes. Ignore stale results and test switching servers during a load.
+- Report the result, commands run, and differences between emulator and device checks and between mock and real APIs.
 
-- [React Native · Accessibilité](https://reactnative.dev/docs/accessibility)
+- [React Native accessibility](https://reactnative.dev/docs/accessibility)

@@ -1,15 +1,15 @@
-# Écrans, suivi des workflows et navigation React Native
+# React Native Screens, Workflow Monitoring, and Navigation
 
-## Construire les parcours d’AREA
+## Build AREA flows
 
-- Utiliser le routeur et le point d’entrée existants. Garder l’adresse du serveur, la connexion, la liste et les détails dans les écrans prévus. Après connexion ou changement de compte, vérifier la navigation Retour et l’accès direct aux écrans protégés.
-- Afficher la liste et le dernier statut des workflows à partir des réponses serveur. Distinguer la configuration activée ou désactivée de l’état d’une exécution. Présenter l’historique, les étapes et les erreurs effectivement prévues par le contrat et le jalon. Employer des libellés utiles même lorsque le serveur renvoie un état encore inconnu du client.
-- Lorsqu’une mutation d’activation ou de désactivation est au périmètre, envoyer l’action correspondant à l’intention. Indiquer l’envoi, rendre le contrôle indisponible pendant l’opération si nécessaire et mettre à jour l’écran avec la réponse confirmée. Pour une stratégie optimiste déjà adoptée, revenir à l’état cohérent si l’appel échoue.
-- Pour une exécution acceptée en asynchrone, représenter l’acceptation et la progression selon les états publiés par l’API. Ne présenter la réussite qu’à partir d’un état serveur correspondant. Laisser la création et la modification des étapes au builder web.
+- Use the existing router and entry point. Keep the server address, sign-in, list, and details in their designated screens. After sign-in or an account switch, check Back navigation and direct access to protected screens.
+- Display workflows and their latest status from server responses. Distinguish the enabled setting from execution status. Show history, steps, and errors according to the contract and milestone. Give useful labels to server states the client does not yet recognise.
+- When enable or disable is in scope, send the action the user chose. Indicate the pending state, disable the control during the operation where appropriate, and update it from the confirmed response. If the project uses optimistic updates, restore a consistent state after failure.
+- For asynchronously accepted runs, display acceptance and progress using API states. Show success once the server confirms it. Leave workflow creation and step editing to the web builder.
 
-## Gérer l’état et l’ergonomie native
+## Manage state and native interaction
 
-- Réutiliser le système de cache et les composants du dépôt. Garder les données serveur dans leur source commune et les valeurs de formulaire dans l’écran concerné. Annuler les requêtes ou ignorer les résultats obsolètes quand l’écran, le compte ou le serveur change.
-- Prévoir un rafraîchissement explicite et, si nécessaire, au retour au premier plan. Si un polling est requis, éviter les requêtes simultanées et l’arrêter quand l’écran perd le focus ou que l’état suivi est terminal, selon les conventions.
-- Vérifier le bouton Retour, le clavier logiciel, les zones sûres et le rendu sur un écran étroit. Utiliser des clés stables. Pour un historique long, utiliser une liste virtualisée si le projet en a besoin et respecter la pagination de l’API.
-- Donner aux erreurs récupérables un libellé et une action compréhensibles. Préserver une adresse ou une saisie utile si la connexion échoue, sans conserver de secret inutile.
+- Reuse the repository's cache and components. Keep server data in the shared source and form values in the relevant screen. Cancel requests or ignore stale results when the screen, account, or server changes.
+- Provide an explicit refresh and refresh on foreground return when needed. If polling is required, avoid overlapping requests. Follow project conventions for stopping when the screen loses focus or the run reaches a terminal state.
+- Check the Back button, on-screen keyboard, safe areas, and narrow screen layout. Use stable keys. For long histories, use a virtualised list if needed and respect API pagination.
+- Give recoverable errors clear labels and actions. Retain the address or useful inputs after a failed sign-in without keeping unnecessary secrets.

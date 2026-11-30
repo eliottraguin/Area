@@ -1,26 +1,26 @@
-# Vite, Caddy et Docker Compose
+# Vite, Caddy, and Docker Compose
 
-## Développement
+## Development
 
-- Identifier le gestionnaire, le workspace et les scripts exacts dans les manifestes et le lockfile. L’architecture prévoit pnpm workspaces. Si le workspace et le script existent, lancer par exemple `pnpm --filter <nom-du-paquet-web> run dev` depuis la racine.
-- Si Vite tourne dans un conteneur, vérifier l’interface d’écoute et le port publié. N’élargir l’écoute qu’au besoin du développement. Pour un problème de HMR derrière un proxy, vérifier d’abord la configuration en place, le port et le passage des WebSockets.
-- En développement, aligner la base URL du client et le proxy Vite sur le chemin exposé en production. La cible du proxy doit être joignable depuis le processus Vite. Une adresse DNS interne à Compose est utilisable par un service du réseau, tandis que le navigateur utilise une adresse qu’il peut résoudre, souvent un chemin de même origine comme `/api`.
-- Vérifier le préfixe public et le chemin attendu par Go/Chi avant de toucher à la réécriture du proxy. Contrôler une requête qui aboutit et la réponse d’une route API inexistante. Ne pas assouplir les restrictions d’hôte ou de CORS pour masquer une erreur de routage.
+- Identify the package manager, workspace, and exact scripts from the manifests and lockfile. The architecture plans pnpm workspaces. When the package and script exist, use a command such as `pnpm --filter <web-package-name> run dev` from the root.
+- If Vite runs in a container, verify the bind address and published port. Broaden the bind address only when development requires it. For HMR behind a proxy, check the existing configuration, port, and WebSocket forwarding first.
+- Align the client base URL and Vite proxy with the production path. The Vite process must reach the proxy target. Services on the Compose network can use its internal DNS, while browsers need a resolvable address, often a same-origin path such as `/api`.
+- Check the public prefix and the path Go and Chi expect before changing proxy rewrites. Verify a successful request and the response for an unknown API route. Preserve host and CORS restrictions while diagnosing routing.
 
 ## Production
 
-- Suivre la configuration web du dépôt. L’architecture prévoit un build statique Vite et l’image `area-web`, servie avec Caddy derrière la configuration Compose du projet. Lancer le script de build du paquet, vérifier `build.outDir` si redéfini (Vite utilise sinon `dist/`) puis servir ces fichiers via la configuration de production. Réserver `vite dev` au développement et `vite preview` à l’aperçu local du build.
-- Conserver la séparation des routes API et du repli de la SPA. Faire passer les chemins API et les autres endpoints explicites du projet avant le repli vers `index.html`. Vérifier aussi le chemin `/api` lui-même si le projet l’expose. Le proxy Caddy doit conserver ou retirer le préfixe conformément au contrat. Pour les fichiers JavaScript et CSS, vérifier le bon type de contenu et une réponse d’erreur pour un asset absent.
-- Si l’application est servie sous un sous-chemin, aligner `base` dans Vite, la base du routeur et le chemin servi par Caddy. S’en tenir aux paramètres existants pour un déploiement à la racine.
-- Considérer toute variable exposée par `VITE_*` comme publique. Vite remplace les variables utilisées côté client au build. Changer une variable Compose après compilation ne réécrit pas les fichiers statiques. Utiliser les chemins relatifs quand l’architecture prévue s’y prête et suivre le mécanisme de configuration publique déjà prévu.
+- Follow the repository's web configuration. The architecture plans a static Vite build and an `area-web` image served by Caddy through Compose. Run the package build and check `build.outDir` if overridden, otherwise use `dist/`. Serve those files with the production configuration. Use `vite dev` for development and `vite preview` to preview a local build.
+- Route API paths and other explicit endpoints before the SPA fallback to `index.html`. Check the bare `/api` path if exposed. Preserve or strip the prefix as the API contract requires. Verify JavaScript and CSS content types and the error response for missing assets.
+- When serving under a subpath, align Vite's `base`, the router base, and the Caddy path. For a root deployment, follow existing settings.
+- Treat exposed `VITE_*` variables as public. Vite replaces client-side values at build time. Changes to Compose variables after a build leave static files as built. Use relative paths where the architecture allows and follow the existing public configuration mechanism.
 
-## Vérifier le résultat servi
+## Verify the served application
 
-1. Compiler le paquet web avec son script réel. Pour un changement touchant le service web ou le Dockerfile, construire et lancer le service à partir des entrées Compose du dépôt lorsque l’environnement le permet.
-2. Ouvrir la page d’accueil et ouvrir puis recharger une route SPA imbriquée sur l’origine servie. Contrôler les assets de la page, leur type de contenu et les erreurs de console.
-3. Appeler une route API réelle puis une route API absente ou un cas d’erreur connu. Vérifier les statuts et le type de réponse. Une réponse HTML contenant le shell de la SPA sur ce préfixe indique une erreur de routage.
-4. Si l’environnement ne permet qu’un aperçu local, distinguer la validation du build de celle de l’intégration Caddy. Reporter la commande exécutée et le parcours réellement testé.
+1. Build the web package with its actual script. For hosting or Dockerfile changes, build and start the service using the repository's Compose configuration if available.
+2. Open the home page and load and reload a nested SPA route directly on the served origin. Check assets, content types, and console errors.
+3. Request an existing API route and an unknown route or known error case. Verify status and response type. An HTML response containing the SPA shell on the API prefix indicates a routing error.
+4. If only a local preview is available, report build validation separately from Caddy integration. Record the command and flow actually tested.
 
-- [Vite — Déploiement statique](https://vite.dev/guide/static-deploy.html)
-- [Vite — Variables et modes](https://vite.dev/guide/env-and-mode)
-- [Caddy — Routage des SPA](https://caddyserver.com/docs/caddyfile/patterns#single-page-apps-spas)
+- [Vite static deployment](https://vite.dev/guide/static-deploy.html)
+- [Vite environment variables and modes](https://vite.dev/guide/env-and-mode)
+- [Caddy SPA routing](https://caddyserver.com/docs/caddyfile/patterns#single-page-apps-spas)

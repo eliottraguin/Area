@@ -1,19 +1,19 @@
-# OpenAPI et session navigateur
+# OpenAPI and Browser Sessions
 
-## Client et contrat
+## Client and contract
 
-- Consulter les opérations OpenAPI et le client disponible sur la branche de travail. L’architecture prévoit `packages/api-client/` avec `openapi-typescript` et `openapi-fetch`, et `packages/i18n/` avec i18next. Vérifier les noms, scripts et imports dans les manifestes avant de les utiliser.
-- Réutiliser les opérations typées, leurs modèles d’erreur et la procédure de génération du dépôt. Traiter les champs facultatifs ou nuls, la pagination et les statuts selon le contrat. Garder les modèles de transport et le brouillon de l’interface distincts lorsqu’ils ont des formes différentes.
-- Signaler une route ou une opération manquante avec le besoin exact. Lorsque des réponses simulées sont nécessaires à un test ou à une démo demandée, les isoler et annoncer explicitement leur usage.
-- Limiter les mutations à l’intention de l’utilisateur. Suivre la stratégie de rafraîchissement du projet. Après un échec, conserver le brouillon et afficher un retour exploitable. Pour une exécution acceptée en asynchrone, afficher son état selon la réponse serveur et actualiser selon l’API disponible. Un statut `202` signifie que la demande a été acceptée.
+- Inspect the OpenAPI operations and the client on the working branch. The architecture plans `packages/api-client/` with `openapi-typescript` and `openapi-fetch`, and `packages/i18n/` with i18next. Check package names, scripts, and imports in the manifests.
+- Reuse typed operations, error models, and the repository's generation procedure. Handle optional or nullable fields, pagination, and statuses according to the contract. Keep transport models and UI drafts separate when they have different shapes.
+- Identify any missing route or operation and the specific requirement. When a requested test or demo needs mock responses, isolate them and state where they were used.
+- Limit mutations to what the user requested. Follow the project's refresh strategy. After failure, keep the draft and provide actionable feedback. For asynchronous runs, show the server-reported status and refresh as the API allows. A `202` response indicates acceptance.
 
-## Session et connexions
+## Sessions and connections
 
-- Suivre le flux de connexion, de déconnexion et d’expiration réellement branché sur l’API. L’architecture décrit des sessions opaques côté serveur et des flux OAuth/OIDC. Déduire le transport de session, les callbacks et les règles de redirection du contrat et du code actuels, en distinguant les prototypes.
-- Distinguer absence ou expiration de session, accès refusé et panne réseau selon les réponses et le flux réels. Éviter les boucles de redirection et limiter une éventuelle destination de retour aux chemins autorisés par l’application.
-- Laisser les autorisations et les règles métier au serveur. Considérer une garde de navigation comme une aide à l’interface. Suivre la convention de session du client existant et garder les secrets OAuth hors du navigateur, des configurations publiques, des URL applicatives, des logs et des fixtures partagées. Éviter de persister des jetons de session dans `localStorage` ou `sessionStorage`.
-- Lors d’une connexion à un fournisseur, utiliser le flux prévu par l’API et ses états de retour. Afficher l’état de la connexion renvoyé par le serveur. Vérifier la réussite, l’annulation ou l’erreur, puis le retour vers la page appropriée.
+- Follow the sign-in, sign-out, and expiry flows wired to the API. The architecture describes opaque server-side sessions and OAuth/OIDC flows. Determine session transport, callbacks, and redirect rules from the current contract and code, taking prototypes into account separately.
+- Distinguish missing or expired sessions, access denials, and network failures. Prevent redirect loops and constrain return destinations to paths the app allows.
+- Keep authorisation and business rules on the server. Use route guards to guide navigation. Follow the client's session conventions and keep OAuth secrets out of the browser, public configuration, application URLs, logs, and shared fixtures. Avoid persisting session tokens in `localStorage` or `sessionStorage`.
+- For provider connections, use the API flow and return states. Show connection status from the server. Verify success, cancellation, and errors, and check that the user returns to the appropriate page.
 
-## Vérifications ciblées
+## Targeted checks
 
-Tester les statuts réellement décrits par l’opération et le comportement de la vue. Pour une édition, vérifier au minimum la réponse acceptée, un rejet exploitable, l’absence de double envoi et le maintien des saisies après un échec. Pour un écran privé, vérifier l’accès direct avec et sans session ainsi que l’expiration pendant une action.
+Test the operation's documented statuses and their effect on the view. For edits, verify acceptance, actionable rejection, duplicate submission prevention, and input preservation on failure. For private screens, verify direct access with and without a session and expiry during an action.

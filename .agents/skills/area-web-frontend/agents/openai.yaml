@@ -1,10 +1,9 @@
 interface:
-  display_name: AREA · Frontend web
-  short_description: Frontend web AREA en React et Vite
-  default_prompt: Utilise $area-web-frontend pour développer et vérifier une fonctionnalité
-    du client web AREA.
-  icon_small: assets/icon.svg
-  icon_large: assets/icon.svg
+  display_name: "AREA Web Frontend"
+  short_description: "Build the AREA web client with React and Vite"
+  default_prompt: "Use $area-web-frontend to build and verify a feature in the AREA web client."
+  icon_small: "assets/icon.svg"
+  icon_large: "assets/icon.svg"
 policy:
   products:
   - chatgpt

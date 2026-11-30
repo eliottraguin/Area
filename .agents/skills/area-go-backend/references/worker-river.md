@@ -1,17 +1,17 @@
-# Worker asynchrone Go avec River
+# Asynchronous Go Workers with River
 
-## Câbler les rôles
+## Configure the roles
 
-- Identifier la configuration du client River côté producteur et celle du worker. Enregistrer les types de jobs et les workers au démarrage, configurer les files, capacités et délais via les mécanismes du dépôt. Utiliser des arguments typés, stables et réduits aux identifiants utiles. Vérifier le décodage des jobs déjà en attente lorsqu’un format évolue.
-- Lorsqu’un run doit exister avec son job, enregistrer l’événement ou le run, la déduplication et InsertTx dans la même transaction. Une fois le commit confirmé, rendre l’état d’acceptation visible. Vérifier que le rollback laisse absents les enregistrements dépendants et que le conflit de déduplication ne crée pas un nouveau run.
-- Appliquer le cycle de vie du processus worker. Démarrer River, cesser la consommation avec un délai borné à l’arrêt et fermer les dépendances ensuite. Utiliser le contexte du job. Pour les tâches périodiques, vérifier la stratégie de River et les garanties d’unicité qui restent à faire respecter par le produit.
+- Locate the River producer and worker configuration. Register job types and workers at startup. Configure queues, capacity, and timeouts using the repository mechanisms. Use typed, stable job arguments limited to the required identifiers. Check decoding of already queued jobs when the format changes.
+- When a run and job must exist together, record the event or run and deduplication state, and enqueue the job with InsertTx in the same transaction. Expose acceptance after confirming commit. Verify that rollback leaves no dependent records and that a duplicate event creates no new run.
+- Follow the worker lifecycle. Start River, stop consuming with a bounded shutdown deadline, then close dependencies. Use the job context. For recurring tasks, verify River's scheduling strategy and the uniqueness guarantees the product must enforce.
 
-## Exécuter, reprendre et rejouer
+## Run, resume, and replay
 
-- Charger l’état requis par identifiant et respecter la version du workflow attendue pour le run. Définir le sort d’un workflow désactivé après sa mise en file. Enregistrer les étapes terminées, puis reprendre au checkpoint suivant selon le modèle retenu.
-- Distinguer unicité du job et idempotence d’une réaction. Après un timeout ou un crash, une action distante peut déjà avoir eu lieu. Utiliser une clé d’idempotence prise en charge par le fournisseur ou une réconciliation. Documenter une stratégie conservatrice pour les résultats incertains.
-- Classer les erreurs, borner les retries et documenter les délais. Rendre les échecs et les tentatives visibles. Pour le rejeu de jobs épuisés, utiliser le mécanisme River retenu, conserver le lien au run d’origine et vérifier les droits et la reprise.
-- Tester un worker arrêté pendant l’insertion, la reprise au redémarrage, l’arrêt avec un job en cours, les livraisons répétées et les effets distants simulés selon le changement. Distinguer les jobs en attente des jobs interrompus et vérifier les délais observés avant de les documenter.
+- Load the required state by identifier and use the workflow version expected by the run. Define what happens when a queued workflow is disabled. Record completed steps and resume at the next checkpoint according to the agreed model.
+- Distinguish job uniqueness from reaction idempotency. After a timeout or crash, a remote action may already have occurred. Use a provider-supported idempotency key or reconciliation. Document conservative handling for uncertain outcomes.
+- Classify errors, bound retries, and document delays. Make failures and attempts visible. Use the agreed River mechanism to replay exhausted jobs, retain the link to the original run, and verify permissions and recovery.
+- Test enqueueing while a worker is stopped, recovery after restart, shutdown during a job, redelivery, and simulated remote effects where relevant. Distinguish queued and interrupted jobs and verify observed timings before documenting them.
 
-- [River · Insertion transactionnelle](https://riverqueue.com/docs/transactional-enqueueing)
-- [River · Retries](https://riverqueue.com/docs/job-retries)
+- [River transactional enqueueing](https://riverqueue.com/docs/transactional-enqueueing)
+- [River retries](https://riverqueue.com/docs/job-retries)

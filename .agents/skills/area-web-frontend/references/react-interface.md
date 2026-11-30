@@ -1,22 +1,22 @@
-# React, interface et builder AREA
+# React UI and the AREA Workflow Builder
 
-## Composants et état
+## Components and state
 
-- Séparer la présentation des détails du transport HTTP en réutilisant le client et les hooks du projet. Dériver les affichages calculables au rendu. Réserver les effets aux synchronisations avec une ressource externe et nettoyer les abonnements, délais ou requêtes concernés au changement de vue.
-- Initialiser les formulaires d’édition à partir du modèle reçu et conserver les champs qui doivent survivre à la sauvegarde. Identifier les éléments de liste avec un identifiant stable, y compris à la création ou lors d’un réordonnancement.
-- Conserver les filtres et paramètres dans l’URL quand le routeur et le parcours exigent une navigation partageable. Vérifier l’historique, les liens directs et la restauration au rechargement pour les écrans concernés.
+- Separate presentation from HTTP details using the project's client and hooks. Derive computable display values during render. Use effects to synchronise with external resources and clean up relevant subscriptions, timers, or requests when the view changes.
+- Initialise edit forms from the received model and preserve fields that must survive a save. Use stable list identifiers when creating or reordering items.
+- Keep filters and parameters in the URL when the router and flow require shareable navigation. Verify history, direct links, and state restoration after reload.
 
-## Builder de workflows
+## Workflow builder
 
-- Suivre la forme retenue dans l’architecture d’AREA. Présenter un déclencheur, une liste ordonnée d’étapes et, si elle existe, une condition avec deux branches sans imbrication ni fusion. Vérifier les limites exactes dans le contrat ou les critères du ticket avant de construire la représentation.
-- Charger les services, Actions et REActions depuis le catalogue exposé selon le contrat. Conserver leurs identifiants stables et distinguer leurs libellés des valeurs envoyées. En édition, signaler une option ou une connexion devenue indisponible et préserver les autres données du brouillon.
-- Permettre l’ajout, la suppression et le réordonnancement au clavier lorsque le parcours le demande. Après une action, placer le focus sur un élément pertinent et annoncer le résultat si le changement est invisible à un lecteur d’écran.
-- Vérifier le cycle complet d’une automatisation représentative. Choisir le déclencheur et les actions, ajouter une condition si la tâche la couvre, afficher les erreurs, enregistrer puis rouvrir l’automatisation et retrouver la même configuration. Pour un parcours d’édition, vérifier aussi les automatisations existantes.
+- Follow AREA's workflow model. Present one trigger, an ordered step list, and an optional condition with two branches that neither nest nor merge. Verify exact limits in the contract or acceptance criteria before implementing the representation.
+- Load services, Actions, and REActions from the declared catalogue. Keep stable identifiers and distinguish display labels from submitted values. During edits, flag unavailable options or connections and preserve the rest of the draft.
+- Support adding, removing, and reordering steps with the keyboard where the flow requires it. After an action, move focus to a relevant control and announce changes a screen reader would otherwise miss.
+- Verify a representative workflow end to end. Choose a trigger and actions, add a condition if in scope, check errors, save, reopen, and confirm the same configuration. For editing flows, check existing automations too.
 
-## Accessibilité et traductions
+## Accessibility and translations
 
-- Respecter la cible WCAG AA décrite par le projet. Employer des contrôles natifs quand ils conviennent, des noms accessibles pour les icônes interactives, des titres structurés et des descriptions d’erreur liées aux champs. Utiliser un indicateur visible en plus de la couleur pour les statuts.
-- Vérifier l’ordre de tabulation, le focus dans les dialogues et son retour à la fermeture. Tester le reflow à 320 px lorsque le builder ou la mise en page change. Pour un contrôle déplacé ou modifié, vérifier le parcours au clavier même si un audit automatique passe.
-- Suivre la convention du catalogue i18n pour les chaînes visibles et les noms accessibles. Passer par les mécanismes existants de pluriel et de formatage localisé. Vérifier les langues affectées, notamment les libellés longs, les validations et le changement de langue.
+- Follow the project's WCAG AA target. Use native controls where appropriate, accessible names for interactive icons, structured headings, and error descriptions associated with their fields. Use visible status indicators in addition to colour.
+- Check tab order, dialog focus, and focus restoration. Test reflow at 320 px when the builder or layout changes. Test changed controls with the keyboard even when automated checks pass.
+- Follow the project's i18n conventions for visible strings and accessible names. Use existing plural and locale formatting utilities. Verify affected languages, including long labels, validation, and switching languages.
 
-[Documentation React sur les effets](https://react.dev/learn/you-might-not-need-an-effect)
+[React documentation on effects](https://react.dev/learn/you-might-not-need-an-effect)

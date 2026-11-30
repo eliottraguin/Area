@@ -1,25 +1,25 @@
-# Revue, tests et livraison du backend
+# Backend Review, Testing, and Delivery
 
-## Examiner le comportement qui change
+## Review the changed behaviour
 
-| Axe | Vérifier selon le diff |
+| Area | Check as relevant to the diff |
 |---|---|
-| API | Routes montées, middlewares, autorisations, erreur JSON et conformité des réponses à OpenAPI. |
-| Données | Portée des lectures, contraintes, concurrence, atomicité entre écritures et file, compatibilité du schéma et des données existantes. |
-| Worker et moteur | Déduplication, contexte, checkpoints, délais, statut du run, reprises et effets externes en cas de retry. |
-| Exploitation | Configuration des rôles, migrations, démarrage et arrêt, visibilité de l’état, reproductibilité du build et traces sans secrets. |
+| API | Mounted routes, middleware, permissions, JSON errors, and OpenAPI response conformance. |
+| Data | Read scope, constraints, concurrency, atomic writes and enqueueing, and compatibility with the schema and existing data. |
+| Worker and engine | Deduplication, context, checkpoints, timeouts, run status, recovery, and retry side effects. |
+| Operations | Role configuration, migrations, startup and shutdown, status visibility, reproducible builds, and secret-free logs. |
 
-- Prioriser les constats qui affectent le produit. Pour chacun, indiquer gravité, fichier et ligne, conditions, impact et correction. Pour un risque conditionnel, préciser la preuve à chercher. Limiter le verdict au diff examiné.
-- Exemple : une route renvoie 202 avant un commit en échec. Le client voit une acceptation, alors que le run et le job peuvent manquer. Vérifier le retour d’erreur sur le routeur et l’absence de job après rollback en base de test.
+- Prioritise findings that affect the product. Give severity, file and line, conditions, impact, and a focused fix. For conditional risks, identify the evidence needed. Limit the verdict to the reviewed diff.
+- For example, a route returns 202 before a failed commit. The client sees acceptance even though the run and job may be missing. Verify the router returns an error and that no job survives rollback in a test database.
 
-## Tester à la bonne frontière
+## Test at the relevant boundary
 
-1. Lire les scripts du dépôt et exécuter gofmt sur les fichiers Go touchés, les tests du module, ainsi que le linter configuré ou go vet. Employer go test -race lorsque le changement porte sur l’état partagé et que l’environnement le permet.
-2. Tester les règles de workflow en unitaire, les échanges sur Chi avec httptest, les transactions et migrations sur PostgreSQL, les scénarios de reprise avec River. Utiliser les tests existants et ajouter un cas de régression lorsqu’une preuve manque.
-3. Pour un changement transversal, passer par une entrée réelle : créer un workflow, recevoir un événement, valider le commit, observer le job et lire le statut. Rejouer le cas d’échec que le diff peut introduire et vérifier les effets persistés.
+1. Read the repository scripts. Run gofmt on changed Go files, the module tests, and the configured linter or go vet. Use go test -race for changes to shared state when the environment supports it.
+2. Test workflow rules in unit tests, Chi HTTP exchanges with httptest, transactions and migrations with PostgreSQL, and recovery with River. Reuse existing tests and add regression coverage when the current suite leaves a gap.
+3. For cross-cutting changes, exercise a real entry point. Create a workflow, receive an event, verify the commit, observe the job, and read the status. Reproduce relevant failure cases and verify persisted effects.
 
-## Déployer les rôles de façon reproductible
+## Deploy the roles reproducibly
 
-- Suivre Compose et la CI du dépôt. Construire l’image serveur de la version et la démarrer dans les rôles api et worker. Vérifier le rôle de migration préalable et le routage exposé par Caddy lorsque ces éléments sont concernés. Vérifier la compatibilité avec l’image précédente si le déploiement est réversible.
-- Pour les tâches de santé, de version ou de livraison, vérifier les dépendances une par une : PostgreSQL, worker ou hooks, fournisseurs d’identité selon les critères retenus. Borner les sondes et exclure les données sensibles. Comparer la version attendue et l’état réellement déployé avant de confirmer une livraison.
-- Présenter les commandes exécutées, les observations et ce qui reste à vérifier. Identifier un projet uniquement au stade de prototype si le point d’entrée produit n’existe pas encore.
+- Follow the repository's Compose and CI setup. Build the release server image and start it in api and worker roles. Check the prerequisite migration role and Caddy routing when affected. Verify compatibility with the previous image if rollback is supported.
+- For health, version, or release work, check PostgreSQL, the worker or hooks, and identity providers individually as required. Bound checks and keep sensitive data out of their output. Compare the expected version with the running version before confirming delivery.
+- Report commands, observations, and outstanding checks. Identify prototype-only work if the product entry point does not yet exist.

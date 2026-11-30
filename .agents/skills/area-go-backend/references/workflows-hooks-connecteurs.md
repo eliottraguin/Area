@@ -1,14 +1,14 @@
-# Workflows, hooks et connecteurs
+# Workflows, Hooks, and Connectors
 
-## Définir et exécuter un workflow
+## Define and run a workflow
 
-- Valider les règles d’AREA au moment de l’enregistrement : un déclencheur, une séquence de réactions, au plus une condition à deux branches terminales, sans imbrication ni fusion. Laisser varier le nombre de réactions. Appliquer la politique du projet sur les branches vides.
-- Déclarer les sorties des nœuds. Vérifier qu’une référence vise une sortie déclarée et accessible sur le trajet d’exécution. Résoudre les valeurs comme des données. Définir le comportement en cas de valeur absente, de type invalide ou d’échec d’une étape.
-- Réutiliser les types et le registre de connecteurs. Générer le catalogue à partir de ces métadonnées, par exemple pour about.json si ce chemin est retenu. Conserver un identifiant stable par connecteur et décrire ses paramètres, sorties et autorisations.
+- Validate AREA's rules at save time. Support one trigger, a sequence of reactions, and at most one condition with two terminal branches that never nest or merge. Allow variable reaction counts. Apply the project's rule for empty branches.
+- Declare node outputs. Verify that references point to declared outputs available on the execution path. Resolve values as data. Define behaviour for missing values, invalid types, and failed steps.
+- Reuse connector types and the registry. Generate the catalogue from that metadata, for example as about.json if selected. Keep stable connector identifiers and document parameters, outputs, and permissions.
 
-## Détecter les événements et appeler les services
+## Detect events and call services
 
-- Pour un webhook, vérifier l’origine avec le mécanisme du fournisseur, valider le type d’événement et retrouver les workflows concernés. Pour le polling, persister le curseur par déclencheur, tenir compte de la pagination et limiter les appels selon le quota. Faire converger les deux modes vers la même déduplication transactionnelle.
-- Choisir une identité d’événement stable dans sa portée fournisseur et workflow. Enregistrer l’événement, le run et le job ensemble selon le modèle du projet. N’avancer le curseur qu’à partir d’un état durable, afin qu’une reprise permette d’observer les événements encore à traiter.
-- Garder les jetons et paramètres privés à la frontière du connecteur. Appliquer les permissions nécessaires, des délais et limites de réponse, puis traduire l’erreur du fournisseur pour le moteur. Traiter les quotas et les échecs temporaires en cohérence avec la politique de relance. Encadrer les destinations sortantes selon la politique du projet.
-- Vérifier le chemin complet sur un compte et un environnement de test autorisés. Simuler les cas de réponse tardive, erreur, doublon et perte de connexion. Comparer les vrais statuts et sorties exposés aux clients avec le contrat.
+- For webhooks, verify the source through the provider's mechanism, validate the event type, and locate affected workflows. For polling, persist a cursor per trigger, handle pagination, and stay within quotas. Use the same transactional deduplication for both approaches.
+- Choose a stable event identity scoped to the provider and workflow. Persist the event, run, and job together according to the project model. Advance the cursor only from durable state so recovery can find unprocessed events.
+- Keep tokens and private parameters within the connector boundary. Apply least privilege, timeouts, and response limits. Translate provider errors for the engine. Follow the retry policy for quotas and transient failures. Restrict outbound destinations according to project policy.
+- Verify the full flow with an authorised test account and environment. Simulate late responses, errors, duplicates, and lost connections. Compare actual statuses and outputs exposed to clients with the contract.

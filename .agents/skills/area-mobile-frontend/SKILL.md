@@ -1,35 +1,35 @@
 ---
 name: area-mobile-frontend
-description: "Développer, corriger, diagnostiquer et relire uniquement le client Android d’AREA en React Native, TypeScript et Expo. Utiliser pour les écrans et la navigation native, le suivi des workflows, les statuts et exécutions, l’activation ou désactivation, l’adresse configurable du serveur, OpenAPI, les sessions mobiles, les tests, l’accessibilité TalkBack, les traductions FR/EN et la construction ou l’installation d’un APK avec Expo et Gradle."
+description: "Build, fix, troubleshoot, and review AREA's Android client in React Native, TypeScript, and Expo. Use for screens and native navigation, workflow monitoring and run status, enable and disable actions, configurable server addresses, OpenAPI, mobile sessions, tests, TalkBack accessibility, French and English translations, and APK builds or installation with Expo and Gradle."
 ---
 
-# Frontend mobile d’AREA
+# AREA Mobile Frontend
 
-## Partir du client réellement livré
+## Start with the shipped client
 
-1. Lire les consignes du dépôt et le périmètre du jalon. Consulter le [choix d’architecture](https://github.com/eliottraguin/Area/blob/main/docs/technical_choices/architecture-choice.md), les ADR pertinents et le contrat OpenAPI de l’API Go + Chi. Les décisions d’équipe les plus récentes gouvernent le périmètre et les outils.
-2. Repérer le paquet Android, le manifeste, le lockfile, la configuration Expo, la navigation, le client HTTP, les traductions, les tests et la CI. Le monorepo prévoit mobile/, un client API et des traductions partagés. Vérifier leurs chemins réels et les versions avant d’ajouter une dépendance.
-3. Intervenir sur le frontend Android. Consulter l’API et les paquets partagés pour intégrer les écrans. Appliquer le périmètre retenu : le web construit les workflows, Android les consulte et les pilote. Pour le MVP convenu, raccorder Android après validation du parcours web et backend, avec adresse configurable, connexion locale, liste et dernier statut. L’historique détaillé, l’activation, la désactivation et OIDC rejoignent les jalons prévus par l’équipe.
+1. Read the repository instructions and milestone scope. Consult the [architecture decision](https://github.com/eliottraguin/Area/blob/main/docs/technical_choices/architecture-choice.md), relevant ADRs, and the OpenAPI contract of the Go and Chi API. Follow the team's latest decisions on scope and tooling.
+2. Locate the Android package, manifest, lockfile, Expo configuration, navigation, HTTP client, translations, tests, and CI. The monorepo plans a mobile/ app and shared API client and translations. Check actual paths and versions before adding a dependency.
+3. Work on the Android frontend. Consult the API and shared packages when integrating screens. The web client builds workflows. Android monitors and manages them. For the agreed MVP, connect Android after validating the web and backend flow, with a configurable server address, local sign-in, a list, and the latest status. Follow the team's milestones for detailed history, enable and disable actions, and OIDC.
 
-## Développer, diagnostiquer ou relire
+## Build, troubleshoot, or review
 
-- **Développer ou corriger.** Partir d’un parcours et d’une réponse API réelle ou simulée selon la tâche. Réutiliser les composants, styles, mécanismes de navigation et conventions TypeScript. Traiter chargement, état vide, erreur, accès refusé, succès et réessai. Vérifier le point d’entrée réellement utilisé et les états de l’application au retour d’arrière-plan.
-- **Diagnostiquer.** Suivre le trajet action → état React → requête → réponse → cache → rendu. Pour un problème Android, distinguer la navigation, l’URL effective, la configuration native, la connectivité et le build installé. Confirmer l’hypothèse par une observation ou un test.
-- **Relire.** Donner d’abord les constats étayés par gravité, avec fichier et ligne, prérequis, impact utilisateur et correction ciblée. Distinguer défaut confirmé, risque conditionnel et préférence de style. Examiner les parcours et l’APK touchés. Modifier le code si la demande porte aussi sur la correction.
+- **Build or fix.** Start with a user flow and a real or mocked API response, depending on the task. Reuse components, styles, navigation, and TypeScript conventions. Handle loading, empty, error, access denied, success, and retry states. Verify the active entry point and the app's state after it returns from the background.
+- **Troubleshoot.** Trace the action through React state, request, response, cache, and render. For Android issues, distinguish navigation, the effective URL, native configuration, connectivity, and the installed build. Confirm the cause with an observation or test.
+- **Review.** List findings by severity with file and line, preconditions, user impact, and a focused fix. Distinguish confirmed defects, conditional risks, and style preferences. Check affected flows and the APK. Edit the code when the request includes a fix.
 
-## Garanties à préserver
+## Preserve guarantees
 
-- Distinguer l’état de l’écran de l’état confirmé par le serveur. Empêcher la soumission multiple, traiter les réponses tardives et garder les données utiles après un échec.
-- Associer la session, les requêtes et le cache au serveur et au compte actifs. Garder les jetons hors du bundle, des URL, des journaux et des messages affichés.
-- Vérifier les interactions natives et les libellés accessibles, ainsi que les chaînes FR/EN du parcours. Tester sur Android et consigner exactement le type de build, l’appareil et le serveur utilisés.
+- Distinguish UI state from server-confirmed state. Prevent duplicate submissions, handle late responses, and retain useful data after failures.
+- Bind sessions, requests, and caches to the active server and account. Keep tokens out of the bundle, URLs, logs, and UI messages.
+- Verify native interactions, accessible labels, and French and English strings. Test on Android and record the exact build type, device, and server.
 
-## Références à charger selon la tâche
+## Load relevant references
 
-- [Écrans et navigation React Native](references/ecrans-react-native.md) pour les parcours, la consultation, le pilotage et les états d’interface.
-- [OpenAPI, réseau et sessions Android](references/api-reseau-session.md) pour l’adresse du serveur, le client typé, l’authentification et la cohérence du cache.
-- [Expo, Gradle et APK](references/expo-gradle-apk.md) pour la configuration native, le débogage et la livraison installable.
-- [Accessibilité, traductions et revue](references/accessibilite-tests-revue.md) pour TalkBack, FR/EN, le choix des tests et l’avis technique.
+- [React Native screens and navigation](references/ecrans-react-native.md) for user flows, monitoring, controls, and UI states.
+- [OpenAPI, networking, and Android sessions](references/api-reseau-session.md) for the server address, typed client, authentication, and cache consistency.
+- [Expo, Gradle, and APKs](references/expo-gradle-apk.md) for native configuration, debugging, and installable builds.
+- [Accessibility, translations, and review](references/accessibilite-tests-revue.md) for TalkBack, French and English, test selection, and technical review.
 
-## Terminer avec des preuves
+## Verify the result
 
-Exécuter les scripts pertinents du paquet mobile et les tests du parcours modifié. Si la tâche affecte le réseau, la navigation, la configuration native ou le build, privilégier une vérification sur un APK installé. Résumer le résultat, les commandes exécutées, l’environnement et toute preuve encore manquante.
+Run the relevant mobile package scripts and test the changed flow. For changes to networking, navigation, native configuration, or the build, prefer testing an installed APK. Report the result, commands, environment, and any remaining checks.

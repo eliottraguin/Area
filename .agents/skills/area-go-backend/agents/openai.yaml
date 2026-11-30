@@ -1,10 +1,9 @@
 interface:
-  display_name: Développeur backend Go · AREA
-  short_description: Développer AREA avec Go, Chi, River et PostgreSQL
-  default_prompt: Utilise $area-go-backend pour implémenter une route Chi qui enregistre
-    un run dans PostgreSQL et enfile son job River, puis teste l’API et le worker.
-  icon_small: assets/icon.svg
-  icon_large: assets/icon.svg
+  display_name: "AREA Go Backend"
+  short_description: "Build AREA with Go, Chi, River, and PostgreSQL"
+  default_prompt: "Use $area-go-backend to implement a Chi route that stores a run in PostgreSQL and enqueues its River job, then test the API and worker."
+  icon_small: "assets/icon.svg"
+  icon_large: "assets/icon.svg"
 policy:
   products:
   - chatgpt
