@@ -16,7 +16,7 @@
             golangci-lint
             sqlite
             postgresql
-            nodejs
+            nodejs_26
             pnpm
             gitleaks
             lefthook
