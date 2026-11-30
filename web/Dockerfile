@@ -15,6 +15,12 @@ COPY packages/api-client packages/api-client
 COPY web web
 RUN pnpm --filter @area/web run build
 
+
+FROM caddy:2-builder-alpine AS caddy
+RUN xcaddy build --output /usr/bin/caddy \
+      --replace golang.org/x/net=golang.org/x/net@v0.62.0
+
 FROM caddy:2-alpine
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/web/dist /srv
