@@ -1,0 +1,24 @@
+# Dependencies for the architecture POC (see docs/technical_choices/architecture-choice.md).
+# One PostgreSQL instance hosts every database: `area` for the async scenario, `area_mono` for the
+# modular monolith, and one database per microservice (identity, workflow, history).
+services:
+  postgres:
+    image: postgres:17
+    container_name: bench-arch-postgres
+    environment:
+      POSTGRES_USER: area
+      POSTGRES_PASSWORD: area
+      POSTGRES_DB: area
+    ports: ["55433:5432"]
+    volumes:
+      - ./initdb.sql:/docker-entrypoint-initdb.d/initdb.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U area"]
+      interval: 2s
+      retries: 30
+  nats:
+    image: nats:2
+    container_name: bench-arch-nats
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    ports: ["54222:4222"]
+    # The nats image has no shell, so no healthcheck: the bench retries the connection itself.
