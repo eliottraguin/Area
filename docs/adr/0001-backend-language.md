@@ -1,8 +1,23 @@
-# Choosing Go, Chi, and Huma for the AREA Backend
+# ADR-0001: Use Go for the AREA backend
+
+- **Status:** Accepted
+- **Date:** 2026-11-24
+- **Deciders:** AREA team (four people)
+
+## Context
 
 We are a team of four. Our backend must provide a shared API for the web and Android clients, detect events even when the clients are closed, and run the associated workflows. The brief requires at least five services and ten Actions and REActions combined. At least half of the services must require OAuth2 authorization. See the AREA brief, sections “Hooks”, “Clients & Server”, and “Deliverables and expectations”.
 
-## Prototype Comparison
+## Decision drivers
+
+- A shared API for the web and Android clients, testable against the OpenAPI contract.
+- Autonomous hooks that run while no client is open.
+- Calls to third-party services, including OAuth2.
+- An explicit workflow model.
+- A reproducible build with Docker Compose.
+- Learning a new technology as a team, while keeping getting started manageable.
+
+## Options considered
 
 We compared Go, Rust, and TypeScript in three spikes limited to 25 minutes each. We used the same target for all three. The server had to read its port from `PORT`, be able to listen on `8080`, and return exactly `{"status":"ok"}` for `GET /ping`.
 
@@ -25,7 +40,7 @@ PORT=8080 go run .
 
 In a second terminal, `curl -fsS http://localhost:8080/ping` should return `{"status":"ok"}`.
 
-## Why Go Fits AREA
+### Option A: Go
 
 - **A shared API for both clients.** We can use Chi to group related routes and use Huma v2 to document typed operations, including the route that exposes the catalogue of Services, Actions, and REActions. We can use `httptest` to check the actual responses against the OpenAPI contract, including errors. [Chi](https://github.com/go-chi/chi) · [Huma OpenAPI generation](https://huma.rocks/features/openapi-generation/) · [httptest](https://pkg.go.dev/net/http/httptest)
 - **Autonomous hooks.** We can use goroutines to detect events alongside the HTTP server and `context` to shut down those tasks cleanly. The engine controls the order of reactions within each workflow. We also need to decide how to identify and track events we have already processed, as the brief requires. [Goroutines](https://go.dev/doc/effective_go#goroutines) · [context](https://pkg.go.dev/context)
@@ -78,4 +93,20 @@ For AREA, we need to verify OAuth2 callback validation, limit the permissions we
 
 We chose **Go** because we wanted to learn a new technology as a team. We had all used TypeScript before, so it would have let us move faster at the start. Rust offered an opportunity to explore its optimization options, and we spent more time figuring out how to set up its server.
 
-For us, Go is the middle ground. It gives us a new technology to learn, and we got the first route working in 12 minutes with the standard library. We accept that getting up to speed will take longer than with TypeScript.
+For us, Go is the middle ground. It gives us a new technology to learn, and we got the first route working in 12 minutes with the standard library.
+
+## Consequences
+
+- **Positive:** the team learns a new technology; the prototype route needs only the standard library; `go build` produces a server executable.
+- **Negative / accepted trade-offs:** getting up to speed will take longer than with TypeScript.
+- **Follow-up actions:**
+  - Choose the OAuth2 library.
+  - Verify OAuth2 callback validation, limit the permissions we request, and protect the tokens stored for hooks.
+  - Decide how to identify and track events already processed.
+
+## References
+
+- AREA brief, sections "Hooks", "Clients & Server", and "Deliverables and expectations"
+- [Spike comparison](../spikes/DISTANCE.md)
+- [Go code](../spikes/Go/server.go) · [Rust code](../spikes/Rust/src/main.rs) · [TypeScript code](../spikes/Typescript/main.ts)
+- [ADR-0002: persistence engine](0002-persistence-engine.md)
