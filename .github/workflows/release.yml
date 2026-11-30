@@ -1,10 +1,15 @@
 name: Release
 
 # Pushing a tag vX.Y.Z publishes a GitHub release that references the images
-# CI already built for that commit (they are re-tagged, never rebuilt),
-# carries the installable APK, and lists the changelog since the previous tag.
+# CI already built and published for that commit (they are re-tagged, never
+# rebuilt), carries the installable APK signed with the release key, and
+# lists the changelog since the previous tag.
 #
 #   git tag -a v1.2.0 -m "v1.2.0" && git push origin v1.2.0
+#
+# Nothing is written (registry tag or release) before every check passed and
+# the APK is built, and every write is idempotent: re-running a failed job is
+# always safe.
 
 on:
   push:
@@ -20,7 +25,11 @@ concurrency:
 jobs:
   prepare:
     name: Prepare
+    if: github.repository == 'eliottraguin/Area'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       version-code: ${{ steps.version.outputs.code }}
@@ -28,6 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
       - name: The tag must point at a commit of main
         run: |
           git fetch origin main
@@ -35,6 +45,36 @@ jobs:
             echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Only main commits have published images."
             exit 1
           fi
+
+      - name: The release keystore must be configured
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::A release APK must be signed with the release key. Set the four ANDROID_* repository secrets (docs/guides/android.md#release-signing)."
+            exit 1
+          fi
+
+      - name: Wait for CI to pass on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 60); do
+            run=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?check_name=CI%20result" \
+              --jq '.check_runs | sort_by(.started_at) | last | "\(.status) \(.conclusion)"')
+            case "$run" in
+              "completed success") echo "CI passed on ${GITHUB_SHA}."; exit 0 ;;
+              "completed "*) echo "::error::CI result is '${run#completed }' on ${GITHUB_SHA}. Fix main, then tag a new commit."; exit 1 ;;
+            esac
+            echo "Waiting for CI on ${GITHUB_SHA} (${run:-not started}, ${attempt}/60)"
+            sleep 30
+          done
+          echo "::error::CI did not finish on ${GITHUB_SHA} within 30 minutes."
+          exit 1
+
       - name: Version and Android versionCode
         id: version
         run: |
@@ -42,38 +82,6 @@ jobs:
           IFS=. read -r major minor patch <<< "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "code=$(( major * 1000000 + minor * 1000 + patch ))" >> "$GITHUB_OUTPUT"
-
-  images:
-    name: Tag image ${{ matrix.image }}
-    needs: prepare
-    if: github.repository == 'eliottraguin/Area'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      matrix:
-        image: [area-server, area-web]
-    steps:
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Add the version tag to the image built for this commit
-        env:
-          IMAGE: ${{ matrix.image }}
-        run: |
-          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}"
-          # The tag may be pushed while CI is still publishing this commit.
-          for attempt in $(seq 1 40); do
-            docker buildx imagetools inspect "${repo}:${GITHUB_SHA}" > /dev/null 2>&1 && break
-            [ "$attempt" = 40 ] && { echo "::error::${repo}:${GITHUB_SHA} was never published. Did CI pass on main for this commit?"; exit 1; }
-            echo "Waiting for ${repo}:${GITHUB_SHA} (${attempt}/40)"
-            sleep 30
-          done
-          docker buildx imagetools create --tag "${repo}:${GITHUB_REF_NAME}" "${repo}:${GITHUB_SHA}"
 
   apk:
     name: Android APK
@@ -83,22 +91,28 @@ jobs:
       artifact-name: area-apk-release
       version: ${{ needs.prepare.outputs.version }}
       version-code: ${{ fromJSON(needs.prepare.outputs.version-code) }}
+      api-url: ${{ vars.AREA_PUBLIC_API_URL }}
+      require-release-signing: true
     secrets: inherit
 
   publish:
     name: Publish the release
-    needs: [prepare, images, apk]
+    needs: [prepare, apk]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      packages: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: area-apk-release
+          path: dist
+
       - name: Changelog since the previous release
-        id: changelog
         uses: orhun/git-cliff-action@a9a95522b26fe6403f7bb24031f21fb573d0f5ff # v4.9.1
         with:
           config: cliff.toml
@@ -106,16 +120,20 @@ jobs:
         env:
           OUTPUT: ${{ runner.temp }}/CHANGELOG.md
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: area-apk-release
-          path: dist
-
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the images of this commit with the version
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          for image in area-server area-web; do
+            repo="ghcr.io/${owner}/${image}"
+            docker buildx imagetools create --tag "${repo}:${GITHUB_REF_NAME}" "${repo}:${GITHUB_SHA}"
+          done
 
       - name: Release notes
         run: |
@@ -126,7 +144,7 @@ jobs:
             echo
             echo "## Images"
             echo
-            echo "Built once by CI from commit \`${GITHUB_SHA}\`; \`GET /version\` on the running server reports the same commit."
+            echo "Built once by CI from commit \`${GITHUB_SHA}\`. \`GET /version\` on the running server reports this commit."
             echo
             echo '```sh'
             for image in area-server area-web; do
@@ -138,7 +156,11 @@ jobs:
             echo
             echo "## Android"
             echo
-            echo "Install \`$(cd dist && ls ./*.apk | xargs -n1 basename)\` (checksums in \`SHA256SUMS\`)."
+            echo "Install \`$(cd dist && ls ./*.apk | xargs -n1 basename)\` (checksums in \`SHA256SUMS\`). Signed by:"
+            echo
+            echo '```'
+            cat dist/SIGNER.txt
+            echo '```'
           } >> "$notes"
           cat "$notes"
 
@@ -149,4 +171,5 @@ jobs:
           files: |
             dist/*.apk
             dist/SHA256SUMS
+            dist/SIGNER.txt
           fail_on_unmatched_files: true
