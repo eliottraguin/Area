@@ -1,0 +1,11 @@
+packages:
+  - web
+  - mobile
+  - packages/*
+
+# Dependency install scripts are denied unless listed here (supply-chain hardening).
+allowBuilds:
+  "@scarf/scarf": false # usage telemetry
+  lefthook: false # hooks are installed by the root `prepare` script instead
+  "@parcel/watcher": false # ships prebuilt binaries; the script only builds from source as a fallback
+
