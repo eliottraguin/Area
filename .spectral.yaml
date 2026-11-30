@@ -1,0 +1,9 @@
+# OpenAPI lint rules for api/openapi.yaml (run with `pnpm lint:api`).
+extends:
+  - spectral:oas
+rules:
+  # Every operation is generated into Go and TypeScript: ids must be stable.
+  operation-operationId: error
+  operation-operationId-unique: error
+  operation-tag-defined: error
+  oas3-unused-component: error
