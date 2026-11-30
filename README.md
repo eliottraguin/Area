@@ -1,81 +1,91 @@
-# Area
+# AREA
 
 [![CI](https://github.com/eliottraguin/Area/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/eliottraguin/Area/actions/workflows/ci.yml?query=branch%3Amain)
 
-Mirror Project Epitech Area
+AREA is an automation platform: users connect services (GitHub, Gmail…) and
+build workflows where an **Action** in one service triggers **REActions** in
+others, without any client being open. It is made of an application server,
+a web client and an Android client, sharing one API contract.
+
+> Epitech project. This repository is mirrored to the Epitech organisation.
+
+## Status
+
+Early stage. Available today:
+
+- the API contract with `GET /health` and `GET /version`, served and tested;
+- the Go server, the React web client and the Expo Android client, wired to
+  the generated API client;
+- CI, container images, releases with the APK, and security scanning.
+
+The architecture and its roadmap are in the
+[architecture choice](docs/technical_choices/architecture-choice.md).
+
+## Quick start
+
+Requirements: Go, Node.js 26, pnpm and Docker. Exact versions and
+installation steps are in the [development guide](docs/guides/development.md#1-prerequisites).
+
+```sh
+git clone git@github.com:eliottraguin/Area.git && cd Area
+pnpm install                            # dependencies + git hooks
+
+cd server && go run ./cmd/area api      # API on http://localhost:8080
+pnpm --filter @area/web dev             # web on http://localhost:5173 (other terminal)
+pnpm --filter @area/mobile start        # mobile with Expo (other terminal)
+```
+
+Check that the server answers:
+
+```sh
+curl localhost:8080/version
+```
+
+Run the production images instead:
+
+```sh
+docker build -t area-server:local server/
+docker build -t area-web:local -f web/Dockerfile .
+docker network create area
+docker run -d --name api --network area area-server:local
+docker run -d --name web --network area -p 8000:80 area-web:local
+# http://localhost:8000
+```
+
+## Common commands
+
+| Task | Command |
+| --- | --- |
+| Lint everything | `pnpm lint` and `golangci-lint run` in `server/` |
+| Type check the clients | `pnpm typecheck` |
+| Run the tests | `pnpm test` and `go test -race ./...` in `server/` |
+| Build the clients | `pnpm build` |
+| Regenerate code from the contract | `go generate ./...` in `server/` and `pnpm generate` |
+| Build the Android APK | `docker build -f mobile/android.Dockerfile --target apk --output type=local,dest=dist .` |
+| Publish a release | `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z` |
 
 ## Repository layout
 
 | Path | Content |
 | --- | --- |
-| `api/openapi.yaml` | The API contract. Written first; server and client code are generated from it. |
-| `server/` | Go application server (`area api`, later `area worker`). |
-| `web/` | React (Vite) web client, served by Caddy in the `area-web` image. |
-| `mobile/` | Expo Android client. |
-| `packages/api-client/` | TypeScript client generated from the contract, shared by both clients. |
-| `docs/` | ADRs, technical choices, security notes. |
+| [`api/openapi.yaml`](api/openapi.yaml) | the API contract, written before the code; server and client code are generated from it |
+| [`server/`](server/) | Go application server (`area api`; `area worker` to come) |
+| [`web/`](web/) | React (Vite) web client, served by Caddy in the `area-web` image |
+| [`mobile/`](mobile/) | Expo Android client |
+| [`packages/api-client/`](packages/api-client/) | TypeScript client generated from the contract, shared by both clients |
+| [`docs/`](docs/) | guides, architecture decisions, technical choices, security notes |
+| [`benchmarks/`](benchmarks/) | proofs of concept behind the technical choices |
+| [`.github/`](.github/) | CI/CD workflows and Dependabot |
 
-## Getting started
+## Documentation
 
-Requirements: Go (version in `server/go.mod`, fetched automatically by the Go
-toolchain), Node.js 26 (`.nvmrc`), pnpm (`npm i -g pnpm`; version
-in `package.json`), Docker. `nix develop` provides all of them.
-
-```sh
-pnpm install            # JavaScript dependencies + git hooks (lefthook)
-cd server && go run ./cmd/area api   # API on :8080
-pnpm --filter @area/web dev          # web client, proxies /api to :8080
-```
-
-## Changing the API
-
-1. Edit `api/openapi.yaml` and open a pull request with the contract alone.
-2. Regenerate: `go generate ./...` in `server/`, then `pnpm generate`. Commit the generated files.
-3. Implement the new `StrictServerInterface` method; the build fails until you do.
-4. Add a case to `server/internal/api/contract_test.go`: the test fails for any operation without one.
-
-A change that breaks existing clients fails CI until the pull request gets the `api:breaking` label.
-
-## Continuous integration
-
-Every pull request and every push to `main` runs [`ci.yml`](.github/workflows/ci.yml):
-
-| Job | What it checks |
+| Document | Read it to |
 | --- | --- |
-| Contract | Spectral lint of the description; generated Go and TypeScript code is up to date |
-| Contract breaking changes | `oasdiff` against the base branch (pull requests) |
-| Server | `golangci-lint` (module boundaries with `depguard`), tests with `-race` including the OpenAPI contract test, build |
-| Web client / Mobile client | lint, type check, tests, build (`vite build`, `expo export`) |
-| Secret scan | `gitleaks` over the full history |
-| Dependencies | `govulncheck`, `pnpm audit` (see [dependency scanning](docs/security/dependency-scanning.md)) |
-| Android APK | built in [`mobile/android.Dockerfile`](mobile/android.Dockerfile) when the mobile app changes |
-| Images | `area-server` and `area-web` built once, scanned with Trivy, and on `main` pushed to GHCR tagged with the commit SHA |
-| CI result | single status to require in branch protection |
-
-Images: `ghcr.io/eliottraguin/area-server:<commit sha>` and `ghcr.io/eliottraguin/area-web:<commit sha>`.
-
-### Releases
-
-```sh
-git tag -a v1.2.0 -m "v1.2.0" && git push origin v1.2.0
-```
-
-[`release.yml`](.github/workflows/release.yml) re-tags the images CI built for
-that commit as `v1.2.0` (no rebuild), builds the APK, and publishes a GitHub
-release with the changelog since the previous tag (`git cliff --unreleased`
-previews it). Commit messages follow Conventional Commits; the `commit-msg`
-hook enforces it.
-
-The APK is signed with the release keystore when the repository secrets
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
-`ANDROID_KEY_PASSWORD` are set, with the debug key otherwise. Build it locally:
-
-```sh
-docker build -f mobile/android.Dockerfile --target apk --output type=local,dest=dist .
-```
-
-### Git hooks
-
-Installed by `pnpm install`: `gitleaks` on staged changes, `gofmt`, linters on
-staged files, and the commit message format. CI runs the same checks, so
-skipping a hook (`LEFTHOOK=0`) only delays the failure.
+| [Development guide](docs/guides/development.md) | set up a machine, configure, run each part, run the checks |
+| [Building and running the images](docs/guides/building.md) | build the server binary and the images, run them, use the published ones |
+| [Android guide](docs/guides/android.md) | build, sign, install and check the APK |
+| [CI/CD guide](docs/guides/ci-cd.md) | understand the pipeline, publish a release, fix a failing job |
+| [Contributing](CONTRIBUTING.md) | branches, commits, hooks, API changes, dependencies |
+| [Dependency scanning](docs/security/dependency-scanning.md) | thresholds, reports, accepted findings |
+| [Architecture choice](docs/technical_choices/architecture-choice.md) | the overall design and why |
+| [Architecture decision records](docs/adr/) | each technical decision and its alternatives |
