@@ -1,0 +1,28 @@
+# Weekly update pull requests. Security updates for vulnerable dependencies
+# are opened immediately once "Dependabot security updates" is enabled in the
+# repository settings (Settings > Advanced Security).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: gomod
+    directory: /server
+    schedule: { interval: weekly }
+    groups:
+      go: { patterns: ["*"] }
+
+  - package-ecosystem: npm # covers the pnpm workspace through pnpm-lock.yaml
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      javascript:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: ["/server", "/web", "/mobile"]
+    schedule: { interval: weekly }

@@ -1,0 +1,73 @@
+name: Security scan
+
+# Daily: how a newly disclosed vulnerability reaches the team even when nobody
+# pushes. Re-scans the dependencies and the images currently published for
+# main; a failure opens (or updates) an issue labelled `security`.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    name: Dependencies
+    uses: ./.github/workflows/dependency-scan.yml
+
+  images:
+    name: Published image ${{ matrix.image }}
+    if: github.repository == 'eliottraguin/Area'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [area-server, area-web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image reference
+        id: ref
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.ref.outputs.ref }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          exit-code: "1"
+
+  report:
+    name: Open an issue on failure
+    needs: [dependencies, images]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create security --color B60205 --description "Vulnerability or secret finding" --force
+          title="Daily security scan failed"
+          existing=$(gh issue list --label security --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          body="The scheduled scan found a vulnerability above the threshold, or could not run: ${RUN_URL}
+          Triage it as described in docs/security/dependency-scanning.md (fix, or record an accepted finding)."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --label security --body "$body"
+          fi
