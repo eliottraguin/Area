@@ -13,8 +13,13 @@
           packages = with pkgs; [
             go
             gopls
+            golangci-lint
             sqlite
             postgresql
+            nodejs
+            pnpm
+            gitleaks
+            lefthook
           ];
         };
       });
