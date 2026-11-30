@@ -162,9 +162,14 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
           echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check -
           tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}" gitleaks
-      - name: Scan every commit
+      # Every commit reachable from the checked-out commit: on a pull request,
+      # the merge of the branch into main, i.e. exactly what would be merged.
+      # Without --log-opts gitleaks scans `--all` refs, so other people's
+      # branches (fetched by fetch-depth: 0) would fail this pull request.
+      # Accepted false positives are listed in .gitleaks.toml.
+      - name: Scan every commit of this change
         run: |
-          "${RUNNER_TEMP}/gitleaks" git --redact --verbose --no-banner .
+          "${RUNNER_TEMP}/gitleaks" git --log-opts="--full-history HEAD" --redact --verbose --no-banner .
 
   dependencies:
     name: Dependencies
