@@ -2,7 +2,7 @@
 
 This document is about how we split the product into deployable parts: which processes we run, how they communicate and who owns which data. It also records the decisions that follow from that choice: job queue, internal structure, repository layout, clients and deployment.
 
-The stack is already decided: Go for the server ([backend choice](backend-choice.md)), PostgreSQL through `pgx` ([persistence choice](persistence_choice.md)), React for the web client and Expo for the mobile client. The architecture must work with that stack. It does not reopen it.
+The target stack uses Go with Chi v5 and `net/http` for the HTTP API, River for background jobs, and PostgreSQL 18 through `pgx` for business data and the queue. The web client uses React, TypeScript and Vite. The Android client uses React Native and Expo. Docker Compose runs the stack, Caddy serves the web client and proxies `/api`, and the project builds the APK with Expo and Gradle. See the [Go ADR](../adr/0001-backend-language.md) and the [persistence ADR](../adr/0002-persistence-engine.md).
 
 ## 1. Context and forces
 
@@ -23,9 +23,9 @@ We are a team of four with three milestones: Plan (week 1), MVP (week 4) and Fin
 
 ### 1.2 What our selected features impose
 
-Our selection is SYS-SECRETS (1), SYS-RELEASE (2), SYS-HEALTH (1), SYS-BACKUP (2), SEC-GDPR (2), SEC-CRYPTO (2), ENG-TEMPLATES (3), ENG-ASYNC (3), ENG-ADR (1), ENG-RETRY (2) and ENG-ADMIN (2), for D = 21. The minimum is 2 × M = 8. Every feature is planned for the final delivery.
+Our 11 selected features total 21 points. Engineering contributes 11 points through ENG-TEMPLATES (3), ENG-ASYNC (3), ENG-RETRY (2), ENG-ADMIN (2) and ENG-ADR (1). Systems contributes 6 through SYS-RELEASE (2), SYS-BACKUP (2), SYS-HEALTH (1) and SYS-SECRETS (1). Security contributes 4 through SEC-GDPR (2) and SEC-CRYPTO (2). The final minimum for a team of four is 8 points. Every selected feature is planned for the final delivery.
 
-The MVP delivers a first subset: the common base, plus **SYS-SECRETS (1), ENG-ADR (1), SYS-HEALTH (1) and SYS-RELEASE (2)**, i.e. 5 points. SYS-SECRETS is set up from the first commit: the secret scan covers the whole history, so a secret committed in week 1 would later have to be revoked and the revocation proven. The subject also requires, at the MVP, "observable progress on at least one third of the selected catalogue points", i.e. at least 7 of our 21 points. The 5 delivered points are not enough on their own: §11 shows how the architecture provides the missing progress at almost no cost.
+The MVP targets a first subset of the common base and delivery of **SYS-SECRETS (1), ENG-ADR (1), SYS-HEALTH (1) and SYS-RELEASE (2)**, for 5 points. Set up SYS-SECRETS from the first commit, scan the full Git history and document revocation for any committed secret. At the MVP, the subject requires observable progress on at least one third of the selected catalogue points, or 7 of 21. The plan targets evidence for 10 points if ENG-ASYNC and ENG-RETRY can also be demonstrated (§11).
 
 The acceptance criteria below weigh the most on the architecture:
 
@@ -190,7 +190,7 @@ The "A2 design" column describes what we will build. The "A4 cost" column descri
 | Feature | A2 design (retained) | A4 additional cost |
 | --- | --- | --- |
 | **ENG-ASYNC** (3) | `POST` answers `202` once the run and its River job are committed. The `worker` executes, with `WORKER_CONCURRENCY`, `JobTimeout` and per-connector HTTP timeouts. POC: worker killed, 200 runs queued, 0 lost. River is an existing job queue, which satisfies "an existing broker or job queue". **With A2, most of this feature is delivered by the architecture itself.** | Satisfied too, but the broker must also be operated, backed up and health-checked. |
-| **ENG-RETRY** (2) | River retries a failed job a bounded number of times with growing delays: `MaxAttempts` and a `NextRetry` policy built from configuration (`RETRY_MAX_ATTEMPTS`, `RETRY_BASE_DELAY`), stated in the documentation before the evaluator provokes a failure. A retry resumes after the last checkpointed node, so finished nodes are never executed again. Each side-effecting REAction carries an idempotency key `run_id:node_id`, sent to the provider when its API accepts one and recorded with the checkpoint otherwise; the remaining window (crash between the third-party call and the checkpoint) is documented per connector. After the last attempt the job is `discarded` (River's dead letter state) and the run is marked failed with its last error; a view lists these runs and "replay" calls `JobRetry`. River lives in PostgreSQL, so retries need no broker and also work with both roles in one process (`area all`), as the criterion requires. ADR 0003 explains how retry, persistence and idempotence depend on each other. | A retry policy and a dead letter queue per consumer in the broker, and idempotency keys that must survive every hop between services. |
+| **ENG-RETRY** (2) | River retries a failed job a bounded number of times with growing delays: `MaxAttempts` and a `NextRetry` policy built from configuration (`RETRY_MAX_ATTEMPTS`, `RETRY_BASE_DELAY`), stated in the documentation before the evaluator provokes a failure. A retry resumes after the last checkpointed node, so finished nodes are never executed again. Each side-effecting REAction carries an idempotency key `run_id:node_id`, sent to the provider when its API accepts one and recorded with the checkpoint otherwise; the remaining window (crash between the third-party call and the checkpoint) is documented per connector. After the last attempt the job is `discarded` (River's dead letter state) and the run is marked failed with its last error; a view lists these runs and "replay" calls `JobRetry`. River lives in PostgreSQL, so retries need no broker and also work with both roles in one process (`area all`), as the criterion requires. The planned workflow-engine ADR records how retry, persistence and idempotence depend on each other (§11). | A retry policy and a dead letter queue per consumer in the broker, and idempotency keys that must survive every hop between services. |
 | **SEC-CRYPTO** (2) | Only the connections module reads or writes tokens. It encrypts them with AES-256-GCM (Go standard library), a random nonce per encryption, and the connection and user IDs as associated data, so a ciphertext copied onto another row is refused. Each value is stored as `key_id ‖ nonce ‖ ciphertext`. The key comes from the environment (SYS-SECRETS), never from the repository or the database; `api` and `worker` receive it, the `backup` container does not, so dumps only hold ciphertext (which also answers SYS-BACKUP's token criterion). Rotation: `TOKEN_KEYS` holds several keys and `TOKEN_KEY_ACTIVE` names the one used for new writes; a River job re-encrypts the old rows, and the old key is removed once none use it. A failed authentication tag marks the connection as broken and asks the user to reconnect, with no fallback. Tokens use the secret type of SYS-SECRETS, so they never reach the logs. | Better isolation (only the connections service holds the key), but every service that needs a token calls it over the network. |
 | **SYS-BACKUP** (2) | A `backup` container runs `pg_dump -Fc` on a schedule, encrypts the dump with `age`, and writes it to a host directory outside the database container. Each dump is checked (`pg_restore -f /dev/null`) to catch truncated archives. One script restores it. The dump also contains the queue: pending jobs come back on restore, which is safe because nodes are idempotent. The worst-case data loss equals the schedule interval. | N dumps not consistent with each other, plus the broker state; restoring one service can resurrect references that other services have deleted. |
 | **SEC-GDPR** (2) | Export: the privacy module reads every table through the other modules' ports and writes one JSON file. Deletion: one transaction with `ON DELETE CASCADE` (POC: 0 partial users), plus a River job **inserted in the same transaction** that revokes third-party tokens (RFC 7009 where the provider supports it; local destruction otherwise, documented per provider) and retries if the provider is down. Retention: a River periodic job deletes runs older than N days. Backups: deleted data disappears when the backup rotates (stated delay = backup retention). | A saga across 5 or more services; the POC shows partial deletion without an outbox, and the outbox has to be written for every service. |
@@ -201,9 +201,9 @@ The "A2 design" column describes what we will build. The "A4 cost" column descri
 
 | Item | A2 design |
 | --- | --- |
-| OpenAPI and contract test | One description served by `api`, with a browsable interface (how it is produced is still open, see §7.7). A test validates real responses against the description (`kin-openapi`), including errors. |
+| OpenAPI and contract test | Both clients use one versioned OpenAPI description served by `api`, with browsable documentation. `kin-openapi` checks real responses, including errors, and `oasdiff` checks for breaking changes in CI (§7.7). |
 | Sessions | Opaque session tokens stored in PostgreSQL, checked on every request. Logout, account deletion and admin disable all take effect immediately. |
-| Login and OAuth callbacks | The OAuth `state` is single-use and stored server-side (`UNIQUE`, `consumed_at`), PKCE is used on the web and in Expo (`expo-auth-session`), and redirect targets follow an exact allow list in configuration. This is ordinary hygiene for the common base, and most of what SEC-AUTH would demonstrate if we add it later (§11). |
+| Login and OAuth callbacks | Users sign in to AREA locally or through OIDC. OAuth2 grants authorize AREA's connectors to access external services. Redirect flows use server-side, single-use `state`, exact redirect allow lists and PKCE as required by the flow. `golang.org/x/oauth2` and `coreos/go-oidc` are the proposed Go libraries. SEC-AUTH remains an optional catalogue extension (§11). |
 | Service discovery (`about.json`) | Generated from the connector registry at startup, so there is no second hard-coded catalogue. |
 | Hooks | **Polling:** a River periodic job on the leader enqueues one polling job per active trigger, with a cursor stored per AREA. **Webhooks:** received by `api`, verified, then enqueued. **Deduplication:** `UNIQUE (area_id, external_id)`. |
 | Workflow engine | Runs in `worker`. Each node records its completion (checkpoint), so a re-delivered run resumes after the last finished node instead of replaying everything (see the POC, §9). |
@@ -215,7 +215,7 @@ The "A2 design" column describes what we will build. The "A4 cost" column descri
 
 The common base already needs durable background work, before ENG-ASYNC is delivered: polling hooks must be scheduled without a client open, and an accepted run must not vanish when the process restarts (POC A). The queue is therefore part of the MVP.
 
-The [persistence choice](persistence_choice.md) designed a hand-made `jobs` table with `FOR UPDATE SKIP LOCKED`. ENG-ASYNC asks for "an **existing** broker or job queue", and a table we write ourselves is hard to defend as existing. River uses the same mechanism (a PostgreSQL table claimed with `SKIP LOCKED`) as a maintained library, so it keeps the persistence choice without the hand-made part.
+The [persistence ADR](../adr/0002-persistence-engine.md) considered a hand-made `jobs` table with `FOR UPDATE SKIP LOCKED`. ENG-ASYNC calls for an existing queue, so the project uses River, a maintained PostgreSQL job queue. The API can persist the event, run and job in one PostgreSQL transaction through `InsertTx`, then confirm acceptance after the commit.
 
 | | River (PostgreSQL) | Hand-made table | Asynq (Redis) | NATS JetStream | RabbitMQ | Temporal |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -277,37 +277,42 @@ In every case the event goes through the same deduplicated insert, then a run jo
 
 ### 7.5 Repository layout
 
-**Monorepo**: `server/`, `web/`, `mobile/`, `packages/api-client/` (TypeScript client generated from the OpenAPI description with `openapi-typescript` and `openapi-fetch`, which work in both the browser and React Native), `packages/i18n/` (i18next catalogs shared by both clients), `deploy/`, `docs/`. The JavaScript side uses pnpm workspaces. A change to the contract and its two clients lands in one pull request, CI builds everything, and SYS-RELEASE tags a single version. We rejected a polyrepo because it adds cross-repository versioning of the contract, and a team of four does not need it.
+The monorepo layout is `server/`, `web/`, `mobile/`, `packages/api-client/`, `packages/i18n/`, `deploy/` and `docs/`. The TypeScript projects use pnpm workspaces. Both clients use the same OpenAPI description as the HTTP contract tests. The planned tools are `openapi-typescript` and `openapi-fetch` for the shared API client and i18next for the shared translations. Exact versions follow the manifests, the lockfile and the Android build toolchain. A contract change and its client updates can land in one pull request, and SYS-RELEASE tags a single version. A polyrepo would require cross-repository versioning of the contract.
 
 ### 7.6 Clients
 
 | Option | Assessment |
 | --- | --- |
-| **React (Vite, SPA) + Expo, two apps, shared packages** (retained) | WCAG AA with ordinary HTML semantics is well documented on the web. Expo produces the Android APK. Both apps share the generated API client and the i18n catalogs through workspaces. |
+| **React + TypeScript + Vite SPA and React Native + Expo for Android** (retained) | Both apps share API types and translations. The web client uses semantic HTML for the builder. The Android build produces an installable APK. |
 | Expo for the web too (`react-native-web`) | One codebase, but web accessibility through `react-native-web` needs more manual work, and the builder exists only on the web. |
 | Next.js | A full-stack framework, which the subject discourages. We do not need SSR. |
 
-**Builder: a list of steps, not a canvas.** The subject bounds the workflow shape: one trigger, a linear chain, at most one condition with two non-nested branches that never merge. A vertical editor of steps, with the two branches of the condition shown side by side, expresses exactly that shape. A node canvas (`@xyflow/react`) looks better, but making custom nodes fully WCAG AA (visible focus, keyboard moves, screen-reader announcements, reflow at 320 px) costs much more, and the audit covers the builder. We keep the canvas as a possible later improvement.
+**The web builder uses a vertical list of steps.** The workflow has one trigger, a linear chain and at most one condition with two branches that neither nest nor merge. The editor can show the two branches side by side when space allows. A node canvas (`@xyflow/react`) remains a possible later improvement with a higher cost for keyboard interaction, focus and screen-reader announcements.
+
+The WCAG AA audit covers both clients. On the web, verify keyboard navigation, focus, reflow at 320 px, zoom at 200% and screen-reader behavior. On Android, verify the delivered APK with TalkBack. Web automation such as `eslint-plugin-jsx-a11y` and `@axe-core/playwright` can catch regressions alongside manual checks. The stack proposal identifies shadcn/ui or React Aria Components as candidates for accessible web controls, with TanStack Table for ENG-ADMIN tables.
 
 **Expo constraints to handle from week 1:**
 
-- Expo Go cannot test OAuth or OIDC with our custom redirect scheme. Mobile login is developed on **development builds** (`npx expo prebuild`, `npx expo run:android`) with `expo-auth-session` and PKCE.
+- Use an Expo **development build** (`npx expo prebuild`, `npx expo run:android`) to test the native OIDC redirect with `expo-auth-session` and PKCE.
 - The APK must come out of our own pipeline, not EAS: a CI container with Node.js, a JDK and the Android SDK runs `expo prebuild` and `./gradlew assembleRelease`. Gradle needs a lot of memory; we limit its parallelism in `gradle.properties` so the build does not get OOM-killed on CI runners.
-- The mobile client lets the user configure the server address, as the subject requires. The fixed native redirect scheme sits in the server's allow list whatever that address is.
+- The mobile client lets the user configure the server address, as the subject requires. The fixed native redirect scheme sits in the server's allow list whatever that address is. Test the login callback with a development build and verify that the release APK installs and runs.
+- The MVP plan validates the web and backend workflow before connecting the minimal Android client. The Android milestone demonstration covers sign-in and workflow consultation on the APK, using the configured server. Record the build and authentication checks for the corresponding milestone.
 
 ### 7.7 API contract
 
-**Open decision, to settle in the backend choice.** Both options below satisfy the subject; they differ in who writes the contract and when.
+**Chi v5 and `net/http` are the HTTP stack.** Chi groups routes and composes standard middleware. Go handlers decode JSON requests, validate inputs and encode JSON responses. Both clients consume a single versioned OpenAPI contract covering parameters, payloads, response statuses, content types and errors. The API serves the description and browsable documentation.
+
+**The proposed implementation starts with a versioned `openapi.yaml`.** Confirm its repository path, documentation UI and generation tools with the team. Server-side code generation is optional and still open.
 
 | | Design first: `openapi.yaml` + `oapi-codegen` (strict server) | Code first: Huma v2 (on `chi`) |
 | --- | --- | --- |
 | Source of truth | the YAML file, reviewed before any code | Go types of each operation; the description is generated |
-| Drift between code and description | impossible at compile time: a handler that does not match the generated interface does not compile | impossible by construction for declared types; a handler can still write a raw response outside them |
+| Drift between code and description | generated interfaces can catch handler signature mismatches at compile time | generation uses the declared operation types, while raw responses can differ from them |
 | Clients working in parallel | contract available as soon as the YAML is merged | contract available as soon as the operation is **declared** (types and route, with an empty handler), before it is implemented |
 | Effort for a team new to Go | hand-written YAML, verbose; generated code to read | less code: request validation, RFC 9457 errors and a browsable docs UI come built in |
-| Contract test required by the subject | `kin-openapi` validates real responses against the YAML | `kin-openapi` validates real responses against the generated description; without it, the test would be tautological |
+| Contract test required by the subject | `kin-openapi` validates real responses against the YAML | `kin-openapi` validates real responses against the generated description |
 
-Whatever the choice, CI runs the `kin-openapi` response test, errors included ("a test fails when the implementation and the description disagree"), and `oasdiff` reports breaking changes to the contract on every pull request. With Huma, the team rule is "declare the operation first, merge it, implement it next", so the clients are never blocked. We lean towards Huma for its lower effort, provided that rule holds.
+The comparison records Huma as a code-first alternative. In CI, exercise routes mounted on Chi with `net/http/httptest` and validate real success and error responses against the versioned description with `kin-openapi`. Check the status, content type and body, including a deliberate mismatch to demonstrate that the test fails. Run `oasdiff` on pull requests to report breaking contract changes.
 
 ### 7.8 Edge and deployment on the VPS
 
@@ -329,15 +334,21 @@ Fallback: if the script's rollback proves fragile at the MVP, we switch to singl
 The release flow for SYS-RELEASE, end to end:
 
 ```text
-push to main  → CI: lint, tests, OpenAPI contract test, gitleaks
-              → build area-server and area-web once, tag with the commit SHA, push to GHCR
+contribution  → CI: lint, tests, OpenAPI contract checks, build, gitleaks
+merge to main → build area-server and area-web once for the commit, tag with the SHA, push to GHCR
               → deploy: pull by SHA, migrate, check /version and /health, roll back to the previous SHA on failure
 tag vX.Y.Z    → GitHub release: changelog since the previous tag, image references, APK built in its container
 ```
 
+The Android build container uses compatible versions of Node.js, the JDK and the Android SDK. It runs `expo prebuild --platform android` and Gradle with signing material injected at build time. Record the build command, APK path and installation check for the release.
+
 If release-please creates the version tags, it needs a dedicated token: a tag pushed with the default `GITHUB_TOKEN` does not trigger the release workflow.
 
-**Database version.** The product targets PostgreSQL 18 (the POCs ran on 17; nothing they measure depends on the difference). It brings `uuidv7()`, time-ordered identifiers that suit the append-only runs and audit tables.
+### 7.9 PostgreSQL access and migrations
+
+The product targets PostgreSQL 18 through `pgx`. The POCs ran on PostgreSQL 17. Pin the deployment version in Compose and match schema features to that version. Modules own their tables and use relational constraints and transactions for invariants, with JSONB for variable workflow parameters where appropriate.
+
+Keep schema and SQL queries in the repository. The team still needs to decide whether to use `sqlc` for typed queries and confirm the migration tool. The persistence ADR lists Goose and golang-migrate as candidates. Run migrations through the `migrate` role before starting `api` and `worker`. Keep the schema compatible with the previous images throughout the rollback window.
 
 ## 8. Options rejected, for this project
 
@@ -431,7 +442,7 @@ Values are averages, with the minimum and maximum in parentheses when they diffe
 ### Limits of the protocol
 
 - One machine, localhost network: real inter-service latency is underestimated, which favors A4 in scenario C.
-- `SIGKILL` simulates a process crash, not a machine or disk failure. PostgreSQL itself is never killed; the [persistence POC](persistence_choice.md) covers that.
+- `SIGKILL` simulates a process crash. The architecture POC keeps PostgreSQL running. See the [persistence POC](../adr/0002-persistence-engine.md) for database durability tests.
 - The microservice variants have 3 services instead of 8 or 9, and no gateway, broker or tracing, which also favors A4.
 - The NATS variant does not demonstrate the dual write (a crash between the PostgreSQL commit and the publish). The risk follows from the design, but it was not provoked.
 - The monolith of scenario B is killed in the middle of the batch, while in A4 a service is down for the whole batch. The two failures are not identical, but each one is the most likely failure of its topology.
@@ -439,7 +450,7 @@ Values are averages, with the minimum and maximum in parentheses when they diffe
 
 ## 10. Decision
 
-**A2: a modular monolith deployed in two roles (`api` and `worker`) from one image, with River on PostgreSQL as the job queue.** Modules by business domain communicate through ports, with boundaries enforced by a linter. The project is a monorepo with separate React and Expo clients, a step-list builder on the web and one OpenAPI contract (production method still open, §7.7). It is deployed with Compose on the VPS behind Caddy, through a deploy script that rolls back on a failed check.
+**A2 is a modular monolith with separate `api` and `worker` processes from one Go image.** A one-shot migration prepares PostgreSQL before either process starts. Chi v5 and `net/http` serve the shared, versioned OpenAPI contract, with `openapi.yaml` proposed and the generation tooling open (§7.7). River runs jobs against the same PostgreSQL database through the worker. Business modules communicate through ports and a linter enforces their boundaries. The React/TypeScript/Vite web client provides the step-list builder. The React Native/Expo client delivers an Android APK. Compose deploys the stack behind Caddy on the VPS, with automatic rollback on a failed deployment check.
 
 Reasons specific to AREA:
 
@@ -472,37 +483,49 @@ Reasons specific to AREA:
 
 ### ADRs to extract (ENG-ADR)
 
-| ADR | Decision | Source |
-| --- | --- | --- |
-| 0001 | Modular monolith in two roles rather than microservices | §5, §8 |
-| 0002 | River as job queue, replacing the hand-made table | §7.1 |
-| 0003 | Workflow engine: run model, per-node checkpoints, failure and re-delivery semantics (the one ENG-ADR requires about the engine) | §6, POC A |
-| 0004 | Deployment: Compose and a deploy script with rollback, rather than Swarm or Kamal | §7.8 |
-| 0005 | Identity and sessions: OIDC and OAuth2 implemented in Go with opaque sessions stored in the database, rather than a self-hosted identity provider (Keycloak, Zitadel) or stateless JWT | §5.4, §6.3 |
+Keep the existing [Go ADR (0001)](../adr/0001-backend-language.md) and [persistence ADR (0002)](../adr/0002-persistence-engine.md). Assign the next available numbers in `docs/adr/` when adding the records below.
 
-ENG-ADR asks for at least three records, one of them about the workflow engine: 0001, 0003 and one of the others are enough to deliver it at the MVP.
+| ADR topic | Decision | Source |
+| --- | --- | --- |
+| Application architecture | Modular monolith with separate API and worker roles | §5, §8 |
+| Job queue | River and transactional job insertion | §7.1 |
+| Workflow engine | Run model, per-node checkpoints, failure and redelivery semantics | §6, POC A |
+| Deployment | Compose and a deploy script with rollback | §7.8 |
+| Identity and sessions | Local sign-in and OIDC for AREA, delegated OAuth2 for connectors, and opaque sessions in PostgreSQL | §5.4, §6.3 |
+
+ENG-ADR requires at least three substantive records and explicitly includes one about the workflow engine. Prioritize documenting the monolith, River and the engine for the MVP.
+
+### Evidence for the Plan and MVP
+
+The week-one Plan includes backend, persistence and frontend choice reports with security criteria and exploratory code. Build on that evidence for the MVP.
+
+1. **Backend.** Mount a Chi route using `net/http`, serve the versioned OpenAPI description and demonstrate a real success response and a real error response. Show that a deliberate status or body mismatch fails the contract test.
+2. **Persistence.** Use the PostgreSQL, SQLite and MongoDB comparison in the persistence ADR. Demonstrate that the run and its River job commit together, then stop the worker, enqueue a run and show it completing after the worker restarts.
+3. **Frontend.** Use the web and Android comparisons to explain the two clients. Demonstrate the OpenAPI client, the web step editor and the installable Android APK with the milestone's sign-in and consultation flow.
+
+Confirm the OpenAPI file path and tooling, the migration tool, and the external services and accounts needed for the demo. Assign the acceptance criteria and planned evidence for the 21 selected points to the delivery calendar.
 
 ### Delivery plan by milestone
 
-The selection is D = 21; the MVP delivers SYS-SECRETS, ENG-ADR, SYS-HEALTH and SYS-RELEASE (5 points). The subject requires, at the MVP, "observable progress on at least one third of the selected catalogue points" (≥ 7 of 21) and "meaningful progress on several of your selected additional features: sufficiently advanced to be observed and demonstrated, rather than merely started". The 5 delivered points do not reach that threshold alone, but the architecture gives observable progress on ENG-ASYNC and ENG-RETRY with little extra work:
+The four MVP delivery targets account for 5 points. To meet the threshold of 7 of 21 points, the plan also calls for observable progress on ENG-ASYNC and ENG-RETRY, with demonstrations on the product.
 
-| Feature | Cat. | At the MVP | By the final milestone |
+| Feature | Points | Target at the MVP | Target by the final milestone |
 | --- | --- | --- | --- |
-| SYS-SECRETS | 1 | **delivered**: complete `.env.example`, secrets only through the environment, no secret in images, `slog` redaction, `gitleaks` in pre-commit and on the history in CI, "fresh clone" and log grep demonstrations | kept clean as new connectors add credentials (each new variable goes into `.env.example` in the same pull request) |
-| ENG-ADR | 1 | **delivered**: ADRs 0001 to 0003 at least | kept up to date (status, superseded records) |
-| SYS-HEALTH | 1 | **delivered** | — |
-| SYS-RELEASE | 2 | **delivered**, APK included | — |
-| ENG-ASYNC | 3 | **observable progress**: separate `worker` container, River queue, `202` before execution, the "stop the worker, queue work, restart, nothing lost" scenario runs on the real product | documented timeouts for every third-party call, capacity through configuration, River justification (§7.1) |
+| SYS-SECRETS | 1 | **delivery target** with a complete `.env.example`, secrets injected through the environment, `slog` redaction, `gitleaks` in pre-commit and on the history in CI, plus fresh-clone and log checks | kept clean as new connectors add credentials (each new variable goes into `.env.example` in the same pull request) |
+| ENG-ADR | 1 | **delivery target**: at least three substantive ADRs, including one on the workflow engine | kept up to date (status, superseded records) |
+| SYS-HEALTH | 1 | **delivery target** with separate dependency results and a response under one second even if PostgreSQL is down | — |
+| SYS-RELEASE | 2 | **delivery target** including an installable APK and a demonstrated automatic rollback | — |
+| ENG-ASYNC | 3 | **observable progress** with a separate worker, durable River queue and `202` after the commit. Stop the worker, enqueue work, restart it and demonstrate completion on the product. | documented timeouts for every third-party call, capacity through configuration, River justification (§7.1) |
 | ENG-RETRY | 2 | **observable progress**: a failing REAction is retried with growing delays (River), per-node checkpoints and idempotency keys exist (ENG-ASYNC needs them anyway for re-delivery) | policy in configuration, dead letter view and replay, per-connector idempotency notes, demonstration |
 | SEC-CRYPTO | 2 | — (the encryption is written with the connections module, before real tokens are stored; not counted) | "before" dump and inventory of sensitive data, rotation, tamper test, log grep, security evidence note |
 | SYS-BACKUP | 2 | — | backup container with `age` encryption, restore script, destroy-and-restore demonstration, stated worst-case loss |
-| ENG-ADMIN | 2 | — | admin views, disable user and service, audit records (relies on the opaque sessions of the common base, ADR 0005) |
+| ENG-ADMIN | 2 | — | admin views, disable user and service, audit records (relies on the opaque sessions in §6.3) |
 | SEC-GDPR | 2 | — | data inventory, export, deletion and revocation, retention job, backup policy (relies on SYS-BACKUP), security evidence note |
 | ENG-TEMPLATES | 3 | — | file format and versioning policy, signature, import UI and error reporting |
 
-With ENG-ASYNC and ENG-RETRY in progress, the MVP shows progress on 5 + 3 + 2 = 10 points (48%), above the one-third threshold. ENG-ASYNC alone would give 8 points (38%), a margin of one point; ENG-RETRY costs little because River retries by default and the checkpoints are needed anyway. After the MVP, the order follows the dependencies: SEC-CRYPTO first (the dumps of SYS-BACKUP must only hold ciphertext), then SYS-BACKUP before SEC-GDPR (its backup policy), ENG-RETRY finished alongside ENG-ASYNC (same engine), ENG-ADMIN, and ENG-TEMPLATES last, as the largest and the most independent.
+The MVP targets evidence for 5 + 3 + 2 = 10 points (48%) if the four delivery targets and the ENG-ASYNC and ENG-RETRY demonstrations are met. ENG-ASYNC would bring the total to 8 if the four delivery targets are met. After the MVP, deliver SEC-CRYPTO before SYS-BACKUP so backups contain ciphertext for stored tokens, then SYS-BACKUP before SEC-GDPR so its retention policy can refer to the backup process. Complete ENG-RETRY alongside ENG-ASYNC and schedule ENG-ADMIN and ENG-TEMPLATES with their own acceptance evidence.
 
-### Additional features that this architecture makes cheap
+### Optional catalogue extensions
 
 These features are suggestions, not commitments. We already have D = 21 against a minimum of 8, and the subject counts an unfinished feature for nothing. They are most useful as replacements if a selected feature turns out much harder than estimated.
 
@@ -511,6 +534,9 @@ These features are suggestions, not commitments. We already have D = 21 against 
 | **SEC-AUTH** | 2 | The common base already has a single-use server-side `state`, PKCE on both clients and an exact redirect allow list (§6.3). | Rate limits on registration and login (`go-chi/httprate`, client IP from the header Caddy sets, `429` with `Retry-After`, no permanent lockout), limited attempts logged with address and time but never the password, two documented attack indicators, the same demonstrations on mobile (development build), and a security evidence note. |
 | **ENG-EXT** | 2 | The connector registry and ports in §7.3 already describe a common interface; `about.json` is generated from the registry. HOWTOCONTRIBUTE is mandatory anyway. | Make sure the last connector's commit touches only its package and its registration; rehearse adding a trivial node during the defense. |
 | **SEC-DEPS** | 1 | The CI already exists for SYS-RELEASE. | `govulncheck` (reports only vulnerabilities reachable from our code) on `server/`, `osv-scanner` or `npm audit` on `web/` and `mobile/`, Trivy on the images, a severity threshold, and accepted-findings records. |
+| SEC-SSRF | 2 | Hooks and REActions can share an outbound HTTP policy. | Apply destination checks to connector traffic, including DNS resolution and redirects. |
 | SYS-OBS | 3 | Run records already exist in the engine, and ENG-ADMIN would link to them. | Prometheus metrics, a provisioned Grafana dashboard (two more containers), web views. Not cheap. |
+| AI-NODE / AI-REVIEW | 3 / 2 | PostgreSQL holds the execution state across restarts. | Add a provider interface and persist suspended runs for review. |
+| SYS-K8S | 3 | The API and worker already deploy from the same image in separate roles. | Add Kubernetes manifests and shared rate-limit state if running multiple API replicas with rate limiting. |
 
 SEC-DEPS and SEC-AUTH have the best value for the effort: SEC-DEPS reuses the CI, and most of SEC-AUTH is already common base work.
