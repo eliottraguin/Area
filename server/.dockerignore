@@ -1,0 +1,11 @@
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+bin/
+*.test
+*.out
+Dockerfile
+.dockerignore
+.golangci.yml
