@@ -21,6 +21,16 @@ on:
         required: false
         type: number
         default: 1
+      api-url:
+        description: Server address baked into the app (HTTPS); empty keeps the app default
+        required: false
+        type: string
+        default: ""
+      require-release-signing:
+        description: Fail instead of falling back to the debug key when no keystore is configured
+        required: false
+        type: boolean
+        default: false
     secrets:
       ANDROID_KEYSTORE_BASE64:
         required: false
@@ -54,11 +64,13 @@ jobs:
       # to the Gradle step and never stored in a layer. Empty files mean "no
       # release keystore", and the APK is then signed with the debug key.
       - name: Prepare signing secrets
+        id: signing
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REQUIRE_RELEASE_SIGNING: ${{ inputs.require-release-signing }}
         run: |
           dir="${RUNNER_TEMP}/android-signing"
           mkdir -p "$dir" && chmod 700 "$dir"
@@ -66,7 +78,18 @@ jobs:
           printf '%s' "$STORE_PASSWORD" > "$dir/store_password"
           printf '%s' "$KEY_ALIAS" > "$dir/key_alias"
           printf '%s' "$KEY_PASSWORD" > "$dir/key_password"
-          if [ -s "$dir/upload.jks" ]; then echo "Release keystore provided."; else echo "::notice::No release keystore: the APK is signed with the debug key."; fi
+          if [ -s "$dir/upload.jks" ]; then
+            # Secret contents are not part of BuildKit's cache key: this
+            # non-secret identifier makes a new keystore rebuild the APK.
+            echo "id=release-$(sha256sum "$dir/upload.jks" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+            echo "Release keystore provided."
+          elif [ "$REQUIRE_RELEASE_SIGNING" = "true" ]; then
+            echo "::error::No release keystore: set the ANDROID_* repository secrets (docs/guides/android.md#release-signing)."
+            exit 1
+          else
+            echo "id=debug" >> "$GITHUB_OUTPUT"
+            echo "::notice::No release keystore: the APK is signed with the debug key."
+          fi
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -80,6 +103,8 @@ jobs:
           build-args: |
             APP_VERSION=${{ inputs.version }}
             APP_VERSION_CODE=${{ inputs.version-code }}
+            EXPO_PUBLIC_API_URL=${{ inputs.api-url }}
+            SIGNING_ID=${{ steps.signing.outputs.id }}
           secret-files: |
             android_keystore=${{ runner.temp }}/android-signing/upload.jks
             android_store_password=${{ runner.temp }}/android-signing/store_password
@@ -92,11 +117,16 @@ jobs:
         if: always()
         run: rm -rf "${RUNNER_TEMP}/android-signing"
 
-      - name: Checksum
+      - name: Checksum and signer
         run: |
           cd dist
           sha256sum ./*.apk | tee SHA256SUMS
-          ls -la
+          {
+            echo "### APK signer"
+            echo '```'
+            cat SIGNER.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -104,5 +134,6 @@ jobs:
           path: |
             dist/*.apk
             dist/SHA256SUMS
+            dist/SIGNER.txt
           if-no-files-found: error
           retention-days: 14

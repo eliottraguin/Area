@@ -4,12 +4,20 @@
 #
 #   docker build -f mobile/android.Dockerfile --target apk --output type=local,dest=dist .
 #
+# Server address baked into the app (optional; the app default otherwise):
+#   --build-arg EXPO_PUBLIC_API_URL=https://area.example.com/api
+#
 # Release signing (optional; without it the APK is signed with the debug key):
-#   --secret id=android_keystore,src=upload.jks
+#   --build-arg SIGNING_ID=<SHA-256 of the keystore>
+#   --secret id=android_keystore,src=$HOME/area-upload.jks
 #   --secret id=android_store_password,env=AREA_UPLOAD_STORE_PASSWORD
 #   --secret id=android_key_alias,env=AREA_UPLOAD_KEY_ALIAS
 #   --secret id=android_key_password,env=AREA_UPLOAD_KEY_PASSWORD
 # BuildKit secrets are mounted for one RUN only: they never land in a layer.
+# Secret contents are not part of the cache key, so SIGNING_ID must change
+# with the keystore; otherwise an APK signed with another key could be reused.
+#
+# The output holds the APK and SIGNER.txt, the certificate that signed it.
 
 FROM node:26-trixie-slim AS node
 
@@ -33,6 +41,7 @@ RUN curl -fsSL -o /tmp/tools.zip "https://dl.google.com/android/repository/${CMD
 ARG ANDROID_PLATFORM=37
 ARG ANDROID_BUILD_TOOLS=37.0.0
 ARG ANDROID_NDK=27.1.12297006
+ENV ANDROID_BUILD_TOOLS_VERSION=${ANDROID_BUILD_TOOLS}
 RUN yes | sdkmanager --licenses > /dev/null \
  && sdkmanager --install "platform-tools" "platforms;android-${ANDROID_PLATFORM}" \
       "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK}" > /dev/null
@@ -57,16 +66,23 @@ ARG APP_VERSION=0.0.0
 ARG APP_VERSION_CODE=1
 ENV CI=1 APP_VERSION=${APP_VERSION} APP_VERSION_CODE=${APP_VERSION_CODE}
 RUN pnpm run prebuild:android
+# The JavaScript bundle is produced by the Gradle step below, which reads
+# EXPO_PUBLIC_API_URL; an empty value keeps the app's default address.
+ARG EXPO_PUBLIC_API_URL=""
+ARG SIGNING_ID=debug
 RUN --mount=type=cache,id=gradle,target=/root/.gradle \
     --mount=type=secret,id=android_keystore,target=/run/secrets/upload.jks,required=false \
     --mount=type=secret,id=android_store_password,env=AREA_UPLOAD_STORE_PASSWORD,required=false \
     --mount=type=secret,id=android_key_alias,env=AREA_UPLOAD_KEY_ALIAS,required=false \
     --mount=type=secret,id=android_key_password,env=AREA_UPLOAD_KEY_PASSWORD,required=false \
-    if [ -s /run/secrets/upload.jks ]; then export AREA_UPLOAD_STORE_FILE=/run/secrets/upload.jks; \
-      echo "Signing with the release keystore"; else echo "No keystore: signing with the debug key"; fi \
+    if [ -z "${EXPO_PUBLIC_API_URL}" ]; then unset EXPO_PUBLIC_API_URL; else echo "Server address: ${EXPO_PUBLIC_API_URL}"; fi \
+ && if [ -s /run/secrets/upload.jks ]; then export AREA_UPLOAD_STORE_FILE=/run/secrets/upload.jks; \
+      echo "Signing with the release keystore (${SIGNING_ID})"; else echo "No keystore: signing with the debug key"; fi \
  && cd android && ./gradlew --no-daemon --console=plain assembleRelease \
  && mkdir -p /out \
- && cp app/build/outputs/apk/release/app-release.apk "/out/area-${APP_VERSION}.apk"
+ && cp app/build/outputs/apk/release/app-release.apk "/out/area-${APP_VERSION}.apk" \
+ && "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" verify --print-certs \
+      "/out/area-${APP_VERSION}.apk" | tee /out/SIGNER.txt
 
 FROM scratch AS apk
 COPY --from=build /out/ /
