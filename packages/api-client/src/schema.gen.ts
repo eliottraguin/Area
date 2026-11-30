@@ -83,7 +83,7 @@ export interface components {
              * Format: uri-reference
              * @default about:blank
              */
-            type: string;
+            type?: string;
             title: string;
             status: number;
             detail?: string;
