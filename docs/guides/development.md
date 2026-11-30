@@ -29,6 +29,7 @@ checks as CI before pushing.
 
 ```sh
 sudo apt install golang-go git curl
+git clone git@github.com:eliottraguin/Area.git && cd Area
 # Node.js 26 through nvm (install nvm first: https://github.com/nvm-sh/nvm#installing-and-updating)
 nvm install && nvm use          # reads .nvmrc
 # pnpm, at the version pinned in package.json
@@ -36,6 +37,8 @@ npm install --global "$(node -p "require('./package.json').packageManager")"
 # golangci-lint, at the version CI uses
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
 ```
+
+Then continue with [first-time setup](#2-first-time-setup) (skip the clone).
 
 Docker: follow [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/),
 then add yourself to the `docker` group.
@@ -48,8 +51,7 @@ lefthook, SQLite and PostgreSQL clients. Docker still comes from the host.
 ## 2. First-time setup
 
 ```sh
-git clone git@github.com:eliottraguin/Area.git
-cd Area
+git clone git@github.com:eliottraguin/Area.git && cd Area   # if not done yet
 pnpm install            # JavaScript dependencies of the whole workspace
                         # + git hooks (lefthook), see CONTRIBUTING.md
 cd server && go mod download && cd ..

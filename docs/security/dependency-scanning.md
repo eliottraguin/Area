@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Server (Go) | `govulncheck` | any vulnerability **reachable** from our code | every pull request and push to `main`, and daily |
 | Web, mobile, shared packages | `pnpm audit` | **high** and **critical** | every pull request and push to `main`, and daily |
-| `area-server` and `area-web` images | Trivy | **high** and **critical** with a fix available | every pull request and push to `main` (before publishing), and daily on the published images |
+| `area-server` and `area-web` images | Trivy v0.76.2 | **high** and **critical** with a fix available | every pull request and push to `main` (before publishing), and daily on the image tagged `main` |
 | Secrets | gitleaks | any finding | pre-commit hook, and full history in CI |
 
 `govulncheck` blocks whatever the severity because it only reports vulnerable
@@ -40,6 +40,16 @@ tool's ignore list, with an expiry date so it is reviewed.
 | --- | --- | --- | --- | --- | --- | --- |
 | _none yet_ | | | | | | |
 
-Ignore lists: `.trivyignore` (images), `pnpm audit --ignore <GHSA>` in
-`.github/workflows/dependency-scan.yml` (JavaScript). `govulncheck` has no
-ignore list on purpose: a reachable vulnerability must be fixed.
+Ignore lists, read by CI and by local runs alike:
+
+- images: `.trivyignore`, one `CVE-… exp:YYYY-MM-DD` per line;
+- JavaScript: `pnpm-workspace.yaml`, so `pnpm audit` ignores it everywhere:
+
+  ```yaml
+  auditConfig:
+    ignoreGhsas:
+      - GHSA-xxxx-xxxx-xxxx # rationale in docs/security/dependency-scanning.md
+  ```
+
+`govulncheck` has no ignore list on purpose: a reachable vulnerability must be
+fixed.

@@ -101,8 +101,9 @@ worker are added.
 ## Use the published images
 
 Every commit merged into `main` publishes both images, tagged with the full
-commit SHA. A release `vX.Y.Z` adds the version as a second tag to the same
-images (they are not rebuilt).
+commit SHA, and moves the `main` tag to them (the daily security scan reads
+it). A release `vX.Y.Z` adds the version as another tag to the same images
+(they are not rebuilt).
 
 ```sh
 docker pull ghcr.io/eliottraguin/area-server:<full commit sha>
@@ -110,21 +111,29 @@ docker pull ghcr.io/eliottraguin/area-server:v1.2.0
 docker pull ghcr.io/eliottraguin/area-web:v1.2.0
 ```
 
-To match a running server to its release:
+To match a running server to its release, use the **commit**:
 
 ```sh
-curl https://<host>/api/version     # {"version":"v1.2.0","commit":"<sha>"}
+curl https://<host>/api/version
+# {"version":"v1.1.0-3-g9f1731e","commit":"9f1731e0c2b5…"}
 ```
 
-The commit is the tag of the image in GHCR and the commit of the GitHub
-release.
+`version` is `git describe` at the time CI built the image, before the
+release tag existed: it names the previous release and the distance from it
+(a commit built after tagging shows the tag itself). `commit` is the
+reliable identifier: it is the SHA tag of the image in GHCR and the commit
+named in the GitHub release notes.
 
 ## What the images guarantee
 
 - **Built once.** CI builds an image, scans it with Trivy (threshold in
   [dependency scanning](../security/dependency-scanning.md)), then pushes that
   exact image. A release only adds a tag.
-- **Traceable.** Tags are commit SHAs, never `latest`. The OCI labels
+- **Patched web server.** `area-web` rebuilds Caddy from source with patched
+  dependencies when the official binary lags behind a security fix (the
+  `--replace` lines of [`web/Dockerfile`](../../web/Dockerfile)).
+- **Traceable.** Deployments use commit SHA or version tags, never a moving
+  tag (`main` only serves the security scan). The OCI labels
   `org.opencontainers.image.revision`, `.version` and `.source` are set.
 - **No secret inside.** `.dockerignore` excludes `.env` files and keys, and
   configuration is read from the environment at start-up.

@@ -30,6 +30,12 @@ on a laptop and in CI:
 | --- | --- | --- |
 | `APP_VERSION` | `0.0.0` | `versionName`, shown to users |
 | `APP_VERSION_CODE` | `1` | `versionCode`, must increase with every release |
+| `EXPO_PUBLIC_API_URL` | empty: the app default `http://10.0.2.2:8080` | the server address baked into the app; use an HTTPS URL |
+| `SIGNING_ID` | `debug` | a non-secret name of the signing key; see below |
+
+The output folder holds the APK and `SIGNER.txt`, the certificate that signed
+it (printed by `apksigner verify --print-certs`, which also fails the build if
+the signature is invalid).
 
 Releases derive both from the tag: `v1.2.3` gives `1.2.3` and
 `1 × 1,000,000 + 2 × 1,000 + 3 = 1002003`.
@@ -43,8 +49,9 @@ reuse Docker's cache.
 ```sh
 docker build -f mobile/android.Dockerfile --target apk \
   --output type=local,dest=dist \
-  --build-arg APP_VERSION=0.1.0 --build-arg APP_VERSION_CODE=1000 .
-ls dist/          # area-0.1.0.apk
+  --build-arg APP_VERSION=0.1.0 --build-arg APP_VERSION_CODE=1000 \
+  --build-arg EXPO_PUBLIC_API_URL=https://area.example.com/api .
+ls dist/          # area-0.1.0.apk  SIGNER.txt
 ```
 
 Without a keystore, the APK is signed with the Android debug key: it installs
@@ -53,23 +60,33 @@ and runs, but it is not a release build. To sign with the release keystore:
 ```sh
 export AREA_UPLOAD_STORE_PASSWORD=… AREA_UPLOAD_KEY_ALIAS=area-upload AREA_UPLOAD_KEY_PASSWORD=…
 docker build -f mobile/android.Dockerfile --target apk --output type=local,dest=dist \
-  --secret id=android_keystore,src=area-upload.jks \
+  --secret id=android_keystore,src="$HOME/area-upload.jks" \
   --secret id=android_store_password,env=AREA_UPLOAD_STORE_PASSWORD \
   --secret id=android_key_alias,env=AREA_UPLOAD_KEY_ALIAS \
   --secret id=android_key_password,env=AREA_UPLOAD_KEY_PASSWORD \
+  --build-arg SIGNING_ID="release-$(sha256sum "$HOME/area-upload.jks" | cut -c1-16)" \
   --build-arg APP_VERSION=0.1.0 --build-arg APP_VERSION_CODE=1000 .
+grep "certificate DN" dist/SIGNER.txt     # your certificate, not CN=Android Debug
 ```
 
 BuildKit secrets are mounted for the Gradle step only and never stored in an
-image layer. Reclaim the disk space afterwards with `docker buildx prune` if
-needed.
+image layer. Their content is **not** part of Docker's cache key, which is why
+`SIGNING_ID` exists: without a value that changes with the keystore, Docker
+could reuse an APK signed earlier with another key. CI derives it from the
+keystore's hash. Reclaim the disk space afterwards with `docker buildx prune`
+if needed.
 
 ## Get an APK from CI or a release
 
 | Source | Where | Signed with |
 | --- | --- | --- |
 | Pull request or `main` (when `mobile/` changed) | Actions run, then **Artifacts**, then `area-apk-<commit sha>` | debug key |
-| Release `vX.Y.Z` | the GitHub release's assets: `area-X.Y.Z.apk` and `SHA256SUMS` | release keystore (when the secrets are set) |
+| Release `vX.Y.Z` | the GitHub release's assets: `area-X.Y.Z.apk`, `SHA256SUMS` and `SIGNER.txt` | release keystore, always: a release fails without it |
+
+The server address baked into CI and release APKs comes from the repository
+variable `AREA_PUBLIC_API_URL` (Settings, then Secrets and variables, then
+Actions, then Variables), e.g. `https://area.example.com/api`. Unset, the app
+keeps its emulator default.
 
 ## Install it
 
@@ -118,9 +135,14 @@ keytool -list -v -keystore ~/area-upload.jks -storepass:env AREA_KS_PASS | grep 
 ```
 
 - PKCS12 keystores use one password for the store and the key.
-- Keep the file and the password in the team's password manager. A lost
-  keystore means later APKs cannot be installed over earlier ones.
-- Never commit it and never send it in clear text.
+- Keep the file and the password in an encrypted KeePassXC database
+  (`area-secrets.kdbx`, the `.jks` as an attachment), stored in two places,
+  with its master password shared in person with a second member. GitHub
+  secrets cannot be read back: they are not a backup. A lost keystore means
+  later APKs cannot be installed over earlier ones.
+- Share the certificate's SHA-256 fingerprint with the team: it is public and
+  lets anyone check a release APK with `apksigner verify --print-certs`.
+- Never commit the keystore and never send it or its password in clear text.
 
 ### Give it to CI
 
@@ -135,17 +157,21 @@ gh secret set ANDROID_KEY_PASSWORD   --repo $R      # same password
 gh secret set ANDROID_KEY_ALIAS      --repo $R --body area-upload
 ```
 
-Only the release workflow passes them to the build. Pull request and `main`
-builds stay signed with the debug key, so a pull request can never sign with
-the release key. The release log shows `Signing with the release keystore`.
+Only the release workflow passes them to the build, and it fails before
+publishing anything when one is missing. Pull request and `main` builds stay
+signed with the debug key, so a pull request can never sign with the release
+key. The release notes and `SIGNER.txt` show the certificate that signed the
+APK.
 
 ## Known limitation: test APKs and plain HTTP
 
-A release APK targets Android 16, which refuses plain `http://` traffic, and
-the server address is fixed at bundle time (`EXPO_PUBLIC_API_URL`, default
-`http://10.0.2.2:8080`, reachable only from an emulator). A locally built APK
-therefore shows "The server cannot be reached." against a local server: the
-app starts and the error path works, but no version is shown.
+A release APK targets Android 16, which refuses plain `http://` traffic. Built
+without `EXPO_PUBLIC_API_URL`, the app points to `http://10.0.2.2:8080`
+(reachable only from an emulator, and plain HTTP), so it shows "The server
+cannot be reached." against a local server: the app starts and the error path
+works, but no version is shown. Built with an HTTPS address
+(`EXPO_PUBLIC_API_URL`, or `AREA_PUBLIC_API_URL` in CI), it reaches that
+server from any device.
 
 To see the full flow today, use a development build, which allows plain HTTP:
 
@@ -154,5 +180,5 @@ cd server && go run ./cmd/area api          # terminal 1
 pnpm --filter @area/mobile android          # terminal 2, emulator running
 ```
 
-This goes away with the server address setting in the app (a subject
-requirement) and an HTTPS server behind Caddy.
+The server address setting in the app (a subject requirement) will replace
+the build-time address.
