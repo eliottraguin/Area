@@ -1,0 +1,117 @@
+// Command area runs the AREA application server.
+//
+//	area api          serve the HTTP API
+//	area healthcheck  probe a running api (used by container health checks)
+//	area version      print the build information
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
+	"github.com/eliottraguin/area/server/internal/platform/health"
+)
+
+const usage = "usage: area <api|healthcheck|version>"
+
+func main() {
+	if len(os.Args) < 2 {
+		_, _ = fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var err error
+	switch os.Args[1] {
+	case "api":
+		err = runAPI(ctx, logger)
+	case "healthcheck":
+		err = runHealthcheck(ctx)
+	case "version":
+		info := buildinfo.Get()
+		_, err = fmt.Fprintf(os.Stdout, "%s %s\n", info.Version, info.Commit)
+	default:
+		_, _ = fmt.Fprintln(os.Stderr, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		logger.Error("area stopped", "command", os.Args[1], "error", err)
+		os.Exit(1)
+	}
+}
+
+func httpAddr() string {
+	if addr := os.Getenv("AREA_HTTP_ADDR"); addr != "" {
+		return addr
+	}
+	return ":8080"
+}
+
+func runAPI(ctx context.Context, logger *slog.Logger) error {
+	checker := health.NewChecker()
+	srv := &http.Server{
+		Addr:              httpAddr(),
+		Handler:           api.NewServer(checker, logger).Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		info := buildinfo.Get()
+		logger.Info("api listening", "addr", srv.Addr, "version", info.Version, "commit", info.Commit)
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	if err := <-errCh; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// runHealthcheck lets distroless images (no curl) report their health.
+func runHealthcheck(ctx context.Context) error {
+	addr := httpAddr()
+	if addr[0] == ':' {
+		addr = "127.0.0.1" + addr
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/health", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health returned %d", resp.StatusCode)
+	}
+	return nil
+}

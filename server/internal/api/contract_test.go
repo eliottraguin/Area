@@ -1,0 +1,133 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
+	"github.com/getkin/kin-openapi/routers/legacy"
+
+	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/platform/health"
+)
+
+// The contract test sends real requests to the real handler and validates
+// every response (status, headers, body) against api/openapi.yaml. It fails
+// when the implementation and the description disagree, and when an
+// operation of the description has no case below.
+
+type contractCase struct {
+	name       string
+	method     string
+	path       string
+	checks     []health.Check
+	wantStatus int
+}
+
+func passing(name string) health.Check {
+	return health.Check{Name: name, Run: func(context.Context) error { return nil }}
+}
+
+func failing(name string) health.Check {
+	return health.Check{Name: name, Run: func(context.Context) error { return errors.New("dial tcp 10.0.0.1:5432: secret detail") }}
+}
+
+func slow(name string) health.Check {
+	return health.Check{Name: name, Run: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
+}
+
+var cases = []contractCase{
+	{name: "health ok without checks", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
+	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
+	{name: "health failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), failing("worker")}, wantStatus: http.StatusServiceUnavailable},
+	{name: "health timeout", method: http.MethodGet, path: "/health", checks: []health.Check{slow("oidc")}, wantStatus: http.StatusServiceUnavailable},
+	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
+}
+
+func loadRouter(t *testing.T) (*openapi3.T, routers.Router) {
+	t.Helper()
+	doc, err := api.GetSpec()
+	if err != nil {
+		t.Fatalf("load spec: %v", err)
+	}
+	if err := doc.Validate(context.Background()); err != nil {
+		t.Fatalf("spec is invalid: %v", err)
+	}
+	doc.Servers = nil // match paths regardless of the host used by httptest
+	router, err := legacy.NewRouter(doc)
+	if err != nil {
+		t.Fatalf("build router: %v", err)
+	}
+	return doc, router
+}
+
+func TestContract(t *testing.T) {
+	doc, router := loadRouter(t)
+	covered := map[string]bool{}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := api.NewServer(health.NewChecker(tc.checks...), slog.New(slog.DiscardHandler))
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.wantStatus, rec.Body)
+			}
+			if bytes.Contains(rec.Body.Bytes(), []byte("secret detail")) {
+				t.Fatalf("response leaks the underlying error: %s", rec.Body)
+			}
+
+			route, pathParams, err := router.FindRoute(req)
+			if err != nil {
+				t.Fatalf("request is not described by the contract: %v", err)
+			}
+			covered[route.Method+" "+route.Path] = true
+
+			input := &openapi3filter.ResponseValidationInput{
+				RequestValidationInput: &openapi3filter.RequestValidationInput{
+					Request: req, PathParams: pathParams, Route: route,
+				},
+				Status: rec.Code,
+				Header: rec.Header(),
+				Body:   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
+				Options: &openapi3filter.Options{
+					IncludeResponseStatus: true, // undocumented status codes fail
+					MultiError:            true,
+				},
+			}
+			if err := openapi3filter.ValidateResponse(context.Background(), input); err != nil {
+				t.Fatalf("response does not match the contract:\n%v\nbody: %s", err, rec.Body)
+			}
+		})
+	}
+
+	for path, item := range doc.Paths.Map() {
+		for method := range item.Operations() {
+			if !covered[method+" "+path] {
+				t.Errorf("operation %s %s has no contract test case", method, path)
+			}
+		}
+	}
+}
+
+func TestSpecIsServed(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if _, err := openapi3.NewLoader().LoadFromData(rec.Body.Bytes()); err != nil {
+		t.Fatalf("served description does not parse: %v", err)
+	}
+}
