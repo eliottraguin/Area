@@ -351,11 +351,11 @@ If release-please creates the version tags, it needs a dedicated token: a tag pu
 
 ## 9. Practical evidence (POC)
 
-The POC lives in `bench/architecture/`. One Go binary plays every role. The topologies differ only in how the processes are split and where the work is queued.
+The POC lives in `benchmarks/architecture/`. One Go binary plays every role. The topologies differ only in how the processes are split and where the work is queued.
 
 ```sh
 nix develop                      # Go, psql
-cd bench/architecture
+cd benchmarks/architecture
 docker compose up -d --wait      # postgres:17 (5 databases) and nats:2 (JetStream)
 go build -o bin/archbench .
 ./bin/archbench bench -repeat 5  # scenarios A, B, C; -only river,nats to filter
