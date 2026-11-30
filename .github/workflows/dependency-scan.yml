@@ -1,0 +1,56 @@
+name: Dependency scan
+
+# SEC-DEPS: server and both clients, on every contribution (called by CI) and
+# every day (called by security.yml). Threshold and accepted findings are
+# documented in docs/security/dependency-scanning.md.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go (govulncheck)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      # Blocks on any vulnerability reachable from our code, whatever its
+      # severity: govulncheck only reports what the call graph actually uses.
+      - name: govulncheck
+        run: |
+          set -o pipefail
+          {
+            echo "### govulncheck"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./... 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+  javascript:
+    name: JavaScript (pnpm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-js
+      - name: Full report (every severity, informational)
+        run: |
+          {
+            echo "### pnpm audit (all severities)"
+            echo '```'
+            pnpm audit || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Blocks on HIGH and CRITICAL advisories in web, mobile and shared packages.
+      - name: Enforce the threshold (high)
+        run: pnpm audit --audit-level high

@@ -1,0 +1,5 @@
+# Accepted image findings. Each entry needs a matching row (rationale and
+# compensating measure) in docs/security/dependency-scanning.md, and an
+# expiry date so it is reviewed:
+#
+#   CVE-XXXX-YYYY exp:2027-01-31

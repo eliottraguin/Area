@@ -1,0 +1,108 @@
+name: Android APK
+
+# Builds the installable APK inside mobile/android.Dockerfile (Node, JDK and
+# Android SDK in a container, `expo prebuild` then Gradle), never on EAS.
+# Called by CI when the mobile app changes and by the release workflow.
+
+on:
+  workflow_call:
+    inputs:
+      artifact-name:
+        description: Name of the uploaded artifact
+        required: true
+        type: string
+      version:
+        description: App version (versionName), without the leading "v"
+        required: false
+        type: string
+        default: 0.0.0
+      version-code:
+        description: Android versionCode, must increase with every release
+        required: false
+        type: number
+        default: 1
+    secrets:
+      ANDROID_KEYSTORE_BASE64:
+        required: false
+      ANDROID_STORE_PASSWORD:
+        required: false
+      ANDROID_KEY_ALIAS:
+        required: false
+      ANDROID_KEY_PASSWORD:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Android SDK, NDK and Gradle caches need more room than a runner
+      # has free by default. These preinstalled toolchains are not used here.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      # Secrets are handed to BuildKit as secret mounts: they are only visible
+      # to the Gradle step and never stored in a layer. Empty files mean "no
+      # release keystore", and the APK is then signed with the debug key.
+      - name: Prepare signing secrets
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          dir="${RUNNER_TEMP}/android-signing"
+          mkdir -p "$dir" && chmod 700 "$dir"
+          if [ -n "$KEYSTORE" ]; then printf '%s' "$KEYSTORE" | base64 --decode > "$dir/upload.jks"; else : > "$dir/upload.jks"; fi
+          printf '%s' "$STORE_PASSWORD" > "$dir/store_password"
+          printf '%s' "$KEY_ALIAS" > "$dir/key_alias"
+          printf '%s' "$KEY_PASSWORD" > "$dir/key_password"
+          if [ -s "$dir/upload.jks" ]; then echo "Release keystore provided."; else echo "::notice::No release keystore: the APK is signed with the debug key."; fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the APK
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: mobile/android.Dockerfile
+          target: apk
+          outputs: type=local,dest=dist
+          build-args: |
+            APP_VERSION=${{ inputs.version }}
+            APP_VERSION_CODE=${{ inputs.version-code }}
+          secret-files: |
+            android_keystore=${{ runner.temp }}/android-signing/upload.jks
+            android_store_password=${{ runner.temp }}/android-signing/store_password
+            android_key_alias=${{ runner.temp }}/android-signing/key_alias
+            android_key_password=${{ runner.temp }}/android-signing/key_password
+          cache-from: type=gha,scope=android
+          cache-to: type=gha,mode=max,scope=android
+
+      - name: Remove signing material
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/android-signing"
+
+      - name: Checksum
+        run: |
+          cd dist
+          sha256sum ./*.apk | tee SHA256SUMS
+          ls -la
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
