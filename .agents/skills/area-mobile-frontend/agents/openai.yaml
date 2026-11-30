@@ -1,0 +1,14 @@
+interface:
+  display_name: AREA · Développeur frontend mobile
+  short_description: Développer et relire le client Android React Native
+  default_prompt: Utilise $area-mobile-frontend pour développer le suivi des workflows
+    AREA sur Android et vérifier le parcours sur un APK installé.
+  icon_small: assets/icon.svg
+  icon_large: assets/icon.svg
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
