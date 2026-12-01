@@ -1,0 +1,20 @@
+# Context of web/Dockerfile and mobile/android.Dockerfile (repository root).
+# server/ has its own context and .dockerignore.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.jks
+**/*.keystore
+**/*.pem
+**/*.key
+**/node_modules
+**/dist
+.git
+.direnv
+benchmarks
+docs
+server
+mobile/android
+mobile/ios
+mobile/.expo
+*.pdf

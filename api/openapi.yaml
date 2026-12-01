@@ -1,0 +1,136 @@
+openapi: 3.0.3
+info:
+  title: AREA API
+  version: 0.1.0
+  description: |
+    Contract of the AREA application server. This file is the source of truth:
+    the Go server interfaces and the TypeScript client are generated from it.
+    Change it first, merge it, then implement.
+  contact:
+    name: AREA team
+    url: https://github.com/eliottraguin/Area
+  license:
+    name: Proprietary
+    url: https://github.com/eliottraguin/Area
+servers:
+  - url: /api
+    description: Behind Caddy (the /api prefix is stripped before reaching the server)
+  - url: http://localhost:8080
+    description: Server started locally
+tags:
+  - name: system
+    description: Operational endpoints
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Report the state of the server and its dependencies
+      description: |
+        Runs every check in parallel, each with its own timeout. Answers 200
+        when every check passes and 503 otherwise. Never exposes connection
+        strings or stack traces.
+      tags: [system]
+      responses:
+        "200":
+          description: Every dependency is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        "503":
+          description: At least one dependency is unhealthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+        default:
+          $ref: "#/components/responses/Problem"
+  /version:
+    get:
+      operationId: getVersion
+      summary: Report the version and commit of the running server
+      description: |
+        Lets an operator match the running product to a release and the
+        commit its images were built from.
+      tags: [system]
+      responses:
+        "200":
+          description: Build information embedded at compile time
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Version"
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: Error described with RFC 9457 problem details
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, checks]
+      properties:
+        status:
+          $ref: "#/components/schemas/HealthStatus"
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/HealthCheck"
+    HealthStatus:
+      type: string
+      enum: [ok, failing]
+    HealthCheck:
+      type: object
+      additionalProperties: false
+      required: [name, status, durationMs]
+      properties:
+        name:
+          type: string
+          example: database
+        status:
+          $ref: "#/components/schemas/HealthStatus"
+        durationMs:
+          type: integer
+          format: int64
+          minimum: 0
+        error:
+          type: string
+          description: Short, sanitized reason. Never contains secrets or connection strings.
+    Version:
+      type: object
+      additionalProperties: false
+      required: [version, commit]
+      properties:
+        version:
+          type: string
+          description: Release version, or "dev" for an untagged build
+          example: v0.1.0
+        commit:
+          type: string
+          description: Full SHA of the commit the binary was built from
+          example: 9f1731e0c2b5a4b1d7a3e8f6c4d2b0a9e8f7c6d5
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference

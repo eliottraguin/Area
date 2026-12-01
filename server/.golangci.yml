@@ -1,0 +1,75 @@
+# golangci-lint v2. Run locally with `golangci-lint run` from server/.
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - forbidigo
+    - gosec
+    - misspell
+    - noctx
+    - nolintlint
+    - revive
+    - unconvert
+    - usestdlibvars
+  settings:
+    # Module boundaries (architecture-choice.md §7.3). Without this linter the
+    # modular monolith decays into an ordinary one.
+    #
+    # Each business module (identity, connections, catalog, workflows, engine,
+    # hooks, admin, privacy) exposes a port in its root package. Other modules
+    # may import that root package, never its sub-packages (store/, sql/, ...).
+    # Add one rule per module as it is created, following the examples.
+    depguard:
+      rules:
+        platform-is-a-leaf:
+          files:
+            - "**/internal/platform/**"
+          deny:
+            - pkg: github.com/eliottraguin/area/server/internal/api
+              desc: platform code must not depend on the HTTP layer
+            - pkg: github.com/eliottraguin/area/server/connectors
+              desc: platform code must not depend on connectors
+        connections-owns-tokens:
+          files:
+            - "$all"
+            - "!**/internal/connections/**"
+          deny:
+            - pkg: github.com/eliottraguin/area/server/internal/connections/store
+              desc: only the connections module reads token tables; use the connections port
+        no-legacy-logging:
+          files:
+            - "$all"
+          deny:
+            - pkg: log$
+              desc: use log/slog so the shared redacting handler sees every record
+    forbidigo:
+      forbid:
+        - pattern: ^(fmt\.Print.*|print|println)$
+          msg: write logs with log/slog (redaction) or to an explicit io.Writer
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+  exclusions:
+    generated: strict
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [gosec, noctx]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/eliottraguin/area/server

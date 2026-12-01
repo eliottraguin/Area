@@ -1,0 +1,21 @@
+# gitleaks configuration, read by CI and by the pre-commit hook.
+# Keeps every default rule; only adds reviewed false positives.
+#
+# Allowlist exact values, never paths or broad patterns: a real secret must
+# still be reported wherever it appears. Never allowlist a real secret,
+# revoke it instead.
+
+title = "AREA"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documentation placeholders in the vendored react-vite-best-practices agent skill (.agents/skills/). Not real keys. Reviewed 2026-11-30."
+regexTarget = "secret"
+regexes = [
+  '''^sk_live_abc123def456$''',
+  '''^sk_live_789xyz$''',
+  '''^pk_live_abc123$''',
+  '''^wJalrXUtnFEMI/K7MDENG$''',
+]

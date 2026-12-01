@@ -1,0 +1,21 @@
+# SITE_ADDRESS: ":80" locally, the domain name on the VPS (Caddy then gets TLS
+# certificates automatically). API_UPSTREAM: the api container.
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	handle_path /api/* {
+		reverse_proxy {$API_UPSTREAM:api:8080}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

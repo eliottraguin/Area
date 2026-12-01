@@ -1,0 +1,49 @@
+# Git hooks, installed automatically by `pnpm install` (root `prepare` script).
+# Skip once with `LEFTHOOK=0 git commit ...` (CI runs the same checks anyway).
+
+pre-commit:
+  parallel: true
+  jobs:
+    # SYS-SECRETS: block a secret before it enters the history. Uses a local
+    # gitleaks when installed, otherwise the pinned version through Go
+    # (compiled once, then cached).
+    - name: gitleaks
+      run: |
+        if command -v gitleaks >/dev/null 2>&1; then
+          gitleaks git --staged --redact --no-banner .
+        else
+          go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --staged --redact --no-banner .
+        fi
+
+    - name: gofmt
+      root: server/
+      glob: "*.go"
+      run: gofmt -w {staged_files}
+      stage_fixed: true
+
+    - name: contract lint
+      glob: "api/openapi.yaml"
+      run: pnpm run lint:api
+
+    - name: web lint
+      root: web/
+      glob: "*.{ts,tsx,js,jsx}"
+      run: pnpm exec oxlint --deny-warnings {staged_files}
+
+    - name: mobile lint
+      root: mobile/
+      glob: "*.{ts,tsx,js,jsx}"
+      run: pnpm exec eslint --max-warnings 0 --no-warn-ignored {staged_files}
+
+commit-msg:
+  jobs:
+    # The release changelog is generated from Conventional Commits (cliff.toml).
+    - name: conventional commit
+      run: |
+        subject=$(head -n1 {1})
+        pattern='^((feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._/-]+\))?!?: .+|Merge .+|Revert .+)'
+        if ! printf '%s' "$subject" | grep -qE "$pattern"; then
+          echo "Commit subject must follow Conventional Commits, e.g. 'feat(server): add health checks'"
+          echo "Got: $subject"
+          exit 1
+        fi
