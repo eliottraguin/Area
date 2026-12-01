@@ -1,4 +1,4 @@
-# ADR-0006: Use React with Vite for the web client and React Native with Expo for Android
+# ADR-0003: Use React with Vite for the web client and React Native with Expo for Android
 
 - **Status:** Proposed
 - **Date:** 2026-12-01
