@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-24
+- **Updated:** 2026-12-01 (River job queue, PostgreSQL 18, migrations, encryption and backups). The engine choice is unchanged.
 - **Deciders:** AREA team (four people)
 
 ## Context
@@ -135,50 +136,18 @@ MongoDB locks at the document level and also handles parallel writes (7,777 ops/
 
 #### Job queue, retry and dead letter without a broker (C8)
 
-The subject requires that retry does not need a broker (ENG-RETRY). With PostgreSQL, the table itself serves as the queue:
+The subject requires that retry does not need a broker (ENG-RETRY). With PostgreSQL, the queue lives in the database. The project uses River, a maintained PostgreSQL job queue, because ENG-ASYNC asks for an existing broker or job queue ([ADR-0003](0003-job-queue.md)):
 
-```sql
-CREATE TABLE jobs (
-    id            BIGSERIAL PRIMARY KEY,
-    run_id        BIGINT      NOT NULL,
-    node_id       TEXT        NOT NULL,
-    status        TEXT        NOT NULL DEFAULT 'pending',  -- pending | running | done | dead
-    attempts      INT         NOT NULL DEFAULT 0,
-    max_attempts  INT         NOT NULL DEFAULT 5,
-    run_at        TIMESTAMPTZ NOT NULL DEFAULT now(),       -- backoff: pushed back on each failure
-    idempotency_key TEXT      NOT NULL UNIQUE,              -- protects the side effect
-    last_error    TEXT
-);
-CREATE INDEX jobs_ready ON jobs (run_at) WHERE status = 'pending';
-```
+- The event, the run and its job are inserted in one transaction (`InsertTx`): they exist together or not at all.
+- Workers claim jobs with `FOR UPDATE SKIP LOCKED`. Retries are bounded, with growing delays.
+- A job that exhausts its attempts becomes `discarded` (dead letter) and can be replayed with `JobRetry`.
+- Delivery is at least once. Each node records a checkpoint, and each side-effecting REAction carries an idempotency key `run_id:node_id`.
 
-```sql
--- Atomic claim by several workers, without double processing
-UPDATE jobs SET status = 'running', attempts = attempts + 1
-WHERE id = (
-    SELECT id FROM jobs
-    WHERE status = 'pending' AND run_at <= now()
-    ORDER BY run_at
-    FOR UPDATE SKIP LOCKED
-    LIMIT 1
-)
-RETURNING *;
-```
-
-```sql
--- Failure: exponential backoff, or dead letter once attempts are exhausted
-UPDATE jobs SET
-    status  = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'pending' END,
-    run_at  = now() + (interval '2 seconds' * power(2, attempts)),
-    last_error = $2
-WHERE id = $1;
-```
-
-`dead` jobs stay in the database, so they can be inspected and replayed (`UPDATE jobs SET status='pending', attempts=0 …`). The link between retry, persistence and idempotence that the subject asks about is direct here: the idempotency key is a uniqueness constraint in the same transaction as the job state.
+The first version of this ADR, and the persistence POC, used a hand-made `jobs` table instead. The C8 scores and the job results below come from that comparison. They do not measure River.
 
 SQLite has no `SKIP LOCKED`. With a single writer, claiming is safe inside one process, but not across several.
 
-MongoDB claims jobs with `findOneAndUpdate`, which is atomic, but keeping the job and the side effect atomic together requires a transaction, hence a replica set.
+MongoDB claims jobs with `findOneAndUpdate`, which is atomic, but keeping the job and the business write atomic together requires a transaction, hence a replica set.
 
 #### Workflow modeling (C4)
 
@@ -208,52 +177,62 @@ MongoDB is more natural for a nested workflow document, but most of AREA's relat
 | Parameterized queries | yes (`pgx`) | yes | yes (NoSQL injection through `$` operators if raw input is passed) |
 | Attack surface | network port to isolate | file to protect | network port to isolate |
 
-Design choice: application-level encryption of OAuth tokens (AES-256-GCM, with the key kept outside the repository and the database, supplied through an environment variable or a Docker secret). A database dump then reveals only ciphertext, whichever engine is used.
+Design choice: application-level encryption of OAuth tokens with AES-256-GCM, before they are written. Keys are supplied through the environment or a Docker secret, and are kept outside the repository and the database. A database dump then reveals only ciphertext, whichever engine is used.
+
+- Each value is stored as `key_id ‖ nonce ‖ ciphertext`, with a random nonce per encryption.
+- The connection and user IDs are passed as associated data, so a ciphertext copied onto another row is refused.
+- Rotation: several keys can be loaded and one is active for new writes. A River job re-encrypts old rows, and the old key is removed once no row uses it.
+- A value that fails authentication is refused, and the user is asked to reconnect.
 
 ```go
-func Encrypt(key, plaintext []byte) ([]byte, error) {
-    block, _ := aes.NewCipher(key) // 32-byte key
-    gcm, _ := cipher.NewGCM(block)
+// aad identifies the row (connection and user IDs).
+func Encrypt(keyID byte, key, plaintext, aad []byte) ([]byte, error) {
+    block, err := aes.NewCipher(key) // 32-byte key
+    if err != nil {
+        return nil, err
+    }
+    gcm, err := cipher.NewGCM(block)
+    if err != nil {
+        return nil, err
+    }
     nonce := make([]byte, gcm.NonceSize())
     if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
         return nil, err
     }
-    return gcm.Seal(nonce, nonce, plaintext, nil), nil // nonce || ciphertext
+    out := append([]byte{keyID}, nonce...)
+    return gcm.Seal(out, nonce, plaintext, aad), nil // key_id || nonce || ciphertext
 }
 ```
 
-This choice makes C5 less discriminating between engines. The remaining difference is roles: PostgreSQL allows an application user without `DROP` rights, or with read-only access to an `audit` table.
+This choice makes C5 less discriminating between engines. The remaining difference is roles: the `migrate` role and the runtime role get distinct privileges, so the application cannot `DROP` tables, and an `audit` table can be restricted.
 
 #### Docker operations (C6)
 
 ```yaml
 services:
   db:
-    image: postgres:17
+    image: postgres:18
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql   # since 18, the image expects this path, not .../data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U area"]
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
-  backup:
-    image: postgres:17
-    # timestamped pg_dump to a volume separate from the database container
-    command: >
-      sh -c 'while true; do
-        pg_dump -h db -U area area | gzip > /backups/area-$$(date +%F_%H%M).sql.gz;
-        sleep 86400; done'
-    volumes:
-      - backups:/backups
 volumes:
   pgdata:
-  backups:
+secrets:
+  db_password:
+    file: ./secrets/db_password
 ```
 
 - Health endpoint: a `pool.Ping(ctx)` call on the Go side is enough to report a stopped database.
-- Backups: `pg_dump` in a dedicated container. With SQLite, a file in use by the application would have to be copied (`.backup` / `VACUUM INTO`) from another container, which means sharing the volume. MongoDB uses `mongodump`.
+- Backups: a dedicated `backup` container runs `pg_dump -Fc` on a schedule, checks each dump (`pg_restore -f /dev/null`), encrypts it with `age` and writes it to a host directory outside the database container. It does not receive the token encryption keys. One script restores it. The dump includes the River queue, so pending jobs come back on restore. The worst-case data loss equals the schedule interval.
+- With SQLite, a file in use by the application would have to be copied (`.backup` / `VACUUM INTO`) from another container, which means sharing the volume. MongoDB uses `mongodump`.
 - Docker persistence: all three engines need a named volume, otherwise a recreated container loses its data.
+- PostgreSQL and the worker stay on the internal network.
 
 ### Practical evidence (POC)
 
@@ -319,11 +298,11 @@ Values in parentheses give the minimum and maximum observed when the spread is n
 
 ## Decision
 
-PostgreSQL, accessed through `pgx`.
+PostgreSQL 18, accessed through `pgx`. The POCs ran on PostgreSQL 17.
 
 Reasons specific to AREA:
 1. Hooks, workers and the API write in parallel: MVCC works without workarounds (C2).
-2. Idempotence and the retry queue rely on uniqueness constraints and `SKIP LOCKED` in the same transaction as the business state, with no broker (C3, C8).
+2. Event deduplication relies on uniqueness constraints, and River inserts jobs in the same transaction as the business state, with no broker (C3, C8).
 3. The model is mostly relational, and JSONB covers the variability of nodes (C4).
 4. A separate server fits naturally with backups, health checks and the container breakdown (C6).
 
@@ -337,14 +316,20 @@ Reasons specific to AREA:
 ### Accepted consequences
 
 - One more server container to configure, secure and back up.
-- A job queue stored in the database: fine for our volume, to be reassessed if throughput grows a lot (see ENG-ASYNC).
-- Schema migrations to manage (plan on `golang-migrate` or `goose`).
+- PostgreSQL is a single point of failure for the API, the worker and the queue. SYS-HEALTH must report it, and SYS-BACKUP must restore it.
+- A job queue stored in the database: fine for our volume.
+- Schema migrations to manage. A one-shot `migrate` role runs them before `api` and `worker` start. They stay compatible with the previous image (expand, then contract) so that a rollback works. The tool is not chosen yet (`goose` or `golang-migrate`), and neither is the use of `sqlc`.
+- Each module owns its tables. Other modules go through its ports.
+- Account deletion removes the data in one transaction. Deleted data remains in backups until they rotate, and that delay must be documented (SEC-GDPR).
 
 ### Conditions for review
 
-Revisit this choice if the evaluation shows that JSONB is not enough for workflows, or if a real load exceeds what the database can handle as a job queue.
+Revisit this choice if the evaluation shows that JSONB is not enough for workflows. If queue lag grows persistently under real load, move the queue to an external broker with an outbox, as described in [ADR-0003](0003-job-queue.md).
 
 ## References
 
 - [POC code](../../benchmarks/persistence/)
 - [ADR-0001: backend language](0001-backend-language.md)
+- [ADR-0003: job queue](0003-job-queue.md)
+- [Architecture comparison and River prototype](../technical_choices/backend-choice.md#71-job-queue)
+- [Additional requirements](../technical_choices/additional-requirements.md)
