@@ -1,4 +1,4 @@
-# ADR-0003: Use React with Vite for the web client and React Native with Expo for Android
+# ADR-0004: Use React with Vite for the web client and React Native with Expo for Android
 
 - **Status:** Proposed
 - **Date:** 2026-12-01
@@ -37,7 +37,7 @@ What the architecture imposes on the clients:
 
 The web client lists, edits and builds workflows: React, Vue, Svelte and Angular. The Android client lists workflows, shows their status and switches them on or off: React Native with Expo, Flutter, Kotlin with Jetpack Compose and Lynx. React Native Web and Flutter Web are not kept for the web client, because the architecture choice keeps a separate React app, since accessibility needs more manual work through `react-native-web`.
 
-Scores go from 0 to 5 and come from the documentation of each tool, the maintenance snapshot and the architecture choice. The detail of each score and its source is in the [frontend choice](../technical_choices/frontend-choice.md#scoring).
+Scores go from 0 to 5 and come from the documentation of each tool, the maintenance snapshot and the architecture choice. The detail of each score and its source is in the [frontend choice](../technical_choices/frontend-choice.md#appendix-detailed-scoring).
 
 ### Web client
 
