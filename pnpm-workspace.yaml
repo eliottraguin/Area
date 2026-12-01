@@ -9,3 +9,9 @@ allowBuilds:
   lefthook: false # hooks are installed by the root `prepare` script instead
   "@parcel/watcher": false # ships prebuilt binaries; the script only builds from source as a fallback
 
+
+peerDependencyRules:
+  allowedVersions:
+    # openapi-typescript declares typescript ^5.x but generates identically with
+    # 6.x (still the JS compiler API). 7.x is not supported: ts.factory is gone.
+    "openapi-typescript>typescript": "6"
