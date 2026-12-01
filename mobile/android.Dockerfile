@@ -21,7 +21,7 @@
 
 FROM node:26-trixie-slim AS node
 
-FROM eclipse-temurin:17-jdk-noble AS sdk
+FROM eclipse-temurin:24-jdk-noble AS sdk
 ENV ANDROID_HOME=/opt/android-sdk
 ENV PATH=${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}
 RUN apt-get update \
