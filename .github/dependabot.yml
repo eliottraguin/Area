@@ -22,6 +22,18 @@ updates:
       javascript:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # ESLint 10 breaks eslint-config-expo (eslint-plugin-react still calls the
+      # removed context.getFilename) and resolves an old, vulnerable cross-spawn.
+      # mobile/ stays on the latest 9.x until Expo supports 10.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      # TypeScript 7 (native compiler) has no JS compiler API yet: typescript-eslint
+      # (<6.1) refuses it and openapi-typescript crashes (ts.factory is undefined).
+      # mobile/ and packages/api-client stay on the latest 6.x; web/ already runs
+      # 7.x and still gets its minor and patch updates.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directories: ["/server", "/web", "/mobile"]
