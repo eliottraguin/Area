@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
@@ -26,8 +28,8 @@ func NewServer(checker *health.Checker, logger *slog.Logger) *Server {
 
 // Handler returns the HTTP handler serving the API and its OpenAPI description.
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /openapi.json", s.serveSpec)
+	r := chi.NewRouter()
+	r.Get("/openapi.json", s.serveSpec)
 
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -38,8 +40,8 @@ func (s *Server) Handler() http.Handler {
 			s.writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")
 		},
 	})
-	return HandlerWithOptions(strict, StdHTTPServerOptions{
-		BaseRouter: mux,
+	return HandlerWithOptions(strict, ChiServerOptions{
+		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
 		},
