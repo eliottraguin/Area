@@ -21,6 +21,7 @@ RUN xcaddy build --output /usr/bin/caddy \
       --replace golang.org/x/net=golang.org/x/net@v0.62.0
 
 FROM caddy:2-alpine
+RUN apk upgrade --no-cache
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/web/dist /srv

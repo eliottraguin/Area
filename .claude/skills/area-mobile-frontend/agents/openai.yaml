@@ -1,0 +1,13 @@
+interface:
+  display_name: "AREA Mobile Frontend"
+  short_description: "Build and review the React Native Android client"
+  default_prompt: "Use $area-mobile-frontend to build AREA workflow monitoring on Android and verify the flow on an installed APK."
+  icon_small: "assets/icon.svg"
+  icon_large: "assets/icon.svg"
+policy:
+  products:
+  - chatgpt
+  - codex
+  - api
+  - atlas
+  allow_implicit_invocation: true
