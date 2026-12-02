@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,6 +13,9 @@ import (
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
+
+//go:embed docs.html
+var docsPage []byte
 
 // Server implements StrictServerInterface.
 type Server struct {
@@ -30,6 +34,7 @@ func NewServer(checker *health.Checker, logger *slog.Logger) *Server {
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/openapi.json", s.serveSpec)
+	r.Get("/docs", serveDocs)
 
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
@@ -82,6 +87,24 @@ func (s *Server) serveSpec(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(spec)
+}
+
+// docsPolicy lets the reference page load only the pinned bundle and call
+// this server. Scalar injects its styles at runtime, hence 'unsafe-inline'
+// for styles only.
+const docsPolicy = "default-src 'none'; " +
+	"script-src https://cdn.jsdelivr.net; " +
+	"style-src 'unsafe-inline'; " +
+	"img-src 'self' data:; " +
+	"font-src 'self' data:; " +
+	"connect-src 'self'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// serveDocs serves the browsable API reference.
+func serveDocs(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", docsPolicy)
+	_, _ = w.Write(docsPage)
 }
 
 func (s *Server) writeProblem(w http.ResponseWriter, status int, title, detail string) {

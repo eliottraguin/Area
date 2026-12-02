@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -129,5 +130,28 @@ func TestSpecIsServed(t *testing.T) {
 	}
 	if _, err := openapi3.NewLoader().LoadFromData(rec.Body.Bytes()); err != nil {
 		t.Fatalf("served description does not parse: %v", err)
+	}
+}
+
+func TestReferenceIsServed(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("content type = %q", ct)
+	}
+	if rec.Header().Get("Content-Security-Policy") == "" {
+		t.Fatal("the reference page has no Content-Security-Policy")
+	}
+	body := rec.Body.String()
+	// Relative, so the page also works behind Caddy under /api.
+	if !strings.Contains(body, `data-url="openapi.json"`) {
+		t.Fatal("the reference page does not load the served description")
+	}
+	if !strings.Contains(body, `integrity="sha384-`) {
+		t.Fatal("the reference bundle is not pinned with Subresource Integrity")
 	}
 }

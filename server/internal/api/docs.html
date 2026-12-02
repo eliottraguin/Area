@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AREA API reference</title>
+  </head>
+  <body>
+    <!--
+      Scalar renders the description served next to this page. The relative
+      URL keeps working behind Caddy, where /api/docs reads /api/openapi.json.
+      The bundle is pinned and checked with Subresource Integrity. To update
+      it, change the version in the URL, then recompute the hash with
+        curl -fsSL <url> | openssl dgst -sha384 -binary | openssl base64 -A
+      The configuration turns off what would send the description to Scalar's
+      services (AI agent, developer tools) and the fonts loaded from their CDN.
+    -->
+    <script
+      id="api-reference"
+      data-url="openapi.json"
+      data-configuration='{"withDefaultFonts":false,"hideClientButton":true,"showDeveloperTools":"never","agent":{"disabled":true}}'></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.86.1/dist/browser/standalone.js"
+      integrity="sha384-v1p/+OBXCeOjkLrNN8uhg7ZOlv9i0cnHZzvLyo2n6tk/P+xsqdL3Lqj89PT3V1Ly"
+      crossorigin="anonymous"></script>
+  </body>
+</html>
