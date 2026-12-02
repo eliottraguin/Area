@@ -1,4 +1,4 @@
-# MVP workflow — Triage bug reports from Gmail
+# MVP workflow — Bug reports from Gmail
 
 This workflow illustrates the [AREA use case for small startups](../user_case.md). It turns a bug report received in Gmail into a GitHub issue and shares the issue link in Slack.
 
