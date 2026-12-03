@@ -78,6 +78,10 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `SITE_ADDRESS` | web image (Caddy) | `:80` | site address; a domain name enables automatic HTTPS |
 | `API_UPSTREAM` | web image (Caddy) | `api:8080` | where `/api` is forwarded |
 | `AREA_API_URL` | web dev server | `http://localhost:8080` | where the Vite dev server forwards `/api` |
+| `AREA_DATABASE_URL` | server (`api`, `worker`) | none | PostgreSQL connection string of the runtime role |
+| `AREA_DATABASE_MIGRATE_URL` | server (`migrate`) | none | PostgreSQL connection string of the migrate role, which owns the schema |
+| `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
+| `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `EXPO_PUBLIC_API_URL` | mobile (at bundle time) | `http://10.0.2.2:8080` | server address used by the app (10.0.2.2 is the host seen from the Android emulator) |
 
 Never put a real secret in `.env.example`. A pull request that reads a new
@@ -96,6 +100,7 @@ The `area` binary has one command per role:
 | Command | Purpose |
 | --- | --- |
 | `area api` | serve the HTTP API |
+| `area migrate up` | apply the database schema as the migrate role (see [database](database.md)) |
 | `area healthcheck` | call `/health` of a running API on `AREA_HTTP_ADDR`; exit 0 when healthy (used by the container health check) |
 | `area version` | print the version and commit |
 
