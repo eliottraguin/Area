@@ -100,6 +100,13 @@ func withCredentials(t *testing.T, base, user, db string) string {
 	}
 	u.User = url.UserPassword(user, password)
 	u.Path = "/" + db
+	// pgx applies query parameters after the URL fields, so these keys would
+	// silently send the test back to the admin database and user.
+	query := u.Query()
+	for _, key := range []string{"user", "password", "dbname", "database"} {
+		query.Del(key)
+	}
+	u.RawQuery = query.Encode()
 	return u.String()
 }
 
