@@ -128,10 +128,20 @@ func grantRuntime(ctx context.Context, pool *pgxpool.Pool, role string) error {
 		// The migration bookkeeping tables are not the application's business.
 		"REVOKE ALL ON goose_db_version, river_migration FROM " + r,
 	}
+	// One transaction: the table grant and the bookkeeping revocation become
+	// visible together, and a failure in between leaves nothing granted.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin grants to %s: %w", role, err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	for _, s := range statements {
-		if _, err := pool.Exec(ctx, s); err != nil {
+		if _, err := tx.Exec(ctx, s); err != nil {
 			return fmt.Errorf("grant to %s: %w", role, err)
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit grants to %s: %w", role, err)
 	}
 	return nil
 }
