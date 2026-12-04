@@ -52,12 +52,14 @@ func MigrateUp(ctx context.Context, url, runtimeRole string, logger *slog.Logger
 
 	// The lock is tied to this connection and released with it, even if the
 	// process dies. GRANT in particular fails with "tuple concurrently
-	// updated" when two runners execute it together.
-	conn, err := pool.Acquire(ctx)
+	// updated" when two runners execute it together. The connection lives
+	// outside the pool, so a pool limited to one connection (pool_max_conns=1)
+	// cannot deadlock waiting for a connection that the lock holds.
+	conn, err := pgx.Connect(ctx, url)
 	if err != nil {
-		return fmt.Errorf("acquire connection: %w", err)
+		return fmt.Errorf("lock connection: %w", err)
 	}
-	defer conn.Release()
+	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", migrationLockKey); err != nil {
 		return fmt.Errorf("migration lock: %w", err)
 	}
