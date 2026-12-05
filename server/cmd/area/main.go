@@ -1,6 +1,7 @@
 // Command area runs the AREA application server.
 //
 //	area api          serve the HTTP API
+//	area migrate up   apply the database schema (run once before api and worker)
 //	area healthcheck  probe a running api (used by container health checks)
 //	area version      print the build information
 package main
@@ -20,10 +21,11 @@ import (
 
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
+	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
-const usage = "usage: area <api|healthcheck|version>"
+const usage = "usage: area <api|migrate up|healthcheck|version>"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -39,6 +41,8 @@ func main() {
 	switch os.Args[1] {
 	case "api":
 		err = runAPI(ctx, logger)
+	case "migrate":
+		err = runMigrate(ctx, logger, os.Args[2:])
 	case "healthcheck":
 		err = runHealthcheck(ctx)
 	case "version":
@@ -52,6 +56,19 @@ func main() {
 		logger.Error("area stopped", "command", os.Args[1], "error", err)
 		os.Exit(1)
 	}
+}
+
+// runMigrate applies the schema as the migrate role. It is the only command
+// that needs AREA_DATABASE_MIGRATE_URL; api and worker never see it.
+func runMigrate(ctx context.Context, logger *slog.Logger, args []string) error {
+	if len(args) != 1 || args[0] != "up" {
+		return errors.New("usage: area migrate up")
+	}
+	url, err := database.MigrateURL()
+	if err != nil {
+		return err
+	}
+	return database.MigrateUp(ctx, url, database.RuntimeRole(), logger)
 }
 
 func httpAddr() string {
