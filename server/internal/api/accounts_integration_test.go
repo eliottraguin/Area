@@ -1,0 +1,203 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/platform/database"
+	"github.com/eliottraguin/area/server/internal/platform/health"
+)
+
+func accountTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	rawURL := os.Getenv("AREA_TEST_DATABASE_URL")
+	if rawURL == "" {
+		t.Skip("AREA_TEST_DATABASE_URL is not set")
+	}
+	admin, err := database.Open(t.Context(), rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(admin.Close)
+
+	name := "area_http_" + strings.ToLower(rand.Text())
+	identifier := pgx.Identifier{name}.Sanitize()
+	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+identifier); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := admin.Exec(context.WithoutCancel(t.Context()), "DROP DATABASE "+identifier+" WITH (FORCE)"); err != nil {
+			t.Errorf("drop test database: %v", err)
+		}
+	})
+
+	testURL, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testURL.Path = "/" + name
+	params := testURL.Query()
+	params.Del("dbname")
+	params.Del("database")
+	testURL.RawQuery = params.Encode()
+	runtimeURL := testURL.String()
+	if err := database.MigrateUp(t.Context(), runtimeURL, admin.Config().ConnConfig.User, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := database.Open(t.Context(), runtimeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestAccountHTTPFlow(t *testing.T) {
+	pool := accountTestPool(t)
+	var logs bytes.Buffer
+	codes := make(map[string]string)
+	send := func(_ context.Context, address, code string) error {
+		if _, exists := codes[address]; exists {
+			t.Fatal("duplicate confirmation delivery")
+		}
+		codes[address] = code
+		return nil
+	}
+	handler := api.NewServer(health.NewChecker(), slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool, send).Handler()
+	_, router := loadRouter(t)
+
+	var ordinaryResponses bytes.Buffer
+	request := func(method, path, body, token string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: got status %d, want %d", method, path, rec.Code, want)
+		}
+		route, params, err := router.FindRoute(req)
+		if err != nil {
+			t.Fatalf("find contract operation: %v", err)
+		}
+		if err := openapi3filter.ValidateResponse(t.Context(), &openapi3filter.ResponseValidationInput{
+			RequestValidationInput: &openapi3filter.RequestValidationInput{Request: req, Route: route, PathParams: params},
+			Status:                 rec.Code,
+			Header:                 rec.Header(),
+			Body:                   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
+			Options:                &openapi3filter.Options{IncludeResponseStatus: true},
+		}); err != nil {
+			t.Fatalf("%s %s response breaks the OpenAPI contract: %v", method, path, err)
+		}
+		if want != http.StatusCreated {
+			ordinaryResponses.Write(rec.Body.Bytes())
+		}
+		return rec
+	}
+
+	const ada = "ada@example.test"
+	const grace = "grace@example.test"
+	const expired = "expired@example.test"
+	const password = "disposable account password"
+	credentials := func(email string) string {
+		body, err := json.Marshal(api.Credentials{Email: email, Password: password})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	confirmation := func(code string) string {
+		body, err := json.Marshal(api.Confirmation{Token: code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+
+	request(http.MethodPost, "/accounts", credentials("invalid-email"), "", http.StatusUnprocessableEntity)
+	request(http.MethodPost, "/accounts", credentials(ada), "", http.StatusAccepted)
+	request(http.MethodPost, "/accounts", credentials("ADA@example.test"), "", http.StatusAccepted)
+	early := request(http.MethodPost, "/sessions", credentials(ada), "", http.StatusUnauthorized)
+	unknown := request(http.MethodPost, "/sessions", credentials("unknown@example.test"), "", http.StatusUnauthorized)
+	if early.Body.String() != unknown.Body.String() {
+		t.Fatal("sign-in errors disclose whether the account exists")
+	}
+	request(http.MethodPost, "/accounts/confirm", confirmation("unknown-confirmation"), "", http.StatusUnprocessableEntity)
+	request(http.MethodPost, "/accounts/confirm", confirmation(codes[ada]), "", http.StatusNoContent)
+	request(http.MethodPost, "/accounts/confirm", confirmation(codes[ada]), "", http.StatusUnprocessableEntity)
+	request(http.MethodPost, "/accounts", credentials(grace), "", http.StatusAccepted)
+	request(http.MethodPost, "/accounts/confirm", confirmation(codes[grace]), "", http.StatusNoContent)
+	request(http.MethodPost, "/accounts", credentials(expired), "", http.StatusAccepted)
+	if _, err := pool.Exec(t.Context(), `UPDATE account_confirmations SET expires_at = now() - interval '1 minute'
+		WHERE user_id = (SELECT id FROM users WHERE email = $1)`, expired); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodPost, "/accounts/confirm", confirmation(codes[expired]), "", http.StatusUnprocessableEntity)
+
+	signIn := func(email string) api.Session {
+		t.Helper()
+		rec := request(http.MethodPost, "/sessions", credentials(email), "", http.StatusCreated)
+		var session api.Session
+		if err := json.Unmarshal(rec.Body.Bytes(), &session); err != nil || session.Token == "" {
+			t.Fatal("expected an opaque session in the login response")
+		}
+		if session.Account.Email != email || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("expected the signed-in account and no-store for its session")
+		}
+		if bytes.Contains(rec.Body.Bytes(), []byte(password)) {
+			t.Fatal("login response contains the password")
+		}
+		return session
+	}
+
+	adaSession := signIn(ada)
+	graceSession := signIn(grace)
+	if adaSession.Account.Id == graceSession.Account.Id || adaSession.Token == graceSession.Token {
+		t.Fatal("expected distinct accounts and session tokens")
+	}
+	for _, session := range []api.Session{adaSession, graceSession} {
+		rec := request(http.MethodGet, "/account", "", session.Token, http.StatusOK)
+		var account api.Account
+		if err := json.Unmarshal(rec.Body.Bytes(), &account); err != nil || account != session.Account {
+			t.Fatal("protected endpoint did not return only the authenticated account")
+		}
+	}
+	request(http.MethodGet, "/account", "", "invalid-token", http.StatusUnauthorized)
+	request(http.MethodDelete, "/sessions/current", "", adaSession.Token, http.StatusNoContent)
+	revoked := request(http.MethodGet, "/account", "", adaSession.Token, http.StatusUnauthorized)
+	if revoked.Header().Get("WWW-Authenticate") != "Bearer" {
+		t.Fatal("expected a Bearer challenge for the revoked session")
+	}
+	request(http.MethodGet, "/account", "", graceSession.Token, http.StatusOK)
+	if _, err := pool.Exec(t.Context(), `UPDATE sessions SET expires_at = now() - interval '1 minute'
+		WHERE user_id = $1`, graceSession.Account.Id.String()); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, "/account", "", graceSession.Token, http.StatusUnauthorized)
+
+	for _, secret := range []string{password, codes[ada], codes[grace], codes[expired], adaSession.Token, graceSession.Token} {
+		if secret == "" || bytes.Contains(logs.Bytes(), []byte(secret)) || bytes.Contains(ordinaryResponses.Bytes(), []byte(secret)) {
+			t.Fatal("secret missing from fixture or leaked through logs or API responses")
+		}
+	}
+}
