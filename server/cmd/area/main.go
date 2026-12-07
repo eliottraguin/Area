@@ -22,6 +22,7 @@ import (
 
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
 	"github.com/eliottraguin/area/server/internal/platform/database"
@@ -100,7 +101,11 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		}
 		defer pool.Close()
 		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, mailer.Send)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool)
+		deliveryCtx, stopDelivery := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); identity.RunConfirmationDelivery(deliveryCtx, pool, mailer.Send, logger) }()
+		defer func() { stopDelivery(); <-done }()
 	}
 	srv := &http.Server{
 		Addr:              httpAddr(),
