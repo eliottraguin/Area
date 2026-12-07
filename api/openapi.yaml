@@ -544,9 +544,11 @@ paths:
               $ref: "#/components/schemas/Registration"
       responses:
         "202":
-          description: The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or an expired or invalidated code requested again with the matching password.
+          description: The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or a registration retried after the confirmation window expires.
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/PasswordCapacity"
         default:
           $ref: "#/components/responses/Problem"
   /accounts/confirm:
@@ -555,8 +557,8 @@ paths:
       summary: Confirm an account
       description: |
         The six-digit confirmation code expires after 30 minutes and works only once.
-        Three incorrect attempts invalidate the code. Register again with the same
-        email and password to request a replacement after expiry or invalidation.
+        Confirm with the password supplied at registration. Three failed attempts invalidate
+        the code. Register again after the 30-minute window to request a replacement.
       tags: [accounts]
       security: []
       requestBody:
@@ -570,6 +572,8 @@ paths:
           description: The account is confirmed and can sign in
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "503":
+          $ref: "#/components/responses/PasswordCapacity"
         default:
           $ref: "#/components/responses/Problem"
   /account:
@@ -614,6 +618,8 @@ paths:
                 $ref: "#/components/schemas/Session"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/PasswordCapacity"
         default:
           $ref: "#/components/responses/Problem"
   /sessions/current:
@@ -699,6 +705,12 @@ components:
                     message: "New bug: {{ issue.url }}"
               else: []
   responses:
+    PasswordCapacity:
+      description: Password processing capacity is full. Retry later.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     WorkflowRejected:
       description: |
         The workflow is not saved or changed. An error about a node names it in
@@ -1216,7 +1228,7 @@ components:
     Confirmation:
       type: object
       additionalProperties: false
-      required: [email, code]
+      required: [email, code, password]
       properties:
         email:
           $ref: "#/components/schemas/Email"
@@ -1227,6 +1239,12 @@ components:
           pattern: '^[0-9]{6}$'
           description: Six-digit code received in the confirmation message
           example: '038451'
+        password:
+          type: string
+          format: password
+          description: Password chosen for this registration
+          minLength: 8
+          maxLength: 128
     Credentials:
       type: object
       additionalProperties: false
