@@ -398,7 +398,7 @@ export interface components {
             nodes: components["schemas"]["NodeRun"][];
         };
         /** @enum {string} */
-        RunStatus: "queued" | "running" | "succeeded" | "failed";
+        RunStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
         NodeRun: {
             node_id: components["schemas"]["NodeId"];
             /** @enum {string} */

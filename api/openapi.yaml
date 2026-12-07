@@ -794,7 +794,7 @@ components:
             $ref: "#/components/schemas/NodeRun"
     RunStatus:
       type: string
-      enum: [queued, running, succeeded, failed]
+      enum: [queued, running, succeeded, failed, cancelled]
     NodeRun:
       type: object
       additionalProperties: false
