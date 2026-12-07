@@ -94,9 +94,16 @@ The APK job only runs when `mobile/`, `packages/api-client/`, `package.json`,
 build it anyway, start the CI workflow by hand (**Run workflow**).
 
 `main` builds use the CI run number as `versionCode`, and releases use
-`major × 1,000,000 + minor × 1,000 + patch`: installing a release over a newer
-`main` build is refused as a downgrade once the run number exceeds the
-release's code (uninstall first).
+`major × 1,000,000 + minor × 1,000 + patch`. Both are signed with the release
+key, but Android refuses to install an APK whose `versionCode` is lower than
+the installed one, in either direction:
+
+- release `1.2.3` (code `1002003`) installed, `main` build from run `42`
+  (code `42`): refused, uninstall first;
+- `main` build from run `1500` installed, release `0.1.0` (code `1000`):
+  refused, uninstall first.
+
+Compare the codes with `adb shell dumpsys package com.area.mobile | grep versionCode`.
 
 ```sh
 curl -fLO https://github.com/eliottraguin/Area/releases/download/android-latest/area-latest.apk
@@ -115,7 +122,8 @@ keeps its emulator default.
 with an x86_64 system image (API 35 or 36) and start it, then:
 
 ```sh
-adb install -r dist/area-0.1.0.apk
+adb install -r dist/area-0.1.0.apk           # built locally
+adb install -r area-latest.apk               # or downloaded from android-latest
 adb shell monkey -p com.area.mobile 1        # launch the app
 ```
 
@@ -133,7 +141,7 @@ uninstall first (`adb uninstall com.area.mobile`).
 | It starts | open **AREA** | the "AREA" title and a status line |
 | Version | `adb shell dumpsys package com.area.mobile \| grep version` | `versionCode` and `versionName` from the build arguments |
 | Signature | `apksigner verify --print-certs area-0.1.0.apk` | `CN=Android Debug` without a keystore, the release certificate otherwise |
-| Integrity (CI, releases) | `sha256sum --check SHA256SUMS` | `OK` |
+| Integrity (CI, releases) | `sha256sum --check --ignore-missing SHA256SUMS` (skips the APKs you did not download) | `OK` for each downloaded APK |
 | JavaScript errors | `adb logcat \| grep ReactNativeJS` | no errors |
 
 `adb` and `apksigner` come with the Android SDK (`platform-tools/` and
@@ -159,7 +167,15 @@ build first:
 ```sh
 adb uninstall com.area.mobile
 adb install dist/area-0.0.0-dev.apk
-pnpm --filter @area/mobile start          # Metro; open the app and pick this server
+pnpm --filter @area/mobile start          # emulator: Metro; open the app and pick this server
+```
+
+`10.0.2.2` is the computer as seen from the emulator only. On a phone, start
+Metro with the computer's address on the local network (same Wi-Fi), as in
+the [development guide](development.md#6-run-the-mobile-client):
+
+```sh
+EXPO_PUBLIC_API_URL=http://<your LAN IP>:8080 pnpm --filter @area/mobile start
 ```
 
 Check that the redirect scheme reaches the installed app (it comes to the
@@ -210,8 +226,15 @@ gh secret set ANDROID_KEY_PASSWORD   --repo $R      # same password
 gh secret set ANDROID_KEY_ALIAS      --repo $R --body area-upload
 ```
 
-Only the release workflow passes them to the build, and it fails before
-publishing anything when one is missing. Pull request and `main` builds stay
+Two callers of [`android.yml`](../../.github/workflows/android.yml) receive
+them, both with `require-release-signing`, so they fail before publishing
+anything when one is missing instead of falling back to the debug key:
+
+- [`release.yml`](../../.github/workflows/release.yml), for `vX.Y.Z` releases;
+- the **Android APK (main)** job of [`ci.yml`](../../.github/workflows/ci.yml),
+  for the `android-latest` pre-release, on `main` only.
+
+Pull request builds and development builds never receive the secrets and are
 signed with the debug key, so a pull request can never sign with the release
 key. The release notes and `SIGNER.txt` show the certificate that signed the
 APK.
