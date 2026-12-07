@@ -82,6 +82,10 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_MIGRATE_URL` | server (`migrate`) | none | PostgreSQL connection string of the migrate role, which owns the schema |
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
+| `AREA_SMTP_ADDR` | server (`api`) | none | SMTP relay in `host:port` form, required when accounts are enabled |
+| `AREA_SMTP_FROM` | server (`api`) | none | sender address authorized by the relay |
+| `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | server (`api`) | none | optional pair for relay authentication over TLS |
+| `AREA_SMTP_ALLOW_PLAINTEXT` | server (`api`) | `false` | allows a local test relay without STARTTLS |
 | `EXPO_PUBLIC_API_URL` | mobile (at bundle time) | `http://10.0.2.2:8080` | server address used by the app (10.0.2.2 is the host seen from the Android emulator) |
 
 Never put a real secret in `.env.example`. A pull request that reads a new
@@ -94,6 +98,43 @@ cd server
 go run ./cmd/area api                 # listens on :8080
 AREA_HTTP_ADDR=:9090 go run ./cmd/area api   # another port
 ```
+
+### Local accounts and confirmation mail
+
+Set `AREA_DATABASE_URL` to enable accounts. Apply the migrations first with
+`area migrate up` and the separate migrate role. With no runtime database URL,
+the API can still serve health, version, discovery, and the API reference.
+
+For development, run a local SMTP catcher, such as Mailpit, bound to loopback.
+Point `AREA_SMTP_ADDR` at its SMTP port (typically `127.0.0.1:1025`), use
+`area@example.test` as the sender and set `AREA_SMTP_ALLOW_PLAINTEXT=true`.
+Register an account, read the confirmation code in the catcher's inbox, and send
+it to `POST /accounts/confirm`. In deployment, configure a relay that supports
+STARTTLS, leave plaintext disabled, and use an authorized sender. Supply any
+relay credentials through the server environment. Confirmation codes expire
+after 24 hours and work once.
+
+### Session transport
+
+`POST /sessions` returns the opaque session token and expiry. Send it over HTTPS
+as `Authorization: Bearer <token>` on protected requests. The server stores its
+hash, and the token expires after 24 hours. Never place the token in URLs or
+logs. Use `DELETE /sessions/current` to revoke the current session on logout.
+
+- **Web** keeps the token in application memory. A reload or a new tab requires
+  sign-in again. Avoid local storage and session storage.
+- **Android** keeps the token in Expo SecureStore, isolated by server address and
+  account. Clear it on logout or when the server rejects the session. On a server
+  switch, use only the session stored for the selected server and account.
+
+With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
+run the two-account HTTP flow from `server/`:
+
+```sh
+go test -count=1 -run '^TestAccountHTTPFlow$' ./internal/api
+```
+
+### Commands and endpoints
 
 The `area` binary has one command per role:
 
@@ -114,8 +155,10 @@ curl localhost:8080/services        # {"services":[]}
 curl localhost:8080/openapi.json    # the API description served by the server
 ```
 
-The other operations are described but not implemented: the public ones answer
-`501`, those that need a session answer `401`.
+With accounts enabled, `POST /accounts`, `POST /accounts/confirm`,
+`POST /sessions`, `GET /account`, and `DELETE /sessions/current` are also
+available. Protected routes return `401` without a valid session. The remaining
+workflow and subscription operations return `501` after authentication.
 
 ### API reference
 
