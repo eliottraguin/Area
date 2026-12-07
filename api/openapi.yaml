@@ -210,7 +210,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Subscription"
+                # Same Go type: the narrower value is only a promise.
+                x-go-type: Subscription
+                allOf:
+                  - $ref: "#/components/schemas/Subscription"
+                  - type: object
+                    properties:
+                      status:
+                        type: string
+                        enum: [active]
               example:
                 service_id: timer
                 status: active
@@ -283,7 +291,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Workflow"
+                # Same Go type: the narrower value is only a promise.
+                x-go-type: Workflow
+                allOf:
+                  - $ref: "#/components/schemas/Workflow"
+                  - type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                        enum: [false]
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
@@ -386,8 +402,11 @@ paths:
       operationId: listRuns
       summary: List the runs of a workflow, newest first
       description: |
+        Runs are sorted by `created_at`, then by `id`, both descending.
         Results come in pages. Pass `next_cursor` back as `cursor` to get the
-        older runs. `limit=1` gives the latest result of a workflow.
+        older runs: it marks both values of the last run returned, so runs
+        created at the same time are neither skipped nor repeated.
+        `limit=1` gives the latest result of a workflow.
       tags: [runs]
       parameters:
         - name: limit
@@ -418,7 +437,7 @@ paths:
                     created_at: "2027-01-06T12:00:00Z"
                     started_at: "2027-01-06T12:00:01Z"
                     finished_at: "2027-01-06T12:00:03Z"
-                next_cursor: MjAyNy0wMS0wNlQxMjowMDowMFo
+                next_cursor: MjAyNy0wMS0wNlQxMjowMDowMFosN2MyYTlmMTQtNmQzYi00ZTg1LWExZjctOGIwYzVkOWUyYTQ2
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
@@ -674,7 +693,9 @@ components:
               else: []
   responses:
     WorkflowRejected:
-      description: The workflow is not saved or changed. Each error names its node.
+      description: |
+        The workflow is not saved or changed. An error about a node names it in
+        `node_id`; an error about the workflow itself has no `node_id`.
       content:
         application/problem+json:
           schema:
@@ -687,6 +708,8 @@ components:
                 node_id: notify
                 field: message
                 reference: "{{ upload.file_id }}"
+              - code: too_long
+                field: name
     NotFound:
       description: Nothing the user can see has this identifier
       content:
@@ -869,6 +892,13 @@ components:
         can be referenced.
       additionalProperties: false
       required: [name, trigger, reactions]
+      # Rejects a workflow with neither a reaction nor a condition.
+      not:
+        properties:
+          reactions:
+            maxItems: 0
+        not:
+          required: [condition]
       properties:
         name:
           type: string
@@ -887,6 +917,12 @@ components:
       description: A saved workflow, structured as `WorkflowDraft`
       additionalProperties: false
       required: [id, name, enabled, trigger, reactions]
+      not:
+        properties:
+          reactions:
+            maxItems: 0
+        not:
+          required: [condition]
       properties:
         id:
           type: string
@@ -943,6 +979,13 @@ components:
         the run successfully; at least one branch has a reaction.
       additionalProperties: false
       required: [id, left, operator, right, then, else]
+      # Rejects a condition whose two branches are empty.
+      not:
+        properties:
+          then:
+            maxItems: 0
+          else:
+            maxItems: 0
       properties:
         id:
           $ref: "#/components/schemas/NodeId"
@@ -1231,7 +1274,7 @@ components:
           example: message
         node_id:
           type: string
-          description: Workflow node that holds the field, absent outside workflows
+          description: Workflow node that holds the field, absent when no node does
           example: notify
         reference:
           type: string

@@ -217,8 +217,11 @@ export interface paths {
         };
         /**
          * List the runs of a workflow, newest first
-         * @description Results come in pages. Pass `next_cursor` back as `cursor` to get the
-         *     older runs. `limit=1` gives the latest result of a workflow.
+         * @description Runs are sorted by `created_at`, then by `id`, both descending.
+         *     Results come in pages. Pass `next_cursor` back as `cursor` to get the
+         *     older runs: it marks both values of the last run returned, so runs
+         *     created at the same time are neither skipped nor repeated.
+         *     `limit=1` gives the latest result of a workflow.
          */
         get: operations["listRuns"];
         put?: never;
@@ -671,7 +674,7 @@ export interface components {
              */
             field: string;
             /**
-             * @description Workflow node that holds the field, absent outside workflows
+             * @description Workflow node that holds the field, absent when no node does
              * @example notify
              */
             node_id?: string;
@@ -722,7 +725,10 @@ export interface components {
         };
     };
     responses: {
-        /** @description The workflow is not saved or changed. Each error names its node. */
+        /**
+         * @description The workflow is not saved or changed. An error about a node names it in
+         *     `node_id`; an error about the workflow itself has no `node_id`.
+         */
         WorkflowRejected: {
             headers: {
                 [name: string]: unknown;
@@ -738,6 +744,10 @@ export interface components {
                  *           "node_id": "notify",
                  *           "field": "message",
                  *           "reference": "{{ upload.file_id }}"
+                 *         },
+                 *         {
+                 *           "code": "too_long",
+                 *           "field": "name"
                  *         }
                  *       ]
                  *     }
@@ -1102,7 +1112,10 @@ export interface operations {
                      *       "status": "active"
                      *     }
                      */
-                    "application/json": components["schemas"]["Subscription"];
+                    "application/json": components["schemas"]["Subscription"] & {
+                        /** @enum {string} */
+                        status?: "active";
+                    };
                 };
             };
             /** @description The user must give their consent to the provider */
@@ -1192,7 +1205,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Workflow"];
+                    "application/json": components["schemas"]["Workflow"] & {
+                        /** @enum {boolean} */
+                        enabled?: false;
+                    };
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -1343,7 +1359,7 @@ export interface operations {
                      *           "finished_at": "2027-01-06T12:00:03Z"
                      *         }
                      *       ],
-                     *       "next_cursor": "MjAyNy0wMS0wNlQxMjowMDowMFo"
+                     *       "next_cursor": "MjAyNy0wMS0wNlQxMjowMDowMFosN2MyYTlmMTQtNmQzYi00ZTg1LWExZjctOGIwYzVkOWUyYTQ2"
                      *     }
                      */
                     "application/json": components["schemas"]["RunList"];
