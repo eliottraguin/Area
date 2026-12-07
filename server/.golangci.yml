@@ -36,6 +36,14 @@ linters:
               desc: platform code must not depend on the HTTP layer
             - pkg: github.com/eliottraguin/area/server/connectors
               desc: platform code must not depend on connectors
+        catalog-is-a-leaf:
+          files:
+            - "**/internal/catalog/**"
+          deny:
+            - pkg: github.com/eliottraguin/area/server/internal/api
+              desc: the catalogue must not depend on the HTTP layer
+            - pkg: github.com/eliottraguin/area/server/connectors
+              desc: connectors register into the catalogue, not the reverse
         connections-owns-tokens:
           files:
             - "$all"

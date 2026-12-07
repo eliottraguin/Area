@@ -6,9 +6,11 @@ afterEach(() => {
 })
 
 test('shows the server version reported by the API', async () => {
-  jest
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValue(Response.json({ version: 'v1.2.3', commit: 'abc' }))
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+    (input as Request).url.endsWith('/services')
+      ? Response.json({ version: 1, services: [] })
+      : Response.json({ version: 'v1.2.3', commit: 'abc' }),
+  )
   await render(<App serverUrl="http://api.test" />)
   expect(await screen.findByText('Server v1.2.3')).toBeTruthy()
 })

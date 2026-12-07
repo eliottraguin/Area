@@ -2,19 +2,17 @@ package api_test
 
 import (
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/eliottraguin/area/server/internal/api"
-	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
 func serve(t *testing.T, req *http.Request) (*httptest.ResponseRecorder, api.Problem) {
 	t.Helper()
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
