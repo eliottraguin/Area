@@ -1,0 +1,38 @@
+{
+  "id": "7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46",
+  "workflow_id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+  "status": "succeeded",
+  "created_at": "2027-01-06T12:00:00Z",
+  "started_at": "2027-01-06T12:00:01Z",
+  "finished_at": "2027-01-06T12:00:03Z",
+  "nodes": [
+    {
+      "node_id": "mail",
+      "status": "succeeded",
+      "attempts": 1,
+      "outputs": {
+        "subject": "Bug on the sign-in page",
+        "body": "The form does not answer."
+      }
+    },
+    {
+      "node_id": "is_bug",
+      "status": "succeeded",
+      "attempts": 1,
+      "branch": "then"
+    },
+    {
+      "node_id": "issue",
+      "status": "succeeded",
+      "attempts": 1,
+      "outputs": {
+        "url": "https://github.com/ada/area-triage/issues/12"
+      }
+    },
+    {
+      "node_id": "notify",
+      "status": "succeeded",
+      "attempts": 1
+    }
+  ]
+}

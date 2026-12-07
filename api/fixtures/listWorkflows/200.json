@@ -1,0 +1,9 @@
+{
+  "workflows": [
+    {
+      "id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+      "name": "Bug mails to GitHub and Slack",
+      "enabled": true
+    }
+  ]
+}

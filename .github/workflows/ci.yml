@@ -103,8 +103,10 @@ jobs:
           working-directory: server
 
       - name: Test (unit and OpenAPI contract tests)
+        # -count=1: api/fixtures is outside the Go module, so a cached result
+        # would not notice that a fixture changed.
         run: |
-          go test -race -covermode=atomic -coverprofile=coverage.out ./...
+          go test -count=1 -race -covermode=atomic -coverprofile=coverage.out ./...
           {
             echo "### Server coverage"
             echo '```'

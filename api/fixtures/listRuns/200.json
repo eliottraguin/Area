@@ -1,0 +1,20 @@
+{
+  "runs": [
+    {
+      "id": "3e9d1c70-2b4a-4f68-95e3-6a7c8d0f1b29",
+      "workflow_id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+      "status": "failed",
+      "created_at": "2027-01-06T13:00:00Z",
+      "started_at": "2027-01-06T13:00:01Z",
+      "finished_at": "2027-01-06T13:00:09Z"
+    },
+    {
+      "id": "7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46",
+      "workflow_id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+      "status": "succeeded",
+      "created_at": "2027-01-06T12:00:00Z",
+      "started_at": "2027-01-06T12:00:01Z",
+      "finished_at": "2027-01-06T12:00:03Z"
+    }
+  ]
+}
