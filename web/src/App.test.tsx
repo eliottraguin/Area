@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createI18n, I18nextProvider, type Language } from '@area/i18n'
 import App from './App'
+import { initialLanguage } from './language'
 
 // The contract fixture. A glob, so that the type check of the image build,
 // which has no api/ folder, does not need the file.
@@ -12,6 +13,7 @@ const [catalogue] = Object.values(
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 const version = { version: 'v1.2.3', commit: '9f1731e0c2b5a4b1d7a3e8f6c4d2b0a9e8f7c6d5' }
@@ -72,4 +74,22 @@ test('is translated in French', async () => {
   renderApp('fr')
   expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeDefined()
   expect(document.documentElement.lang).toBe('fr')
+})
+
+test('switches the language and remembers it', async () => {
+  stubServices(answer(Response.json({ services: [] })))
+  renderApp('en')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'fr' } })
+  expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeDefined()
+  expect(screen.getByRole('combobox', { name: 'Langue' })).toBeDefined()
+  expect(document.documentElement.lang).toBe('fr')
+  // What the next load of the page starts with.
+  expect(initialLanguage()).toBe('fr')
+})
+
+test('follows the browser until a language is chosen', () => {
+  vi.stubGlobal('navigator', { languages: ['fr-FR'] })
+  expect(initialLanguage()).toBe('fr')
+  localStorage.setItem('area.language', 'en')
+  expect(initialLanguage()).toBe('en')
 })

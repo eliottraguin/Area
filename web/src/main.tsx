@@ -1,10 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createI18n, I18nextProvider, pickLanguage } from '@area/i18n'
+import { createI18n, I18nextProvider } from '@area/i18n'
 import './index.css'
 import App from './App.tsx'
+import { initialLanguage } from './language'
 
-const i18n = createI18n(pickLanguage(navigator.languages))
+const i18n = createI18n(initialLanguage())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

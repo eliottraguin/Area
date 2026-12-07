@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from 'react'
 import { createApiClient, toResult } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import LanguageSwitch from './LanguageSwitch'
 import Services from './Services'
 import { useApi } from './useApi'
 
@@ -21,6 +22,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   return (
     <main>
       <h1>AREA</h1>
+      <LanguageSwitch />
       <p role="status">
         {!result && t('server.loading')}
         {result && !result.ok && t('server.unreachable')}
