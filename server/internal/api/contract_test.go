@@ -50,6 +50,8 @@ const credentials = `{"email":"ada@example.com","password":"correct horse batter
 
 const workflowPath = "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38"
 
+const runPath = "/runs/7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46"
+
 var cases = []contractCase{
 	{name: "health ok without checks", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
@@ -67,6 +69,8 @@ var cases = []contractCase{
 	{name: "replace a workflow without a session", method: http.MethodPut, path: workflowPath, body: `{}`, wantStatus: http.StatusUnauthorized},
 	{name: "enable a workflow without a session", method: http.MethodPatch, path: workflowPath, body: `{"enabled":true}`, wantStatus: http.StatusUnauthorized},
 	{name: "delete a workflow without a session", method: http.MethodDelete, path: workflowPath, wantStatus: http.StatusUnauthorized},
+	{name: "runs without a session", method: http.MethodGet, path: workflowPath + "/runs?limit=1", wantStatus: http.StatusUnauthorized},
+	{name: "run without a session", method: http.MethodGet, path: runPath, wantStatus: http.StatusUnauthorized},
 	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
 	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
 	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},
@@ -212,6 +216,8 @@ func TestProtectedOperationsRejectAnyToken(t *testing.T) {
 		{http.MethodPut, workflowPath},
 		{http.MethodPatch, workflowPath},
 		{http.MethodDelete, workflowPath},
+		{http.MethodGet, workflowPath + "/runs"},
+		{http.MethodGet, runPath},
 	} {
 		t.Run(target.method+" "+target.path, func(t *testing.T) {
 			req := httptest.NewRequest(target.method, target.path, nil)

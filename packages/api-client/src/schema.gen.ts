@@ -205,6 +205,54 @@ export interface paths {
         patch: operations["setWorkflowEnabled"];
         trace?: never;
     };
+    "/workflows/{workflow_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the runs of a workflow, newest first
+         * @description Results come in pages. Pass `next_cursor` back as `cursor` to get the
+         *     older runs. `limit=1` gives the latest result of a workflow.
+         */
+        get: operations["listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a run */
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a run with the result of each node
+         * @description Shows the path taken and the step that failed. The run of another
+         *     user is reported as not found.
+         */
+        get: operations["getRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts": {
         parameters: {
             query?: never;
@@ -313,6 +361,70 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RunList: {
+            runs: components["schemas"]["RunSummary"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        RunSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workflow_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Format: date-time
+             * @description When the trigger was accepted
+             */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        Run: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workflow_id: string;
+            status: components["schemas"]["RunStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** @description In the order of execution */
+            nodes: components["schemas"]["NodeRun"][];
+        };
+        /** @enum {string} */
+        RunStatus: "queued" | "running" | "succeeded" | "failed";
+        NodeRun: {
+            node_id: components["schemas"]["NodeId"];
+            /** @enum {string} */
+            status: "pending" | "running" | "succeeded" | "failed" | "skipped";
+            attempts: number;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /**
+             * @description Branch chosen, for a condition only
+             * @enum {string}
+             */
+            branch?: "then" | "else";
+            /** @description Values that later nodes could reuse. Never holds credentials. */
+            outputs?: {
+                [key: string]: unknown;
+            };
+            error?: components["schemas"]["NodeError"];
+        };
+        NodeError: {
+            /** @description Stable identifier that clients translate */
+            code: string;
+            /** @description Short, sanitized explanation */
+            message: string;
+        };
         WorkflowList: {
             workflows: components["schemas"]["WorkflowSummary"][];
         };
@@ -701,6 +813,8 @@ export interface components {
         ServiceId: string;
         /** @description Identifier of a workflow */
         WorkflowId: string;
+        /** @description Identifier of a run */
+        RunId: string;
     };
     requestBodies: {
         WorkflowDraft: {
@@ -1191,6 +1305,78 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                /** @description Largest number of runs to return */
+                limit?: number;
+                /** @description Value of `next_cursor` from the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "runs": [
+                     *         {
+                     *           "id": "7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46",
+                     *           "workflow_id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+                     *           "status": "succeeded",
+                     *           "created_at": "2027-01-06T12:00:00Z",
+                     *           "started_at": "2027-01-06T12:00:01Z",
+                     *           "finished_at": "2027-01-06T12:00:03Z"
+                     *         }
+                     *       ],
+                     *       "next_cursor": "MjAyNy0wMS0wNlQxMjowMDowMFo"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a run */
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["Problem"];
         };
     };

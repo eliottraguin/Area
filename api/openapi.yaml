@@ -34,6 +34,8 @@ tags:
     description: The services the signed-in user has connected
   - name: workflows
     description: The automations of the signed-in user
+  - name: runs
+    description: What happened each time a workflow was triggered
 security:
   - sessionToken: []
 paths:
@@ -377,6 +379,129 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Problem"
+  /workflows/{workflow_id}/runs:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      operationId: listRuns
+      summary: List the runs of a workflow, newest first
+      description: |
+        Results come in pages. Pass `next_cursor` back as `cursor` to get the
+        older runs. `limit=1` gives the latest result of a workflow.
+      tags: [runs]
+      parameters:
+        - name: limit
+          in: query
+          description: Largest number of runs to return
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: Value of `next_cursor` from the previous page
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunList"
+              example:
+                runs:
+                  - id: 7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46
+                    workflow_id: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+                    status: succeeded
+                    created_at: "2027-01-06T12:00:00Z"
+                    started_at: "2027-01-06T12:00:01Z"
+                    finished_at: "2027-01-06T12:00:03Z"
+                next_cursor: MjAyNy0wMS0wNlQxMjowMDowMFo
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
+  /runs/{run_id}:
+    parameters:
+      - $ref: "#/components/parameters/RunId"
+    get:
+      operationId: getRun
+      summary: Get a run with the result of each node
+      description: |
+        Shows the path taken and the step that failed. The run of another
+        user is reported as not found.
+      tags: [runs]
+      responses:
+        "200":
+          description: The run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+              examples:
+                succeeded:
+                  summary: The condition was true and both reactions ran
+                  value:
+                    id: 7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46
+                    workflow_id: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+                    status: succeeded
+                    created_at: "2027-01-06T12:00:00Z"
+                    started_at: "2027-01-06T12:00:01Z"
+                    finished_at: "2027-01-06T12:00:03Z"
+                    nodes:
+                      - node_id: mail
+                        status: succeeded
+                        attempts: 1
+                        outputs:
+                          subject: Bug on the sign-in page
+                      - node_id: is_bug
+                        status: succeeded
+                        attempts: 1
+                        branch: then
+                      - node_id: issue
+                        status: succeeded
+                        attempts: 1
+                        outputs:
+                          url: https://github.com/ada/area-triage/issues/12
+                      - node_id: notify
+                        status: succeeded
+                        attempts: 1
+                failed:
+                  summary: The first reaction failed, the next one did not run
+                  value:
+                    id: 3e9d1c70-2b4a-4f68-95e3-6a7c8d0f1b29
+                    workflow_id: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+                    status: failed
+                    created_at: "2027-01-06T13:00:00Z"
+                    started_at: "2027-01-06T13:00:01Z"
+                    finished_at: "2027-01-06T13:00:09Z"
+                    nodes:
+                      - node_id: mail
+                        status: succeeded
+                        attempts: 1
+                      - node_id: is_bug
+                        status: succeeded
+                        attempts: 1
+                        branch: then
+                      - node_id: issue
+                        status: failed
+                        attempts: 3
+                        error:
+                          code: reconnect_required
+                          message: The GitHub subscription must be reconnected
+                      - node_id: notify
+                        status: skipped
+                        attempts: 0
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
   /accounts:
     post:
       operationId: registerAccount
@@ -504,6 +629,15 @@ components:
         type: string
         format: uuid
         example: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      description: Identifier of a run
+      schema:
+        type: string
+        format: uuid
+        example: 7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46
   requestBodies:
     WorkflowDraft:
       required: true
@@ -596,6 +730,111 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    RunList:
+      type: object
+      additionalProperties: false
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummary"
+        next_cursor:
+          type: string
+          description: Absent on the last page
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [id, workflow_id, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workflow_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        created_at:
+          type: string
+          format: date-time
+          description: When the trigger was accepted
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+    Run:
+      type: object
+      additionalProperties: false
+      required: [id, workflow_id, status, created_at, nodes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workflow_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        nodes:
+          type: array
+          description: In the order of execution
+          items:
+            $ref: "#/components/schemas/NodeRun"
+    RunStatus:
+      type: string
+      enum: [queued, running, succeeded, failed]
+    NodeRun:
+      type: object
+      additionalProperties: false
+      required: [node_id, status, attempts]
+      properties:
+        node_id:
+          $ref: "#/components/schemas/NodeId"
+        status:
+          type: string
+          enum: [pending, running, succeeded, failed, skipped]
+        attempts:
+          type: integer
+          minimum: 0
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        branch:
+          type: string
+          enum: [then, else]
+          description: Branch chosen, for a condition only
+        outputs:
+          type: object
+          description: Values that later nodes could reuse. Never holds credentials.
+          additionalProperties: true
+        error:
+          $ref: "#/components/schemas/NodeError"
+    NodeError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Stable identifier that clients translate
+        message:
+          type: string
+          description: Short, sanitized explanation
     WorkflowList:
       type: object
       additionalProperties: false
