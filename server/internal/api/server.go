@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
@@ -33,6 +34,8 @@ func NewServer(checker *health.Checker, logger *slog.Logger) *Server {
 // Handler returns the HTTP handler serving the API and its OpenAPI description.
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
+	// HEAD falls back to the GET route, as with the standard library router.
+	r.Use(middleware.GetHead)
 	r.Get("/openapi.json", s.serveSpec)
 	r.Get("/docs", serveDocs)
 

@@ -155,3 +155,18 @@ func TestReferenceIsServed(t *testing.T) {
 		t.Fatal("the reference bundle is not pinned with Subresource Integrity")
 	}
 }
+
+// HEAD must answer like GET without a body (RFC 9110, section 9.3.2), as the
+// standard library router did: monitors and proxies probe URLs with it.
+func TestHeadAnswersLikeGet(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	for _, path := range []string{"/health", "/version", "/openapi.json", "/docs"} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodHead, path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("HEAD %s: status = %d, want %d", path, rec.Code, http.StatusOK)
+			}
+		})
+	}
+}
