@@ -16,6 +16,7 @@ import (
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/legacy"
 
+	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
@@ -79,6 +80,16 @@ var cases = []contractCase{
 	{name: "sign out without a session", method: http.MethodDelete, path: "/sessions/current", wantStatus: http.StatusUnauthorized},
 }
 
+// newServer builds the server with the connectors it ships with.
+func newServer(t *testing.T, checks ...health.Check) *api.Server {
+	t.Helper()
+	catalogue, err := connectors.Catalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api.NewServer(health.NewChecker(checks...), catalogue, slog.New(slog.DiscardHandler))
+}
+
 func loadRouter(t *testing.T) (*openapi3.T, routers.Router) {
 	t.Helper()
 	doc, err := api.GetSpec()
@@ -102,7 +113,7 @@ func TestContract(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := api.NewServer(health.NewChecker(tc.checks...), slog.New(slog.DiscardHandler))
+			srv := newServer(t, tc.checks...)
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			if tc.body != "" {
 				req.Header.Set("Content-Type", "application/json")
@@ -151,7 +162,7 @@ func TestContract(t *testing.T) {
 }
 
 func TestSpecIsServed(t *testing.T) {
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openapi.json", nil))
 	if rec.Code != http.StatusOK {
@@ -163,7 +174,7 @@ func TestSpecIsServed(t *testing.T) {
 }
 
 func TestReferenceIsServed(t *testing.T) {
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
 	if rec.Code != http.StatusOK {
@@ -188,7 +199,7 @@ func TestReferenceIsServed(t *testing.T) {
 // HEAD must answer like GET without a body (RFC 9110, section 9.3.2), as the
 // standard library router did: monitors and proxies probe URLs with it.
 func TestHeadAnswersLikeGet(t *testing.T) {
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	for _, path := range []string{"/health", "/version", "/openapi.json", "/docs"} {
 		t.Run(path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
@@ -202,7 +213,7 @@ func TestHeadAnswersLikeGet(t *testing.T) {
 
 // Until sessions are stored, no token can open a protected operation.
 func TestProtectedOperationsRejectAnyToken(t *testing.T) {
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	for _, target := range []struct{ method, path string }{
 		{http.MethodGet, "/account"},
 		{http.MethodHead, "/account"},

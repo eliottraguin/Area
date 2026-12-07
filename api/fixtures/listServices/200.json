@@ -1,79 +1,151 @@
 {
   "services": [
     {
-      "id": "gmail",
-      "name": "Gmail",
-      "description": "Mails of a Gmail mailbox",
       "actions": [
         {
-          "id": "message.received",
           "description": "A mail was received",
-          "parameters": [],
+          "id": "message.received",
           "outputs": {
-            "subject": "string",
             "body": "string",
-            "from": "string"
-          }
+            "from": "string",
+            "message_id": "string",
+            "subject": "string"
+          },
+          "parameters": []
         }
       ],
+      "description": "Mails of a Gmail mailbox",
+      "id": "gmail",
+      "name": "Gmail",
       "reactions": []
     },
     {
-      "id": "github",
-      "name": "GitHub",
-      "description": "Issues of a GitHub repository",
-      "actions": [],
-      "reactions": [
+      "actions": [
         {
-          "id": "issue.create",
-          "description": "Create an issue",
+          "description": "An issue was opened",
+          "id": "issue.opened",
+          "outputs": {
+            "body": "string",
+            "number": "integer",
+            "repository": "string",
+            "title": "string",
+            "url": "string"
+          },
           "parameters": [
             {
+              "description": "Repository, as owner/name",
               "name": "repository",
-              "type": "string",
-              "required": true
+              "required": true,
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "description": "Issues of a GitHub repository",
+      "id": "github",
+      "name": "GitHub",
+      "reactions": [
+        {
+          "description": "Create an issue",
+          "id": "issue.create",
+          "outputs": {
+            "number": "integer",
+            "title": "string",
+            "url": "string"
+          },
+          "parameters": [
+            {
+              "description": "Repository, as owner/name",
+              "name": "repository",
+              "required": true,
+              "type": "string"
             },
             {
               "name": "title",
-              "type": "string",
-              "required": true
+              "required": true,
+              "type": "string"
             },
             {
               "name": "body",
-              "type": "string",
-              "required": false
+              "required": false,
+              "type": "string"
             }
-          ],
+          ]
+        },
+        {
+          "description": "Comment on an issue",
+          "id": "issue.comment",
           "outputs": {
             "url": "string"
-          }
+          },
+          "parameters": [
+            {
+              "description": "Repository, as owner/name",
+              "name": "repository",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "description": "Issue number",
+              "name": "number",
+              "required": true,
+              "type": "integer"
+            },
+            {
+              "name": "body",
+              "required": true,
+              "type": "string"
+            }
+          ]
         }
       ]
     },
     {
-      "id": "slack",
-      "name": "Slack",
-      "description": "Messages in a Slack workspace",
-      "actions": [],
-      "reactions": [
+      "actions": [
         {
-          "id": "message.post",
-          "description": "Post a message",
+          "description": "A message was posted in a channel",
+          "id": "message.posted",
+          "outputs": {
+            "channel": "string",
+            "message_id": "string",
+            "text": "string",
+            "user": "string"
+          },
           "parameters": [
             {
               "name": "channel",
-              "type": "string",
-              "required": true
+              "required": true,
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "description": "Messages in a Slack workspace",
+      "id": "slack",
+      "name": "Slack",
+      "reactions": [
+        {
+          "description": "Post a message",
+          "id": "message.post",
+          "outputs": {
+            "channel": "string",
+            "message_id": "string"
+          },
+          "parameters": [
+            {
+              "name": "channel",
+              "required": true,
+              "type": "string"
             },
             {
               "name": "message",
-              "type": "string",
-              "required": true
+              "required": true,
+              "type": "string"
             }
-          ],
-          "outputs": {}
+          ]
         }
       ]
     }
-  ]
+  ],
+  "version": 1
 }

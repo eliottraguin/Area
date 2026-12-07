@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
@@ -81,7 +82,11 @@ func httpAddr() string {
 }
 
 func runAPI(ctx context.Context, logger *slog.Logger) error {
-	server := api.NewServer(health.NewChecker(), logger)
+	catalogue, err := connectors.Catalogue()
+	if err != nil {
+		return err
+	}
+	server := api.NewServer(health.NewChecker(), catalogue, logger)
 	if url := os.Getenv("AREA_DATABASE_URL"); url != "" {
 		mailer, err := confirmationMailer()
 		if err != nil {
@@ -95,7 +100,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		}
 		defer pool.Close()
 		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
-		server = api.NewServer(checker, logger).WithAccounts(pool, mailer.Send)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, mailer.Send)
 	}
 	srv := &http.Server{
 		Addr:              httpAddr(),

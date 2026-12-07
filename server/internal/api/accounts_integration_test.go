@@ -78,7 +78,7 @@ func TestAccountHTTPFlow(t *testing.T) {
 		codes[address] = code
 		return nil
 	}
-	handler := api.NewServer(health.NewChecker(), slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool, send).Handler()
+	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool, send).Handler()
 	_, router := loadRouter(t)
 
 	var ordinaryResponses bytes.Buffer

@@ -4,6 +4,9 @@
 #
 #   docker build -f mobile/android.Dockerfile --target apk --output type=local,dest=dist .
 #
+# Development build (expo-dev-client, debug key, for the OIDC redirect test):
+#   docker build -f mobile/android.Dockerfile --target apk-dev --output type=local,dest=dist .
+#
 # Server address baked into the app (optional; the app default otherwise):
 #   --build-arg EXPO_PUBLIC_API_URL=https://area.example.com/api
 #
@@ -46,7 +49,7 @@ RUN yes | sdkmanager --licenses > /dev/null \
  && sdkmanager --install "platform-tools" "platforms;android-${ANDROID_PLATFORM}" \
       "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK}" > /dev/null
 
-FROM sdk AS build
+FROM sdk AS prebuild
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
@@ -66,6 +69,13 @@ ARG APP_VERSION=0.0.0
 ARG APP_VERSION_CODE=1
 ENV CI=1 APP_VERSION=${APP_VERSION} APP_VERSION_CODE=${APP_VERSION_CODE}
 RUN pnpm run prebuild:android
+# The OIDC and OAuth2 redirects come back through the `area://` scheme
+# declared in app.json: fail here rather than ship an APK that cannot be reached.
+RUN grep -q 'android:scheme="area"' android/app/src/main/AndroidManifest.xml \
+ || { echo 'The area:// scheme is missing from AndroidManifest.xml (app.json "scheme")' >&2; exit 1; }
+
+# Release APK: JavaScript bundled in, release keystore when provided.
+FROM prebuild AS build
 # The JavaScript bundle is produced by the Gradle step below, which reads
 # EXPO_PUBLIC_API_URL; an empty value keeps the app's default address.
 ARG EXPO_PUBLIC_API_URL=""
@@ -86,3 +96,17 @@ RUN --mount=type=cache,id=gradle,target=/root/.gradle \
 
 FROM scratch AS apk
 COPY --from=build /out/ /
+
+# Development build (expo-dev-client): debug variant, signed with the debug
+# key, JavaScript loaded from Metro, plain HTTP allowed. Used to test the
+# native OIDC redirect (area://) against a local server.
+FROM prebuild AS build-dev
+RUN --mount=type=cache,id=gradle,target=/root/.gradle \
+    cd android && ./gradlew --no-daemon --console=plain assembleDebug \
+ && mkdir -p /out \
+ && cp app/build/outputs/apk/debug/app-debug.apk "/out/area-${APP_VERSION}-dev.apk" \
+ && "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" verify --print-certs \
+      "/out/area-${APP_VERSION}-dev.apk" | tee /out/SIGNER.txt
+
+FROM scratch AS apk-dev
+COPY --from=build-dev /out/ /

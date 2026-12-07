@@ -9,16 +9,21 @@ a web client and an Android client, sharing one API contract.
 
 > Epitech project. This repository is mirrored to the Epitech organisation.
 
+**Android app:** [latest main build (`area-latest.apk`)](https://github.com/eliottraguin/Area/releases/download/android-latest/area-latest.apk)
+· [versioned releases](https://github.com/eliottraguin/Area/releases) ·
+[install guide](docs/guides/android.md#install-it)
+
 ## Status
 
 Early stage. Available today:
 
 - the API contract of the MVP (accounts, sessions, services, subscriptions,
   workflows, runs), served with a browsable reference on `/docs`, with example
-  responses for the clients;
-- health, version, service discovery, and the local account and session API.
-  [Configure PostgreSQL and confirmation mail](docs/guides/development.md#local-accounts-and-confirmation-mail)
-  to enable accounts;
+  responses for the clients; health, version, service discovery, and the local
+  account and session API are available. Service discovery answers with the
+  Gmail, GitHub and Slack catalogue. [Configure PostgreSQL and confirmation
+  mail](docs/guides/development.md#local-accounts-and-confirmation-mail) to
+  enable local accounts;
 - the Go server, the React web client and the Expo Android client, wired to
   the generated API client;
 - CI, container images, releases with the APK, and security scanning.

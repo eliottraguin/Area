@@ -37,7 +37,10 @@ Jobs that publish (images, releases, issues) only run in
 | Mobile client | lint, type check, tests, `expo export` | `pnpm --filter @area/mobile <lint\|typecheck\|test\|build>` |
 | Secret scan | gitleaks over every commit the change would merge (the whole history of `main` plus the branch) | `gitleaks git --log-opts="--full-history HEAD" --redact .` |
 | Dependencies | `govulncheck` (any reachable vulnerability), `pnpm audit` (high and critical) | see the [development guide](development.md#8-checks-lint-type-check-tests-build) |
-| Android APK | builds the APK, only when `mobile/`, `packages/api-client/` or the lockfile changed | see the [Android guide](android.md#build-the-apk-locally) |
+| Android APK | builds the APK (debug key), only when `mobile/`, `packages/api-client/`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` or the Android workflow changed, or on **Run workflow** | see the [Android guide](android.md#build-the-apk-locally) |
+| Android APK (main), `main` only | same trigger, signed with the release key; fails if a signing secret is missing | — |
+| Android APK (dev build), **Run workflow** only | development build with `expo-dev-client` | see the [Android guide](android.md#development-build-oidc-redirect-testing) |
+| Publish android-latest, `main` only | once the APK, the mobile checks and the scans passed, and only if the commit is still the head of `main`: replaces the pre-release's assets, then moves the `android-latest` tag. A fixed download link for the latest APK | see the [Android guide](android.md#get-an-apk-from-ci-or-a-release) |
 | Image (server, web) | builds the image and scans it with Trivy, without any write permission | see [building](building.md#build-the-images) |
 | Publish (server, web), `main` only | pushes the exact image that was scanned, tagged with the commit SHA and `main` | — |
 | CI result | green only when every job above passed or was skipped on purpose | — |
@@ -47,7 +50,8 @@ renaming a job does not change the protection rule.
 
 Each run's summary page shows the server coverage, the contract changes, the
 full `pnpm audit` and `govulncheck` reports, and the published image digests.
-The APK of a pull request is downloadable from **Artifacts** for 14 days.
+The APK of a pull request is downloadable from **Artifacts** for 14 days; the
+latest `main` APK stays at [`android-latest`](https://github.com/eliottraguin/Area/releases/tag/android-latest).
 
 ## Images
 
