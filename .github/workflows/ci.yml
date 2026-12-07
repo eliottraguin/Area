@@ -223,6 +223,19 @@ jobs:
       artifact-name: area-apk-${{ github.sha }}
       api-url: ${{ vars.AREA_PUBLIC_API_URL }}
 
+  compose:
+    name: Compose stack
+    # Same boundaries as the deployment: cold start, restart on the same
+    # volume, and a failing migration that keeps api and worker down.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Smoke-test the stack
+        run: |
+          cp .env.example .env
+          scripts/compose-smoke.sh
+
   images:
     name: Image ${{ matrix.image }}
     needs: [contract, server, web, mobile, secrets, dependencies]
@@ -343,7 +356,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [contract, contract-breaking, server, web, mobile, secrets, dependencies, changes, android, images, publish]
+    needs: [contract, contract-breaking, server, web, mobile, secrets, dependencies, changes, android, compose, images, publish]
     runs-on: ubuntu-latest
     steps:
       - name: Check the jobs
