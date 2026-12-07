@@ -111,8 +111,17 @@ Point `AREA_SMTP_ADDR` at its SMTP port (typically `127.0.0.1:1025`), use
 Register an account, read the confirmation code in the catcher's inbox, and send
 it to `POST /accounts/confirm`. In deployment, configure a relay that supports
 STARTTLS, leave plaintext disabled, and use an authorized sender. Supply any
-relay credentials through the server environment. Confirmation codes expire
-after 24 hours and work once.
+relay credentials through the server environment. Confirmation codes contain
+six digits, expire after 30 minutes, and work once. Submit the account email and
+code to `POST /accounts/confirm`. Three incorrect attempts invalidate the code.
+To request a replacement, register again with the same email and password after
+the code expires or is invalidated.
+
+```sh
+curl -X POST http://localhost:8080/accounts/confirm \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.test","code":"038451"}'
+```
 
 ### Session transport
 
