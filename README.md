@@ -9,6 +9,10 @@ a web client and an Android client, sharing one API contract.
 
 > Epitech project. This repository is mirrored to the Epitech organisation.
 
+**Android app:** [latest main build (`area-latest.apk`)](https://github.com/eliottraguin/Area/releases/download/android-latest/area-latest.apk)
+· [versioned releases](https://github.com/eliottraguin/Area/releases) ·
+[install guide](docs/guides/android.md#install-it)
+
 ## Status
 
 Early stage. Available today:
