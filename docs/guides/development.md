@@ -256,6 +256,19 @@ a status makes it fail.
 Keep `-count=1`: the fixtures are outside the Go module, so without it Go can
 report a cached success after a fixture changed.
 
+To run a client against the fixtures instead of the server, start them and
+change the API address of the client:
+
+```sh
+pnpm fixtures                                             # terminal 1, port 4010
+AREA_API_URL=http://localhost:4010 pnpm --filter @area/web dev            # web
+EXPO_PUBLIC_API_URL=http://10.0.2.2:4010 pnpm --filter @area/mobile start # Android emulator
+```
+
+`FIXTURES_DELAY_MS=3000` delays every answer and `FIXTURES_FAIL=1` makes every
+request fail with a `503`, to see the loading and error states. On a phone,
+also set `HOST=0.0.0.0` and use the computer's address on the local network.
+
 ## 10. Troubleshooting
 
 | Symptom | Cause and fix |
