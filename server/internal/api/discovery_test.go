@@ -2,18 +2,17 @@ package api_test
 
 import (
 	"encoding/json"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/eliottraguin/area/server/internal/api"
-	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
 func TestAboutReportsTheCallerAndTheTime(t *testing.T) {
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	for _, tc := range []struct{ name, remote, forwarded, want string }{
 		{name: "direct", remote: "192.0.2.10:51234", want: "192.0.2.10"},
 		{name: "direct over IPv6", remote: "[2001:db8::1]:51234", want: "2001:db8::1"},
@@ -42,5 +41,44 @@ func TestAboutReportsTheCallerAndTheTime(t *testing.T) {
 				t.Fatalf("current time = %d, want the time of the request", now)
 			}
 		})
+	}
+}
+
+// The two descriptions come from the same registry: about.json names each
+// service and capability by the identifier that GET /services gives.
+func TestAboutAndServicesListTheSameIdentifiers(t *testing.T) {
+	srv := newServer(t)
+	get := func(path string, into any) {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if err := json.Unmarshal(rec.Body.Bytes(), into); err != nil {
+			t.Fatalf("decode %s: %v (body %s)", path, err, rec.Body)
+		}
+	}
+	var about api.About
+	var catalogue api.ServiceCatalogue
+	get("/about.json", &about)
+	get("/services", &catalogue)
+
+	var fromAbout, fromServices []string
+	for _, s := range about.Server.Services {
+		for _, c := range s.Actions {
+			fromAbout = append(fromAbout, s.Name+" action "+c.Name)
+		}
+		for _, c := range s.Reactions {
+			fromAbout = append(fromAbout, s.Name+" reaction "+c.Name)
+		}
+	}
+	for _, s := range catalogue.Services {
+		for _, c := range s.Actions {
+			fromServices = append(fromServices, s.Id+" action "+c.Id)
+		}
+		for _, c := range s.Reactions {
+			fromServices = append(fromServices, s.Id+" reaction "+c.Id)
+		}
+	}
+	// The fixture test pins the identifiers of GET /services.
+	if !slices.Equal(fromAbout, fromServices) {
+		t.Fatalf("about.json lists %q, GET /services %q", fromAbout, fromServices)
 	}
 }

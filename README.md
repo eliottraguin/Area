@@ -20,7 +20,7 @@ Early stage. Available today:
 - the API contract of the MVP (accounts, sessions, services, subscriptions,
   workflows, runs), served with a browsable reference on `/docs`, with example
   responses for the clients; of these operations, only service discovery
-  answers, with an empty catalogue, besides health and version;
+  answers with the Gmail, GitHub and Slack catalogue, besides health and version;
 - the Go server, the React web client and the Expo Android client, wired to
   the generated API client;
 - CI, container images, releases with the APK, and security scanning.

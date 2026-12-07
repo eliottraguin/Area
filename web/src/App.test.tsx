@@ -10,7 +10,13 @@ afterEach(() => {
 function stubFetch(response: Response | Error) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response))),
+    vi.fn((request: Request) => {
+      if (response instanceof Error) return Promise.reject(response)
+      if (request.url.endsWith('/services')) {
+        return Promise.resolve(Response.json({ version: 1, services: [] }))
+      }
+      return Promise.resolve(response)
+    }),
   )
 }
 
