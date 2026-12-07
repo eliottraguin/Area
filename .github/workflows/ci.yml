@@ -145,7 +145,7 @@ jobs:
       - name: Type check
         run: pnpm --filter @area/api-client --filter @area/web run typecheck
       - name: Test
-        run: pnpm --filter @area/web run test
+        run: pnpm --filter @area/api-client --filter @area/web run test
       - name: Build
         run: pnpm --filter @area/web run build
 
