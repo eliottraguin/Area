@@ -13,14 +13,34 @@ import (
 )
 
 type accountAccess struct {
-	pool *pgxpool.Pool
-	send func(context.Context, string, string) error
+	pool  *pgxpool.Pool
+	slots chan struct{}
 }
 
 // WithAccounts enables local accounts and sessions before constructing the handler.
-func (s *Server) WithAccounts(pool *pgxpool.Pool, send func(context.Context, string, string) error) *Server {
-	s.accounts = &accountAccess{pool: pool, send: send}
+func (s *Server) WithAccounts(pool *pgxpool.Pool) *Server {
+	s.accounts = &accountAccess{pool: pool, slots: make(chan struct{}, 4)}
 	return s
+}
+
+// Each slot admits one request that can derive a password. Argon2 uses 19 MiB
+// per call. Reject excess work immediately so canceled requests never queue.
+func (a *accountAccess) admit(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	select {
+	case a.slots <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *accountAccess) release() { <-a.slots }
+
+func passwordCapacity() PasswordCapacityApplicationProblemPlusJSONResponse {
+	return PasswordCapacityApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusServiceUnavailable), Status: http.StatusServiceUnavailable}
 }
 
 func notImplemented() Problem {
@@ -47,7 +67,11 @@ func (s *Server) RegisterAccount(ctx context.Context, req RegisterAccountRequest
 	if s.accounts == nil {
 		return RegisterAccountdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
 	}
-	err := identity.RegisterAccount(ctx, s.accounts.pool, req.Body.Email, req.Body.Password, time.Now().UTC(), s.accounts.send)
+	if !s.accounts.admit(ctx) {
+		return RegisterAccount503ApplicationProblemPlusJSONResponse{passwordCapacity()}, nil
+	}
+	defer s.accounts.release()
+	err := identity.RegisterAccount(ctx, s.accounts.pool, req.Body.Email, req.Body.Password, time.Now().UTC())
 	switch {
 	case errors.Is(err, identity.ErrInvalidEmail):
 		return RegisterAccount422ApplicationProblemPlusJSONResponse{invalidField("email", "invalid_email")}, nil
@@ -64,7 +88,11 @@ func (s *Server) ConfirmAccount(ctx context.Context, req ConfirmAccountRequestOb
 	if s.accounts == nil {
 		return ConfirmAccountdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
 	}
-	err := identity.ConfirmAccount(ctx, s.accounts.pool, string(req.Body.Email), req.Body.Code, time.Now().UTC())
+	if !s.accounts.admit(ctx) {
+		return ConfirmAccount503ApplicationProblemPlusJSONResponse{passwordCapacity()}, nil
+	}
+	defer s.accounts.release()
+	err := identity.ConfirmAccount(ctx, s.accounts.pool, req.Body.Email, req.Body.Code, req.Body.Password, time.Now().UTC())
 	if errors.Is(err, identity.ErrInvalidConfirmation) {
 		return ConfirmAccount422ApplicationProblemPlusJSONResponse{invalidField("code", "invalid_confirmation")}, nil
 	}
@@ -97,6 +125,10 @@ func (s *Server) CreateSession(ctx context.Context, req CreateSessionRequestObje
 	if s.accounts == nil {
 		return CreateSessiondefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
 	}
+	if !s.accounts.admit(ctx) {
+		return CreateSession503ApplicationProblemPlusJSONResponse{passwordCapacity()}, nil
+	}
+	defer s.accounts.release()
 	session, err := identity.CreateSession(ctx, s.accounts.pool, req.Body.Email, req.Body.Password, time.Now().UTC())
 	if errors.Is(err, identity.ErrInvalidCredentials) {
 		return CreateSession401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
