@@ -112,15 +112,17 @@ Register an account, read the confirmation code in the catcher's inbox, and send
 it to `POST /accounts/confirm`. In deployment, configure a relay that supports
 STARTTLS, leave plaintext disabled, and use an authorized sender. Supply any
 relay credentials through the server environment. Confirmation codes contain
-six digits, expire after 30 minutes, and work once. Submit the account email and
+six digits, expire after 30 minutes, and work once. Submit the registration password, email, and
 code to `POST /accounts/confirm`. Three incorrect attempts invalidate the code.
-To request a replacement, register again with the same email and password after
-the code expires or is invalidated.
+After the 30-minute window, register again to request a replacement. A pending
+delivery is stored in PostgreSQL. The API retries SMTP failures after one minute
+until the request expires. Each API process admits four concurrent password
+operations and returns HTTP 503 when all four slots are busy.
 
 ```sh
 curl -X POST http://localhost:8080/accounts/confirm \
   -H 'Content-Type: application/json' \
-  -d '{"email":"ada@example.test","code":"038451"}'
+  -d '{"email":"ada@example.test","code":"038451","password":"your registration password"}'
 ```
 
 ### Session transport
