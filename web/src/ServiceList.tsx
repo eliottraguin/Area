@@ -4,6 +4,7 @@ import { createApiClient, type Schemas } from '@area/api-client'
 export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   // Undefined while loading.
   const [services, setServices] = useState<Schemas['Service'][] | 'error'>()
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -14,13 +15,25 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
         if (!controller.signal.aborted) setServices('error')
       })
     return () => controller.abort()
-  }, [apiBaseUrl])
+  }, [apiBaseUrl, attempt])
+
+  const retry = () => {
+    setServices(undefined)
+    setAttempt((count) => count + 1)
+  }
 
   return (
     <section aria-labelledby="services-title">
       <h2 id="services-title">Services</h2>
       {!services && <p>Loading the services…</p>}
-      {services === 'error' && <p role="alert">The services cannot be loaded.</p>}
+      {services === 'error' && (
+        <>
+          <p role="alert">The services cannot be loaded.</p>
+          <button type="button" onClick={retry}>
+            Retry
+          </button>
+        </>
+      )}
       {services?.length === 0 && <p>No service is available.</p>}
       {Array.isArray(services) &&
         services.map((service) => (

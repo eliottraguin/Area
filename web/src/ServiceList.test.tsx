@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 // The response of the server: go test fails if it no longer gives this one.
 import catalogue from '../../api/fixtures/listServices/200.json'
 import ServiceList from './ServiceList'
@@ -41,4 +41,18 @@ test('reports an API error', async () => {
   stubFetch(Response.json({ title: 'Internal Server Error', status: 500 }, { status: 500 }))
   render(<ServiceList apiBaseUrl="http://api.test" />)
   expect(await screen.findByRole('alert')).toBeDefined()
+})
+
+test('loads the services again on retry', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError('network down'))
+      .mockResolvedValueOnce(Response.json(catalogue)),
+  )
+  render(<ServiceList apiBaseUrl="http://api.test" />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeDefined()
+  expect(screen.queryByRole('alert')).toBeNull()
 })
