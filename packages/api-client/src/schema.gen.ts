@@ -653,7 +653,7 @@ export interface components {
              * Format: date-time
              * @example 2027-01-06T12:00:00Z
              */
-            expiresAt: string;
+            expires_at: string;
             account: components["schemas"]["Account"];
         };
         ValidationProblem: components["schemas"]["Problem"] & {
@@ -692,7 +692,7 @@ export interface components {
             name: string;
             status: components["schemas"]["HealthStatus"];
             /** Format: int64 */
-            durationMs: number;
+            duration_ms: number;
             /** @description Short, sanitized reason. Never contains secrets or connection strings. */
             error?: string;
         };

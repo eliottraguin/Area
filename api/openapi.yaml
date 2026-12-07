@@ -1193,13 +1193,13 @@ components:
     Session:
       type: object
       additionalProperties: false
-      required: [token, expiresAt, account]
+      required: [token, expires_at, account]
       properties:
         token:
           type: string
           description: Opaque value to send as a Bearer token. Shown only here.
           example: dGhpcyBpcyBub3QgYSByZWFsIHRva2Vu
-        expiresAt:
+        expires_at:
           type: string
           format: date-time
           example: "2027-01-06T12:00:00Z"
@@ -1254,14 +1254,14 @@ components:
     HealthCheck:
       type: object
       additionalProperties: false
-      required: [name, status, durationMs]
+      required: [name, status, duration_ms]
       properties:
         name:
           type: string
           example: database
         status:
           $ref: "#/components/schemas/HealthStatus"
-        durationMs:
+        duration_ms:
           type: integer
           format: int64
           minimum: 0
