@@ -1,12 +1,57 @@
 {
   "permissions": {
     "allow": [
-      "Bash(xmake *)",
-      "Bash(clang-format *)",
-      "Bash(clang-tidy *)",
       "Bash(git status)",
+      "Bash(git status *)",
       "Bash(git diff *)",
-      "Bash(git log *)"
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch *)",
+      "Bash(git ls-files *)",
+
+      "Bash(pnpm install)",
+      "Bash(pnpm run generate)",
+      "Bash(pnpm run lint)",
+      "Bash(pnpm run lint:api)",
+      "Bash(pnpm run typecheck)",
+      "Bash(pnpm run test)",
+      "Bash(pnpm run build)",
+      "Bash(pnpm --filter @area/web run *)",
+      "Bash(pnpm --filter @area/mobile run *)",
+      "Bash(pnpm --filter @area/api-client run *)",
+      "Bash(pnpm --recursive --if-present run *)",
+
+      "Bash(go build *)",
+      "Bash(go test *)",
+      "Bash(go vet *)",
+      "Bash(go generate *)",
+      "Bash(go mod tidy)",
+      "Bash(gofmt *)",
+      "Bash(golangci-lint run *)",
+
+      "Bash(gitleaks git *)",
+      "Bash(gitleaks dir *)",
+
+      "Bash(docker compose config *)",
+      "Bash(docker compose ps *)",
+      "Bash(docker compose logs *)",
+      "Bash(docker build *)",
+      "Bash(docker images *)",
+      "Bash(docker system df)",
+
+      "Bash(gh issue list *)",
+      "Bash(gh issue view *)",
+      "Bash(gh pr list *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh release list *)",
+      "Bash(gh release view *)",
+
+      "Bash(adb devices)",
+      "Bash(adb shell getprop *)",
+      "Bash(adb logcat *)"
     ],
     "deny": [
       "Bash(rm -rf *)",
