@@ -17,10 +17,11 @@ and [ADR-0002](../adr/0002-persistence-engine.md).
 | migrate | `area migrate up` | owns the tables, runs DDL |
 | runtime (`area_app` by default) | `api`, `worker` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on business and River tables. No DDL, no `TRUNCATE`, cannot read the migration bookkeeping tables |
 
-The two roles and the database are created by whoever provisions PostgreSQL
-(the Compose stack, or a superuser by hand); `migrate up` never creates
-roles. After every run it grants the runtime role access to every table, so
-new tables are covered.
+The two roles and the database are created by whoever provisions PostgreSQL:
+in the Compose stack, [`deploy/postgres/init/10-roles.sh`](../../deploy/postgres/init/10-roles.sh)
+on the first start of an empty volume; elsewhere, a superuser by hand.
+`migrate up` never creates roles. After every run it grants the runtime role
+access to every table, so new tables are covered.
 
 ```sql
 CREATE ROLE area_migrate LOGIN PASSWORD '...';
