@@ -64,9 +64,9 @@ func (s *Server) ConfirmAccount(ctx context.Context, req ConfirmAccountRequestOb
 	if s.accounts == nil {
 		return ConfirmAccountdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
 	}
-	err := identity.ConfirmAccount(ctx, s.accounts.pool, req.Body.Token, time.Now().UTC())
+	err := identity.ConfirmAccount(ctx, s.accounts.pool, string(req.Body.Email), req.Body.Code, time.Now().UTC())
 	if errors.Is(err, identity.ErrInvalidConfirmation) {
-		return ConfirmAccount422ApplicationProblemPlusJSONResponse{invalidField("token", "invalid_confirmation")}, nil
+		return ConfirmAccount422ApplicationProblemPlusJSONResponse{invalidField("code", "invalid_confirmation")}, nil
 	}
 	if err != nil {
 		return nil, errors.New("confirm account failed")
