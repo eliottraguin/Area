@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react-native'
+import { fireEvent, render, screen } from '@testing-library/react-native'
 // The response of the server: go test fails if it no longer gives this one.
 import catalogue from '../../api/fixtures/listServices/200.json'
 import ServiceList from '../ServiceList'
@@ -39,4 +39,15 @@ test('reports an API error', async () => {
   mockFetch(Response.json({ title: 'Internal Server Error', status: 500 }, { status: 500 }))
   await render(<ServiceList serverUrl="http://api.test" />)
   expect(await screen.findByText('The services cannot be loaded.')).toBeTruthy()
+})
+
+test('loads the services again on retry', async () => {
+  jest
+    .spyOn(globalThis, 'fetch')
+    .mockRejectedValueOnce(new TypeError('network down'))
+    .mockResolvedValueOnce(Response.json(catalogue))
+  await render(<ServiceList serverUrl="http://api.test" />)
+  await fireEvent.press(await screen.findByText('Retry'))
+  expect(await screen.findByText('GitHub')).toBeTruthy()
+  expect(screen.queryByText('The services cannot be loaded.')).toBeNull()
 })

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Button, StyleSheet, Text, View } from 'react-native'
 import { createApiClient, type Schemas } from '@area/api-client'
 
 export default function ServiceList({ serverUrl }: { serverUrl: string }) {
   // Undefined while loading.
   const [services, setServices] = useState<Schemas['Service'][] | 'error'>()
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -19,7 +20,12 @@ export default function ServiceList({ serverUrl }: { serverUrl: string }) {
     return () => {
       active = false
     }
-  }, [serverUrl])
+  }, [serverUrl, attempt])
+
+  const retry = () => {
+    setServices(undefined)
+    setAttempt((count) => count + 1)
+  }
 
   return (
     <View style={styles.list}>
@@ -28,7 +34,10 @@ export default function ServiceList({ serverUrl }: { serverUrl: string }) {
       </Text>
       {!services && <Text>Loading the services…</Text>}
       {services === 'error' && (
-        <Text accessibilityRole="alert">The services cannot be loaded.</Text>
+        <>
+          <Text accessibilityRole="alert">The services cannot be loaded.</Text>
+          <Button title="Retry" onPress={retry} />
+        </>
       )}
       {services?.length === 0 && (
         <Text>No service is available.</Text>
