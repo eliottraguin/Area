@@ -210,18 +210,120 @@ jobs:
               - 'mobile/**'
               - 'packages/api-client/**'
               - 'pnpm-lock.yaml'
+              - 'package.json'
+              - 'pnpm-workspace.yaml'
               - '.github/workflows/android.yml'
 
+  # The APK build takes several minutes: run it only when the mobile app or
+  # what it depends on changed, or on demand. Releases always build it.
+  # Pull requests never receive the signing secrets: their APK uses the debug key.
   android:
     name: Android APK
     needs: changes
-    # The APK build takes several minutes: run it only when the mobile app or
-    # what it depends on changed. Releases always build it.
-    if: needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.ref != 'refs/heads/main' &&
+      (needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch')
     uses: ./.github/workflows/android.yml
     with:
       artifact-name: area-apk-${{ github.sha }}
       api-url: ${{ vars.AREA_PUBLIC_API_URL }}
+
+  # On main, the APK is signed with the release key, so the android-latest
+  # build and the versioned releases install over each other.
+  android-main:
+    name: Android APK (main)
+    needs: changes
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (needs.changes.outputs.android == 'true' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/android.yml
+    with:
+      artifact-name: area-apk-${{ github.sha }}
+      version: 0.0.0-main.${{ github.run_number }}
+      version-code: ${{ github.run_number }}
+      api-url: ${{ vars.AREA_PUBLIC_API_URL }}
+    secrets: inherit
+
+  # Development build (expo-dev-client) for the native OIDC redirect test:
+  # on demand only (Actions, CI, Run workflow), as it doubles the build time.
+  android-dev:
+    name: Android APK (dev build)
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/android.yml
+    with:
+      artifact-name: area-apk-dev-${{ github.sha }}
+      variant: dev
+
+  # Stable download link for the latest main build, without opening a run:
+  # https://github.com/<repo>/releases/download/android-latest/area-latest.apk
+  # A pre-release that is never marked "Latest", so vX.Y.Z releases stay first.
+  android-publish:
+    name: Publish android-latest
+    needs: [android-main, android-dev]
+    if: >-
+      always() && github.ref == 'refs/heads/main' &&
+      needs.android-main.result == 'success' &&
+      needs.android-dev.result != 'failure' && needs.android-dev.result != 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: android-latest
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: area-apk*-${{ github.sha }}
+          path: artifacts
+
+      - name: Stable asset names
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          mkdir dist
+          cp artifacts/area-apk-"$SHA"/*.apk dist/area-latest.apk
+          cp artifacts/area-apk-"$SHA"/SIGNER.txt dist/SIGNER.txt
+          if [ -d artifacts/area-apk-dev-"$SHA" ]; then
+            cp artifacts/area-apk-dev-"$SHA"/*.apk dist/area-latest-dev.apk
+            cp artifacts/area-apk-dev-"$SHA"/SIGNER.txt dist/SIGNER-dev.txt
+          fi
+          (cd dist && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Move the android-latest tag and replace the assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git tag -f android-latest "$SHA"
+          git push -f origin refs/tags/android-latest
+          notes="Latest Android build of main, signed with the release key.
+
+          - Commit: ${SHA}
+          - Version: 0.0.0-main.${GITHUB_RUN_NUMBER} (versionCode ${GITHUB_RUN_NUMBER})
+          - Built by: ${RUN_URL}
+          - Date: $(date -u +%Y-%m-%dT%H:%MZ)
+
+          area-latest-dev.apk (development build, debug key) is present only when the run was started by hand.
+          Versioned releases (vX.Y.Z) are listed on the Releases page."
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release edit android-latest --prerelease --latest=false --notes "$notes"
+          else
+            gh release create android-latest --verify-tag --prerelease --latest=false \
+              --title "Android: latest main build" --notes "$notes"
+          fi
+          # A development build from an older commit would be misleading.
+          if [ ! -f dist/area-latest-dev.apk ]; then
+            gh release delete-asset android-latest area-latest-dev.apk -y 2>/dev/null || true
+            gh release delete-asset android-latest SIGNER-dev.txt -y 2>/dev/null || true
+          fi
+          gh release upload android-latest dist/* --clobber
+          {
+            echo "### android-latest"
+            echo "https://github.com/${GITHUB_REPOSITORY}/releases/download/android-latest/area-latest.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   images:
     name: Image ${{ matrix.image }}
@@ -343,7 +445,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [contract, contract-breaking, server, web, mobile, secrets, dependencies, changes, android, images, publish]
+    needs: [contract, contract-breaking, server, web, mobile, secrets, dependencies, changes, android, android-main, android-dev, android-publish, images, publish]
     runs-on: ubuntu-latest
     steps:
       - name: Check the jobs
