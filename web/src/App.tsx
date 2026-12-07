@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createApiClient, type Schemas } from '@area/api-client'
+import ServiceList from './ServiceList'
 
 type State =
   | { kind: 'loading' }
@@ -29,6 +30,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
         {state.kind === 'ready' &&
           `Server ${state.version.version} (${state.version.commit.slice(0, 7)})`}
       </p>
+      <ServiceList apiBaseUrl={apiBaseUrl} />
     </main>
   )
 }
