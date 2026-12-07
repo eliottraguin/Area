@@ -174,7 +174,8 @@ The phone and the computer must be on the same network, and the server must
 listen on all interfaces (the default `:8080` does).
 
 The app shows the server version and the list of services, in English or
-French following the language of the device.
+French. The language follows the device until the user picks one, which the
+app then remembers.
 
 Expo Go is enough for the current screens. Login with OAuth/OIDC will need a
 development build, because Expo Go cannot use our custom redirect scheme.

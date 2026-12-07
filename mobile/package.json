@@ -5,6 +5,7 @@
   "dependencies": {
     "@area/api-client": "workspace:*",
     "@area/i18n": "workspace:*",
+    "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.0",
     "expo-dev-client": "~58.0.22",
     "expo-localization": "~58.0.5",

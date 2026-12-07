@@ -1,9 +1,20 @@
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import { fireEvent, render, screen } from '@testing-library/react-native'
 import catalogue from '../../api/fixtures/listServices/200.json'
 import App from '../App'
 
-afterEach(() => {
+// The native module only exists on a device.
+jest.mock('@react-native-async-storage/async-storage', () =>
+  // A jest.mock factory cannot use an import.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+)
+
+jest.mock('expo-localization', () => ({ getLocales: () => [{ languageTag: 'en-US' }] }))
+
+afterEach(async () => {
   jest.restoreAllMocks()
+  await AsyncStorage.clear()
 })
 
 const version = { version: 'v1.2.3', commit: 'abc' }
@@ -55,4 +66,17 @@ test('is translated in French', async () => {
   mockServices(answer({ services: [] }))
   await renderApp('fr')
   expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeTruthy()
+})
+
+test('switches the language and keeps it after a restart', async () => {
+  mockServices(answer({ services: [] }))
+  const app = await render(<App serverUrl="http://api.test" />)
+  expect(await screen.findByText('No service is available yet.')).toBeTruthy()
+  await fireEvent.press(screen.getByRole('radio', { name: 'Français' }))
+  expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeTruthy()
+  await app.unmount()
+
+  await render(<App serverUrl="http://api.test" />)
+  expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeTruthy()
+  expect(screen.getByRole('radio', { name: 'Français' })).toBeChecked()
 })
