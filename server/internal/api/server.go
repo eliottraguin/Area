@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -35,32 +34,32 @@ func NewServer(checker *health.Checker, catalogue []catalog.Service, logger *slo
 
 // Handler returns the HTTP handler serving the API and its OpenAPI description.
 func (s *Server) Handler() http.Handler {
-	public, err := publicOperations()
+	protected, err := protectedOperations()
 	if err != nil {
 		panic(err) // the contract is compiled into the binary
 	}
 
 	r := chi.NewRouter()
+	r.Use(middleware.RequestSize(maxRequestBytes))
 	// HEAD falls back to the GET route, as with the standard library router.
 	r.Use(middleware.GetHead)
+	r.Use(s.requireSession(r, protected))
+	r.NotFound(s.notFound)
+	r.MethodNotAllowed(s.methodNotAllowed(r))
 	r.Get("/openapi.json", s.serveSpec)
 	r.Get("/docs", serveDocs)
 
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
-		},
+		RequestErrorHandlerFunc: s.invalidBody,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			s.logger.ErrorContext(r.Context(), "handler failed", "path", r.URL.Path, "error", err)
 			s.writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")
 		},
 	})
 	return HandlerWithOptions(strict, ChiServerOptions{
-		BaseRouter:  r,
-		Middlewares: []MiddlewareFunc{withClientHost, s.requireSession(public)},
-		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
-		},
+		BaseRouter:       r,
+		Middlewares:      []MiddlewareFunc{withClientHost},
+		ErrorHandlerFunc: s.invalidParameter,
 	})
 }
 
@@ -116,18 +115,6 @@ func serveDocs(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", docsPolicy)
 	_, _ = w.Write(docsPage)
-}
-
-func (s *Server) writeProblem(w http.ResponseWriter, status int, title, detail string) {
-	p := Problem{Title: title, Status: status}
-	if detail != "" {
-		p.Detail = &detail
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(p); err != nil {
-		s.logger.Error("write problem", "error", err)
-	}
 }
 
 // sanitize keeps health errors short and free of connection details: only
