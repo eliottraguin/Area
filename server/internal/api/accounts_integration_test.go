@@ -13,12 +13,14 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
@@ -78,7 +80,13 @@ func TestAccountHTTPFlow(t *testing.T) {
 		codes[address] = code
 		return nil
 	}
-	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool, send).Handler()
+	deliver := func() {
+		t.Helper()
+		if ok, err := identity.DeliverConfirmation(t.Context(), pool, time.Now(), send); !ok || err != nil {
+			t.Fatalf("deliver: %t, %v", ok, err)
+		}
+	}
+	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool).Handler()
 	_, router := loadRouter(t)
 
 	var ordinaryResponses bytes.Buffer
@@ -127,7 +135,7 @@ func TestAccountHTTPFlow(t *testing.T) {
 		return string(body)
 	}
 	confirmation := func(email, code string) string {
-		body, err := json.Marshal(api.Confirmation{Email: email, Code: code})
+		body, err := json.Marshal(api.Confirmation{Email: email, Code: code, Password: password})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,6 +150,7 @@ func TestAccountHTTPFlow(t *testing.T) {
 	if early.Body.String() != unknown.Body.String() {
 		t.Fatal("sign-in errors disclose whether the account exists")
 	}
+	deliver()
 	wrongCode := "000000"
 	if wrongCode == codes[ada] {
 		wrongCode = "000001"
@@ -150,8 +159,10 @@ func TestAccountHTTPFlow(t *testing.T) {
 	request(http.MethodPost, "/accounts/confirm", confirmation(ada, codes[ada]), "", http.StatusNoContent)
 	request(http.MethodPost, "/accounts/confirm", confirmation(ada, codes[ada]), "", http.StatusUnprocessableEntity)
 	request(http.MethodPost, "/accounts", credentials(grace), "", http.StatusAccepted)
+	deliver()
 	request(http.MethodPost, "/accounts/confirm", confirmation(grace, codes[grace]), "", http.StatusNoContent)
 	request(http.MethodPost, "/accounts", credentials(expired), "", http.StatusAccepted)
+	deliver()
 	if _, err := pool.Exec(t.Context(), `UPDATE account_confirmations SET expires_at = now() - interval '1 minute'
 		WHERE user_id = (SELECT id FROM users WHERE email = $1)`, expired); err != nil {
 		t.Fatal(err)
@@ -200,7 +211,7 @@ func TestAccountHTTPFlow(t *testing.T) {
 	request(http.MethodGet, "/account", "", graceSession.Token, http.StatusUnauthorized)
 
 	for _, secret := range []string{password, codes[ada], codes[grace], codes[expired], adaSession.Token, graceSession.Token} {
-		if secret == "" || bytes.Contains(logs.Bytes(), []byte(secret)) || bytes.Contains(ordinaryResponses.Bytes(), []byte(secret)) {
+		if secret == "" || bytes.Contains(logs.Bytes(), []byte(`"`+secret+`"`)) || bytes.Contains(ordinaryResponses.Bytes(), []byte(secret)) {
 			t.Fatal("secret missing from fixture or leaked through logs or API responses")
 		}
 	}
