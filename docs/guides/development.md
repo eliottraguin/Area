@@ -109,8 +109,8 @@ Endpoints implemented today:
 ```sh
 curl localhost:8080/health          # {"checks":[],"status":"ok"}  (503 when a check fails)
 curl localhost:8080/version         # {"commit":"…","version":"dev"}
-curl localhost:8080/about.json      # caller address, server time, services (none yet)
-curl localhost:8080/services        # {"services":[]}
+curl localhost:8080/about.json      # caller address, server time, services
+curl localhost:8080/services        # services, parameters and output keys
 curl localhost:8080/openapi.json    # the API description served by the server
 ```
 
@@ -250,11 +250,27 @@ Each file is named `<operationId>/<status>[-<label>].json`, for example
 
 `go test` checks that every fixture matches the response that the contract
 declares for that operation and status, and that the server already gives
-`getHealth/200.json` and `getAccount/401.json`. Renaming a field or changing
+`getHealth/200.json`, `getAccount/401.json` and `listServices/200.json`. The
+web and Android tests list the services from that last one. Renaming a field or changing
 a status makes it fail.
 
 Keep `-count=1`: the fixtures are outside the Go module, so without it Go can
 report a cached success after a fixture changed.
+
+### Service catalogue
+
+`GET /services` and `GET /about.json` are built from the connectors registered
+in [`server/connectors/`](../../server/connectors/connectors.go). Each package
+declares its service, Actions, REActions, parameters and output keys.
+
+- Identifiers are saved in workflows: never rename or reuse one. Names and
+  descriptions can be reworded or translated freely.
+- The server refuses to start on a duplicate identifier or an invalid
+  descriptor.
+- A declared capability is not necessarily executed yet: execution comes with
+  each connector.
+- After a change, copy the answer of `GET /services` to
+  `api/fixtures/listServices/200.json`; `go test` fails until they match.
 
 ## 10. Troubleshooting
 
