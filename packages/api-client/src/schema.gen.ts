@@ -142,6 +142,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the user's workflows
+         * @description Gives what a list screen needs. The steps of a workflow are returned
+         *     by `GET /workflows/{workflow_id}`.
+         */
+        get: operations["listWorkflows"];
+        put?: never;
+        /**
+         * Create a workflow
+         * @description The whole workflow is checked before anything is saved: node
+         *     parameters, references and subscriptions. A new workflow is disabled.
+         */
+        post: operations["createWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a workflow with its steps
+         * @description The workflow of another user is reported as not found.
+         */
+        get: operations["getWorkflow"];
+        /**
+         * Replace the name and the steps of a workflow
+         * @description A rejected change leaves the saved workflow as it was. The enabled
+         *     state is kept.
+         */
+        put: operations["replaceWorkflow"];
+        post?: never;
+        /**
+         * Delete a workflow
+         * @description The workflow starts no further run.
+         */
+        delete: operations["deleteWorkflow"];
+        options?: never;
+        head?: never;
+        /**
+         * Enable or disable a workflow
+         * @description Only an enabled workflow starts runs. Enabling is refused when a
+         *     service it uses is no longer subscribed.
+         */
+        patch: operations["setWorkflowEnabled"];
+        trace?: never;
+    };
     "/accounts": {
         parameters: {
             query?: never;
@@ -250,6 +313,85 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        WorkflowList: {
+            workflows: components["schemas"]["WorkflowSummary"][];
+        };
+        WorkflowSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            enabled: boolean;
+        };
+        /**
+         * @description One trigger, then the reactions in order, then at most one condition.
+         *     The condition comes last and its branches only hold reactions, so
+         *     branches cannot nest, merge or loop. There is at least one reaction,
+         *     and no fixed maximum.
+         *
+         *     A text can reuse the output of an earlier node with
+         *     `{{ node_id.output }}`. Only nodes that run before on the same branch
+         *     can be referenced.
+         */
+        WorkflowDraft: {
+            name: string;
+            trigger: components["schemas"]["Node"];
+            reactions: components["schemas"]["Node"][];
+            condition?: components["schemas"]["Condition"];
+        };
+        /** @description A saved workflow, structured as `WorkflowDraft` */
+        Workflow: {
+            /**
+             * Format: uuid
+             * @example 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+             */
+            id: string;
+            name: string;
+            enabled: boolean;
+            trigger: components["schemas"]["Node"];
+            reactions: components["schemas"]["Node"][];
+            condition?: components["schemas"]["Condition"];
+        };
+        WorkflowState: {
+            enabled: boolean;
+        };
+        /** @description The trigger or one reaction of a workflow */
+        Node: {
+            id: components["schemas"]["NodeId"];
+            /** @example github */
+            service_id: string;
+            /**
+             * @description Action of the trigger, or REAction of a reaction
+             * @example issue.create
+             */
+            capability_id: string;
+            /** @description Values of the parameters that `GET /services` declares */
+            parameters: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description Chosen by the client, unique in the workflow, used in references
+         * @example issue
+         */
+        NodeId: string;
+        /**
+         * @description Compares two values and runs one of two branches. An empty branch ends
+         *     the run successfully; at least one branch has a reaction.
+         */
+        Condition: {
+            id: components["schemas"]["NodeId"];
+            /** @example {{ mail.subject }} */
+            left: string;
+            /**
+             * @description Text comparisons ignore case
+             * @enum {string}
+             */
+            operator: "equals" | "not_equals" | "contains" | "contains_word" | "greater_than" | "less_than";
+            /** @example bug */
+            right: string;
+            then: components["schemas"]["Node"][];
+            else: components["schemas"]["Node"][];
+        };
         SubscriptionList: {
             subscriptions: components["schemas"]["Subscription"][];
         };
@@ -421,6 +563,11 @@ export interface components {
              * @example notify
              */
             node_id?: string;
+            /**
+             * @description The rejected reference, when the error is about one
+             * @example {{ upload.file_id }}
+             */
+            reference?: string;
         };
         Health: {
             status: components["schemas"]["HealthStatus"];
@@ -463,6 +610,29 @@ export interface components {
         };
     };
     responses: {
+        /** @description The workflow is not saved or changed. Each error names its node. */
+        WorkflowRejected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "title": "Workflow validation failed",
+                 *       "status": 422,
+                 *       "errors": [
+                 *         {
+                 *           "code": "unreachable_output",
+                 *           "node_id": "notify",
+                 *           "field": "message",
+                 *           "reference": "{{ upload.file_id }}"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ValidationProblem"];
+            };
+        };
         /** @description Nothing the user can see has this identifier */
         NotFound: {
             headers: {
@@ -529,8 +699,55 @@ export interface components {
     parameters: {
         /** @description Identifier of a service, as listed by `GET /services` */
         ServiceId: string;
+        /** @description Identifier of a workflow */
+        WorkflowId: string;
     };
-    requestBodies: never;
+    requestBodies: {
+        WorkflowDraft: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Bug mails to GitHub and Slack",
+                 *       "trigger": {
+                 *         "id": "mail",
+                 *         "service_id": "gmail",
+                 *         "capability_id": "message.received",
+                 *         "parameters": {}
+                 *       },
+                 *       "reactions": [],
+                 *       "condition": {
+                 *         "id": "is_bug",
+                 *         "left": "{{ mail.subject }} {{ mail.body }}",
+                 *         "operator": "contains_word",
+                 *         "right": "bug",
+                 *         "then": [
+                 *           {
+                 *             "id": "issue",
+                 *             "service_id": "github",
+                 *             "capability_id": "issue.create",
+                 *             "parameters": {
+                 *               "repository": "ada/area-triage",
+                 *               "title": "{{ mail.subject }}"
+                 *             }
+                 *           },
+                 *           {
+                 *             "id": "notify",
+                 *             "service_id": "slack",
+                 *             "capability_id": "message.post",
+                 *             "parameters": {
+                 *               "channel": "triage",
+                 *               "message": "New bug: {{ issue.url }}"
+                 *             }
+                 *           }
+                 *         ],
+                 *         "else": []
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["WorkflowDraft"];
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -810,6 +1027,170 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflows of the signed-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "workflows": [
+                     *         {
+                     *           "id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+                     *           "name": "Bug mails to GitHub and Slack",
+                     *           "enabled": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WorkflowList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["WorkflowDraft"];
+        responses: {
+            /** @description The saved workflow */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["WorkflowDraft"];
+        responses: {
+            /** @description The saved workflow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow is deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setWorkflowEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowState"];
+            };
+        };
+        responses: {
+            /** @description The workflow in its new state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["WorkflowRejected"];
             default: components["responses"]["Problem"];
         };
     };

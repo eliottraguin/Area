@@ -48,6 +48,8 @@ func slow(name string) health.Check {
 
 const credentials = `{"email":"ada@example.com","password":"correct horse battery staple"}`
 
+const workflowPath = "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38"
+
 var cases = []contractCase{
 	{name: "health ok without checks", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
@@ -59,6 +61,12 @@ var cases = []contractCase{
 	{name: "subscriptions without a session", method: http.MethodGet, path: "/subscriptions", wantStatus: http.StatusUnauthorized},
 	{name: "subscribe without a session", method: http.MethodPut, path: "/subscriptions/github", body: `{}`, wantStatus: http.StatusUnauthorized},
 	{name: "unsubscribe without a session", method: http.MethodDelete, path: "/subscriptions/github", wantStatus: http.StatusUnauthorized},
+	{name: "workflows without a session", method: http.MethodGet, path: "/workflows", wantStatus: http.StatusUnauthorized},
+	{name: "create a workflow without a session", method: http.MethodPost, path: "/workflows", body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "workflow without a session", method: http.MethodGet, path: workflowPath, wantStatus: http.StatusUnauthorized},
+	{name: "replace a workflow without a session", method: http.MethodPut, path: workflowPath, body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "enable a workflow without a session", method: http.MethodPatch, path: workflowPath, body: `{"enabled":true}`, wantStatus: http.StatusUnauthorized},
+	{name: "delete a workflow without a session", method: http.MethodDelete, path: workflowPath, wantStatus: http.StatusUnauthorized},
 	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
 	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
 	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},
@@ -198,6 +206,12 @@ func TestProtectedOperationsRejectAnyToken(t *testing.T) {
 		{http.MethodGet, "/subscriptions"},
 		{http.MethodPut, "/subscriptions/github"},
 		{http.MethodDelete, "/subscriptions/github"},
+		{http.MethodGet, "/workflows"},
+		{http.MethodPost, "/workflows"},
+		{http.MethodGet, workflowPath},
+		{http.MethodPut, workflowPath},
+		{http.MethodPatch, workflowPath},
+		{http.MethodDelete, workflowPath},
 	} {
 		t.Run(target.method+" "+target.path, func(t *testing.T) {
 			req := httptest.NewRequest(target.method, target.path, nil)

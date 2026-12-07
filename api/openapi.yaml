@@ -32,6 +32,8 @@ tags:
     description: Discovering the services, their Actions and their REActions
   - name: subscriptions
     description: The services the signed-in user has connected
+  - name: workflows
+    description: The automations of the signed-in user
 security:
   - sessionToken: []
 paths:
@@ -240,6 +242,141 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Problem"
+  /workflows:
+    get:
+      operationId: listWorkflows
+      summary: List the user's workflows
+      description: |
+        Gives what a list screen needs. The steps of a workflow are returned
+        by `GET /workflows/{workflow_id}`.
+      tags: [workflows]
+      responses:
+        "200":
+          description: The workflows of the signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowList"
+              example:
+                workflows:
+                  - id: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+                    name: Bug mails to GitHub and Slack
+                    enabled: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createWorkflow
+      summary: Create a workflow
+      description: |
+        The whole workflow is checked before anything is saved: node
+        parameters, references and subscriptions. A new workflow is disabled.
+      tags: [workflows]
+      requestBody:
+        $ref: "#/components/requestBodies/WorkflowDraft"
+      responses:
+        "201":
+          description: The saved workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/WorkflowRejected"
+        default:
+          $ref: "#/components/responses/Problem"
+  /workflows/{workflow_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      operationId: getWorkflow
+      summary: Get a workflow with its steps
+      description: |
+        The workflow of another user is reported as not found.
+      tags: [workflows]
+      responses:
+        "200":
+          description: The workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: replaceWorkflow
+      summary: Replace the name and the steps of a workflow
+      description: |
+        A rejected change leaves the saved workflow as it was. The enabled
+        state is kept.
+      tags: [workflows]
+      requestBody:
+        $ref: "#/components/requestBodies/WorkflowDraft"
+      responses:
+        "200":
+          description: The saved workflow
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/WorkflowRejected"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: setWorkflowEnabled
+      summary: Enable or disable a workflow
+      description: |
+        Only an enabled workflow starts runs. Enabling is refused when a
+        service it uses is no longer subscribed.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowState"
+      responses:
+        "200":
+          description: The workflow in its new state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/WorkflowRejected"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteWorkflow
+      summary: Delete a workflow
+      description: |
+        The workflow starts no further run.
+      tags: [workflows]
+      responses:
+        "204":
+          description: The workflow is deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
   /accounts:
     post:
       operationId: registerAccount
@@ -358,7 +495,64 @@ components:
       schema:
         type: string
         example: github
+    WorkflowId:
+      name: workflow_id
+      in: path
+      required: true
+      description: Identifier of a workflow
+      schema:
+        type: string
+        format: uuid
+        example: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+  requestBodies:
+    WorkflowDraft:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/WorkflowDraft"
+          example:
+            name: Bug mails to GitHub and Slack
+            trigger:
+              id: mail
+              service_id: gmail
+              capability_id: message.received
+              parameters: {}
+            reactions: []
+            condition:
+              id: is_bug
+              left: "{{ mail.subject }} {{ mail.body }}"
+              operator: contains_word
+              right: bug
+              then:
+                - id: issue
+                  service_id: github
+                  capability_id: issue.create
+                  parameters:
+                    repository: ada/area-triage
+                    title: "{{ mail.subject }}"
+                - id: notify
+                  service_id: slack
+                  capability_id: message.post
+                  parameters:
+                    channel: triage
+                    message: "New bug: {{ issue.url }}"
+              else: []
   responses:
+    WorkflowRejected:
+      description: The workflow is not saved or changed. Each error names its node.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+          example:
+            title: Workflow validation failed
+            status: 422
+            errors:
+              - code: unreachable_output
+                node_id: notify
+                field: message
+                reference: "{{ upload.file_id }}"
     NotFound:
       description: Nothing the user can see has this identifier
       content:
@@ -402,6 +596,135 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    WorkflowList:
+      type: object
+      additionalProperties: false
+      required: [workflows]
+      properties:
+        workflows:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowSummary"
+    WorkflowSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, enabled]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        enabled:
+          type: boolean
+    WorkflowDraft:
+      type: object
+      description: |
+        One trigger, then the reactions in order, then at most one condition.
+        The condition comes last and its branches only hold reactions, so
+        branches cannot nest, merge or loop. There is at least one reaction,
+        and no fixed maximum.
+
+        A text can reuse the output of an earlier node with
+        `{{ node_id.output }}`. Only nodes that run before on the same branch
+        can be referenced.
+      additionalProperties: false
+      required: [name, trigger, reactions]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        trigger:
+          $ref: "#/components/schemas/Node"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
+        condition:
+          $ref: "#/components/schemas/Condition"
+    Workflow:
+      type: object
+      description: A saved workflow, structured as `WorkflowDraft`
+      additionalProperties: false
+      required: [id, name, enabled, trigger, reactions]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+        name:
+          type: string
+        enabled:
+          type: boolean
+        trigger:
+          $ref: "#/components/schemas/Node"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
+        condition:
+          $ref: "#/components/schemas/Condition"
+    WorkflowState:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+    Node:
+      type: object
+      description: The trigger or one reaction of a workflow
+      additionalProperties: false
+      required: [id, service_id, capability_id, parameters]
+      properties:
+        id:
+          $ref: "#/components/schemas/NodeId"
+        service_id:
+          type: string
+          example: github
+        capability_id:
+          type: string
+          description: Action of the trigger, or REAction of a reaction
+          example: issue.create
+        parameters:
+          type: object
+          description: Values of the parameters that `GET /services` declares
+          additionalProperties: true
+    NodeId:
+      type: string
+      description: Chosen by the client, unique in the workflow, used in references
+      pattern: "^[a-z][a-z0-9_]*$"
+      maxLength: 50
+      example: issue
+    Condition:
+      type: object
+      description: |
+        Compares two values and runs one of two branches. An empty branch ends
+        the run successfully; at least one branch has a reaction.
+      additionalProperties: false
+      required: [id, left, operator, right, then, else]
+      properties:
+        id:
+          $ref: "#/components/schemas/NodeId"
+        left:
+          type: string
+          example: "{{ mail.subject }}"
+        operator:
+          type: string
+          enum: [equals, not_equals, contains, contains_word, greater_than, less_than]
+          description: Text comparisons ignore case
+        right:
+          type: string
+          example: bug
+        then:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
+        else:
+          type: array
+          items:
+            $ref: "#/components/schemas/Node"
     SubscriptionList:
       type: object
       additionalProperties: false
@@ -671,6 +994,10 @@ components:
           type: string
           description: Workflow node that holds the field, absent outside workflows
           example: notify
+        reference:
+          type: string
+          description: The rejected reference, when the error is about one
+          example: "{{ upload.file_id }}"
     Health:
       type: object
       additionalProperties: false

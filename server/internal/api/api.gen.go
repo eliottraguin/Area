@@ -21,6 +21,36 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ConditionOperator.
+const (
+	Contains     ConditionOperator = "contains"
+	ContainsWord ConditionOperator = "contains_word"
+	Equals       ConditionOperator = "equals"
+	GreaterThan  ConditionOperator = "greater_than"
+	LessThan     ConditionOperator = "less_than"
+	NotEquals    ConditionOperator = "not_equals"
+)
+
+// Valid indicates whether the value is a known member of the ConditionOperator enum.
+func (e ConditionOperator) Valid() bool {
+	switch e {
+	case Contains:
+		return true
+	case ContainsWord:
+		return true
+	case Equals:
+		return true
+	case GreaterThan:
+		return true
+	case LessThan:
+		return true
+	case NotEquals:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	Failing HealthStatus = "failing"
@@ -157,6 +187,30 @@ type Capability struct {
 	Parameters []Parameter `json:"parameters"`
 }
 
+// Condition Compares two values and runs one of two branches. An empty branch ends
+// the run successfully; at least one branch has a reaction.
+type Condition struct {
+	Else []Node `json:"else"`
+
+	// Id Chosen by the client, unique in the workflow, used in references
+	//
+	// Example: issue
+	Id NodeId `json:"id"`
+
+	// Left Example: {{ mail.subject }}
+	Left string `json:"left"`
+
+	// Operator Text comparisons ignore case
+	Operator ConditionOperator `json:"operator"`
+
+	// Right Example: bug
+	Right string `json:"right"`
+	Then  []Node `json:"then"`
+}
+
+// ConditionOperator Text comparisons ignore case
+type ConditionOperator string
+
 // Confirmation defines model for Confirmation.
 type Confirmation struct {
 	// Token Value received in the confirmation message
@@ -201,6 +255,11 @@ type FieldError struct {
 	//
 	// Example: notify
 	NodeId *string `json:"node_id,omitempty"`
+
+	// Reference The rejected reference, when the error is about one
+	//
+	// Example: {{ upload.file_id }}
+	Reference *string `json:"reference,omitempty"`
 }
 
 // Health defines model for Health.
@@ -223,6 +282,30 @@ type HealthCheck struct {
 
 // HealthStatus defines model for HealthStatus.
 type HealthStatus string
+
+// Node The trigger or one reaction of a workflow
+type Node struct {
+	// CapabilityId Action of the trigger, or REAction of a reaction
+	//
+	// Example: issue.create
+	CapabilityId string `json:"capability_id"`
+
+	// Id Chosen by the client, unique in the workflow, used in references
+	//
+	// Example: issue
+	Id NodeId `json:"id"`
+
+	// Parameters Values of the parameters that `GET /services` declares
+	Parameters map[string]any `json:"parameters"`
+
+	// ServiceId Example: github
+	ServiceId string `json:"service_id"`
+}
+
+// NodeId Chosen by the client, unique in the workflow, used in references
+//
+// Example: issue
+type NodeId = string
 
 // Parameter defines model for Parameter.
 type Parameter struct {
@@ -348,8 +431,63 @@ type Version struct {
 	Version string `json:"version"`
 }
 
+// Workflow A saved workflow, structured as `WorkflowDraft`
+type Workflow struct {
+	// Condition Compares two values and runs one of two branches. An empty branch ends
+	// the run successfully; at least one branch has a reaction.
+	Condition *Condition `json:"condition,omitempty"`
+	Enabled   bool       `json:"enabled"`
+
+	// Id Example: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Reactions []Node             `json:"reactions"`
+
+	// Trigger The trigger or one reaction of a workflow
+	Trigger Node `json:"trigger"`
+}
+
+// WorkflowDraft One trigger, then the reactions in order, then at most one condition.
+// The condition comes last and its branches only hold reactions, so
+// branches cannot nest, merge or loop. There is at least one reaction,
+// and no fixed maximum.
+//
+// A text can reuse the output of an earlier node with
+// `{{ node_id.output }}`. Only nodes that run before on the same branch
+// can be referenced.
+type WorkflowDraft struct {
+	// Condition Compares two values and runs one of two branches. An empty branch ends
+	// the run successfully; at least one branch has a reaction.
+	Condition *Condition `json:"condition,omitempty"`
+	Name      string     `json:"name"`
+	Reactions []Node     `json:"reactions"`
+
+	// Trigger The trigger or one reaction of a workflow
+	Trigger Node `json:"trigger"`
+}
+
+// WorkflowList defines model for WorkflowList.
+type WorkflowList struct {
+	Workflows []WorkflowSummary `json:"workflows"`
+}
+
+// WorkflowState defines model for WorkflowState.
+type WorkflowState struct {
+	Enabled bool `json:"enabled"`
+}
+
+// WorkflowSummary defines model for WorkflowSummary.
+type WorkflowSummary struct {
+	Enabled bool               `json:"enabled"`
+	Id      openapi_types.UUID `json:"id"`
+	Name    string             `json:"name"`
+}
+
 // ServiceId Example: github
 type ServiceId = string
+
+// WorkflowId Example: 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+type WorkflowId = openapi_types.UUID
 
 // NotFound defines model for NotFound.
 type NotFound = Problem
@@ -359,6 +497,9 @@ type Unauthorized = Problem
 
 // ValidationFailed defines model for ValidationFailed.
 type ValidationFailed = ValidationProblem
+
+// WorkflowRejected defines model for WorkflowRejected.
+type WorkflowRejected = ValidationProblem
 
 // RegisterAccountJSONRequestBody defines body for RegisterAccount for application/json ContentType.
 type RegisterAccountJSONRequestBody = Registration
@@ -371,6 +512,15 @@ type CreateSessionJSONRequestBody = Credentials
 
 // SubscribeToServiceJSONRequestBody defines body for SubscribeToService for application/json ContentType.
 type SubscribeToServiceJSONRequestBody = SubscriptionRequest
+
+// CreateWorkflowJSONRequestBody defines body for CreateWorkflow for application/json ContentType.
+type CreateWorkflowJSONRequestBody = WorkflowDraft
+
+// SetWorkflowEnabledJSONRequestBody defines body for SetWorkflowEnabled for application/json ContentType.
+type SetWorkflowEnabledJSONRequestBody = WorkflowState
+
+// ReplaceWorkflowJSONRequestBody defines body for ReplaceWorkflow for application/json ContentType.
+type ReplaceWorkflowJSONRequestBody = WorkflowDraft
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -410,6 +560,24 @@ type ServerInterface interface {
 	// GetVersion Report the version and commit of the running server
 	// (GET /version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
+	// ListWorkflows List the user's workflows
+	// (GET /workflows)
+	ListWorkflows(w http.ResponseWriter, r *http.Request)
+	// CreateWorkflow Create a workflow
+	// (POST /workflows)
+	CreateWorkflow(w http.ResponseWriter, r *http.Request)
+	// DeleteWorkflow Delete a workflow
+	// (DELETE /workflows/{workflow_id})
+	DeleteWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	// GetWorkflow Get a workflow with its steps
+	// (GET /workflows/{workflow_id})
+	GetWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	// SetWorkflowEnabled Enable or disable a workflow
+	// (PATCH /workflows/{workflow_id})
+	SetWorkflowEnabled(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	// ReplaceWorkflow Replace the name and the steps of a workflow
+	// (PUT /workflows/{workflow_id})
+	ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -484,6 +652,42 @@ func (_ Unimplemented) SubscribeToService(w http.ResponseWriter, r *http.Request
 // GetVersion Report the version and commit of the running server
 // (GET /version)
 func (_ Unimplemented) GetVersion(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListWorkflows List the user's workflows
+// (GET /workflows)
+func (_ Unimplemented) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateWorkflow Create a workflow
+// (POST /workflows)
+func (_ Unimplemented) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteWorkflow Delete a workflow
+// (DELETE /workflows/{workflow_id})
+func (_ Unimplemented) DeleteWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetWorkflow Get a workflow with its steps
+// (GET /workflows/{workflow_id})
+func (_ Unimplemented) GetWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetWorkflowEnabled Enable or disable a workflow
+// (PATCH /workflows/{workflow_id})
+func (_ Unimplemented) SetWorkflowEnabled(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReplaceWorkflow Replace the name and the steps of a workflow
+// (PUT /workflows/{workflow_id})
+func (_ Unimplemented) ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -688,6 +892,138 @@ func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkflows operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflows(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkflow(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", chi.URLParam(r, "workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", chi.URLParam(r, "workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetWorkflowEnabled operation middleware
+func (siw *ServerInterfaceWrapper) SetWorkflowEnabled(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", chi.URLParam(r, "workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetWorkflowEnabled(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", chi.URLParam(r, "workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -824,6 +1160,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/subscriptions/{service_id}", wrapper.SubscribeToService)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workflows", wrapper.ListWorkflows)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/workflows", wrapper.CreateWorkflow)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/workflows/{workflow_id}", wrapper.DeleteWorkflow)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/workflows/{workflow_id}", wrapper.GetWorkflow)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/workflows/{workflow_id}", wrapper.SetWorkflowEnabled)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/workflows/{workflow_id}", wrapper.ReplaceWorkflow)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/accounts", wrapper.RegisterAccount)
 	})
 	r.Group(func(r chi.Router) {
@@ -856,6 +1210,8 @@ type UnauthorizedApplicationProblemPlusJSONResponse struct {
 }
 
 type ValidationFailedApplicationProblemPlusJSONResponse ValidationProblem
+
+type WorkflowRejectedApplicationProblemPlusJSONResponse ValidationProblem
 
 type GetAboutRequestObject struct {
 }
@@ -1553,6 +1909,497 @@ func (response GetVersiondefaultApplicationProblemPlusJSONResponse) VisitGetVers
 	return err
 }
 
+type ListWorkflowsRequestObject struct {
+}
+
+type ListWorkflowsResponseObject interface {
+	VisitListWorkflowsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflows200JSONResponse WorkflowList
+
+func (response ListWorkflows200JSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflows401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListWorkflows401ApplicationProblemPlusJSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListWorkflowsdefaultApplicationProblemPlusJSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowRequestObject struct {
+	Body *CreateWorkflowJSONRequestBody
+}
+
+type CreateWorkflowResponseObject interface {
+	VisitCreateWorkflowResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkflow201JSONResponse Workflow
+
+func (response CreateWorkflow201JSONResponse) VisitCreateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflow401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateWorkflow401ApplicationProblemPlusJSONResponse) VisitCreateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflow422ApplicationProblemPlusJSONResponse struct {
+	WorkflowRejectedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateWorkflow422ApplicationProblemPlusJSONResponse) VisitCreateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.WorkflowRejectedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateWorkflowdefaultApplicationProblemPlusJSONResponse) VisitCreateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkflowRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+}
+
+type DeleteWorkflowResponseObject interface {
+	VisitDeleteWorkflowResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkflow204Response struct {
+}
+
+func (response DeleteWorkflow204Response) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteWorkflow401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteWorkflow401ApplicationProblemPlusJSONResponse) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkflow404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteWorkflow404ApplicationProblemPlusJSONResponse) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteWorkflowdefaultApplicationProblemPlusJSONResponse) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+}
+
+type GetWorkflowResponseObject interface {
+	VisitGetWorkflowResponse(w http.ResponseWriter) error
+}
+
+type GetWorkflow200JSONResponse Workflow
+
+func (response GetWorkflow200JSONResponse) VisitGetWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflow401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetWorkflow401ApplicationProblemPlusJSONResponse) VisitGetWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflow404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetWorkflow404ApplicationProblemPlusJSONResponse) VisitGetWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetWorkflowdefaultApplicationProblemPlusJSONResponse) VisitGetWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkflowEnabledRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+	Body       *SetWorkflowEnabledJSONRequestBody
+}
+
+type SetWorkflowEnabledResponseObject interface {
+	VisitSetWorkflowEnabledResponse(w http.ResponseWriter) error
+}
+
+type SetWorkflowEnabled200JSONResponse Workflow
+
+func (response SetWorkflowEnabled200JSONResponse) VisitSetWorkflowEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkflowEnabled401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SetWorkflowEnabled401ApplicationProblemPlusJSONResponse) VisitSetWorkflowEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkflowEnabled404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response SetWorkflowEnabled404ApplicationProblemPlusJSONResponse) VisitSetWorkflowEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkflowEnabled422ApplicationProblemPlusJSONResponse struct {
+	WorkflowRejectedApplicationProblemPlusJSONResponse
+}
+
+func (response SetWorkflowEnabled422ApplicationProblemPlusJSONResponse) VisitSetWorkflowEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.WorkflowRejectedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetWorkflowEnableddefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SetWorkflowEnableddefaultApplicationProblemPlusJSONResponse) VisitSetWorkflowEnabledResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflowRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+	Body       *ReplaceWorkflowJSONRequestBody
+}
+
+type ReplaceWorkflowResponseObject interface {
+	VisitReplaceWorkflowResponse(w http.ResponseWriter) error
+}
+
+type ReplaceWorkflow200JSONResponse Workflow
+
+func (response ReplaceWorkflow200JSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflow401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ReplaceWorkflow401ApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflow404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ReplaceWorkflow404ApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflow422ApplicationProblemPlusJSONResponse struct {
+	WorkflowRejectedApplicationProblemPlusJSONResponse
+}
+
+func (response ReplaceWorkflow422ApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.WorkflowRejectedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ReplaceWorkflowdefaultApplicationProblemPlusJSONResponse) VisitReplaceWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAbout Describe the server in the format the project requires
@@ -1591,6 +2438,24 @@ type StrictServerInterface interface {
 	// GetVersion Report the version and commit of the running server
 	// (GET /version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
+	// ListWorkflows List the user's workflows
+	// (GET /workflows)
+	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
+	// CreateWorkflow Create a workflow
+	// (POST /workflows)
+	CreateWorkflow(ctx context.Context, request CreateWorkflowRequestObject) (CreateWorkflowResponseObject, error)
+	// DeleteWorkflow Delete a workflow
+	// (DELETE /workflows/{workflow_id})
+	DeleteWorkflow(ctx context.Context, request DeleteWorkflowRequestObject) (DeleteWorkflowResponseObject, error)
+	// GetWorkflow Get a workflow with its steps
+	// (GET /workflows/{workflow_id})
+	GetWorkflow(ctx context.Context, request GetWorkflowRequestObject) (GetWorkflowResponseObject, error)
+	// SetWorkflowEnabled Enable or disable a workflow
+	// (PATCH /workflows/{workflow_id})
+	SetWorkflowEnabled(ctx context.Context, request SetWorkflowEnabledRequestObject) (SetWorkflowEnabledResponseObject, error)
+	// ReplaceWorkflow Replace the name and the steps of a workflow
+	// (PUT /workflows/{workflow_id})
+	ReplaceWorkflow(ctx context.Context, request ReplaceWorkflowRequestObject) (ReplaceWorkflowResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1955,85 +2820,283 @@ func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListWorkflows operation middleware
+func (sh *strictHandler) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+	var request ListWorkflowsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflows(ctx, request.(ListWorkflowsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflows")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkflow operation middleware
+func (sh *strictHandler) CreateWorkflow(w http.ResponseWriter, r *http.Request) {
+	var request CreateWorkflowRequestObject
+
+	var body CreateWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateWorkflow(ctx, request.(CreateWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkflowResponseObject); ok {
+		if err := validResponse.VisitCreateWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteWorkflow operation middleware
+func (sh *strictHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request DeleteWorkflowRequestObject
+
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWorkflow(ctx, request.(DeleteWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkflowResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkflow operation middleware
+func (sh *strictHandler) GetWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request GetWorkflowRequestObject
+
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkflow(ctx, request.(GetWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkflowResponseObject); ok {
+		if err := validResponse.VisitGetWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetWorkflowEnabled operation middleware
+func (sh *strictHandler) SetWorkflowEnabled(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request SetWorkflowEnabledRequestObject
+
+	request.WorkflowId = workflowId
+
+	var body SetWorkflowEnabledJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetWorkflowEnabled(ctx, request.(SetWorkflowEnabledRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetWorkflowEnabled")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetWorkflowEnabledResponseObject); ok {
+		if err := validResponse.VisitSetWorkflowEnabledResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReplaceWorkflow operation middleware
+func (sh *strictHandler) ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request ReplaceWorkflowRequestObject
+
+	request.WorkflowId = workflowId
+
+	var body ReplaceWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReplaceWorkflow(ctx, request.(ReplaceWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReplaceWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReplaceWorkflowResponseObject); ok {
+		if err := validResponse.VisitReplaceWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"AA==",
+	"1H3rchs3lvCroPqbqvl2t0VRlOQLp6Z2Zcd2UptxvJIn3h1TK4HdhyTGTaADoCVzVHz3rYNbo0lQJGUp",
+	"yfxISiS7ca44d8B3WSHmteDAtcqGd1lNJZ2DBmk+XYC8YQX8UOKHElQhWa2Z4Nkw+6EErtmEgSRiQihR",
+	"9tGcUEUqpjSUZLwg1+/efCSH7jd1neUZw5drqmdZnnE6h2yYuZ+vWJnlmYRfGiahzIZaNpBnqpjBnCJ8",
+	"+ErndYUvTJmeNeMsz/SiNgtoyfg0Wy7z7JOQXyaVuN0F5Vv3bBor/+vuaPXHL+AZPR0cHE+OyoMT+vL5",
+	"wXhQnBy8hNPy+eSIPiuOX2R5NhFyTnU2zJqGlQkilhYaKP1KlAyMIDxZ30k60fhFIbgGbv6kdV2xgiKR",
+	"h39XgneQMk+WzHLgLoNKQTb8fJlnrMyGGVNX42aa5VkFuGx2d0fmlFU91Yz/DoUmyyXxX41FuSDLZZZn",
+	"ogZJtZDZ0GBBGVdXt0IaLrHpDNexi+oZ8Gz4+S4raE3HrGJ6ceXAqgZ6hQSqIQuoqAY/dBVQQi0U00Iu",
+	"smFGS3pIJdADLRmd4sOaacP5dbyzZR7rVdCZZb6OzhyUolPo1UJpjw4Xmk0Wa/gUM8o5VNkwCzi4t7Nh",
+	"9h5uybiZDpFnlsRGVilcVEWLL9nychmU7VUzNRQoogV5x/T3zZhQXpIL8yQqBC1QhsoKT0s2nYLMhpuJ",
+	"kVAAu4HSE4Srr5KzxiPz0HIZq/cfJEyyYfb/Dls7cWh/VYddrQya2+4T+42qBVdWj98L/VY0vLxHhWsp",
+	"xhXM/y2hykpT3ahseNI/aWX/Xmhi19wZ7w8WhMW4ayPeCz1jfEr0DEijQJKCcqIAyIwqomdMERasCAL0",
+	"S+1Ozzej+EZKIYn9bgwluWV6Rs7fviYvT06fEweOlKBRnxDHv3La6JmQ7B/wzYw/ahnfWfYxeP9xBqSQ",
+	"YPhLK0WENGJQoBQTnGjxBTihEsicKYVCEpJwockNrYwhnQEt3T799OnTwVmDBkgjebDuDKJfcXGDHhD4",
+	"WkPhfJeFLW9AZml7/wqoBJmy4Ms8+xmRMmu/pax6KOMBZa2sERUlAtFCXKmZkBo9CYOqNI5LKWOBl5d5",
+	"K6vBoJVViw2ZWHR2Flj76hbROadFmCK3UFUE/RxystFEiTmgmBpQRoAS/m7YnEUe+9x/90iMajgazRkd",
+	"V3AlGl03Mce80c4zLkq46pp8CROQwAvnWZq6ErTsTViFDxp7vonNnharkk/Mbx+gIMNxGyh6AyXuCXRS",
+	"Uyh75A0tZsRwhqCfUYRpfLSEXmTkzX45G4vGsru0wQKtPkh09NoEIBNaKcizOvrqLisq5mR0Hzlm5df2",
+	"UedvQO700oV9tOtVPnuwYanLsP+Ecf4IxQINnnFPwjqsvlvd3d5n3yWizxhP81RXbptRDazcA82ZUDoR",
+	"5H4gtCwlKIVBLtqwglZV0kx18TXLbcTwIshtHw1ppASurzSbJyywXZLgj4Shk8VIVRHFeAEG8b9y9pVA",
+	"LYpZHDUzrp+dtNQwrmFqfbFPMxAU0zBXO6sZKyBbhiWplHSxrncxMRGwe1mGC+/HsxDn7UNDpOprZGzU",
+	"105U+VjQ0pvAg4lBJvlWFKLZeyOACVu3YP7GPLS00XDsxU8n/eJleQQHL+jJ+OCkGEwOXo6fwcFReUyf",
+	"w+lkUBz1d8jaunSbRyxeKTr3ME0rUQsnZ4Z/aOcpOX/jP0UpeLbFnrWkn3Gbp5BbqoiogUOCMs+xlc2r",
+	"0bFGwXBOGs5+wbUYRtDG1bQItTBtYrQZmHXVajNftnrPBj7ioms+8z9hgSE81aSiGqRxhMrE9xIaBbkN",
+	"pPUMmCSIlsoSkuumg10AP9sAJ6QOE1ZVCk3b7Qw4KQSfsGkjfXaB4LN8t233wUPduuGM4sVodVBu2ZvU",
+	"yrhSsIdSvhbzmkqk/FaEKI+XRDZcEcHBOKJbQcaS8mIGqkfOOIF5rRfuKwK8VCOOXJENJ6opClBq0lTV",
+	"4k8E5QVUabOSex6TMUq8LemN+JrO20LHjlbtPYoiYThZucubP5jgzlZQ4t2VKEqk9D1UU1bV6SN81aQw",
+	"vGVKcEXYlAuJ/lyZLcWbOUocfmlopUwkq6/CB1+ZyfK1Is3U1F3klZ5Rbko/Stm/LxPouYpOTJcr7qw+",
+	"aas938TxlC4bvkZs8ig5gLmV9AZ1njA02rtodFd7TKq5YYMTX1nBnW3iqwgOaROLlmHHvwwOnt+++e+z",
+	"v3z48U389EcDZpsvschsoFDtHzf6rN2gcNXIap3QD1LcsBIkqekUiBbGOSC9lIyluFUgOwTOtK7V8PDQ",
+	"1th6hZgfVmLK+KFAWIceIPy7jd2vWPlnKoGOmn5/8ExpquHPjjsdRyvZVt6s05LkU1tUeNLQIuThnf1S",
+	"CClx/8+EVEDGVGuQC6I0xZ8jesPb24iGUMtzL6RofuMxbxGhJf0P9wllFMP2S87p1x+BT/UsGw5OT1YR",
+	"ybOvB1NxsLb132JWbcpS+yYIJlXfGltYr22VRxEtKVeVLR23xDFucu6rNnlP2CiX/q8CfE/n4LMlX5og",
+	"DtNFB0q7vdfWDoWE1dVDUQCfsKTMRFXaQMFglBM6xo1MRKMVK9vUXnWAhwJFIpD3RK97kZim8FxuYxLE",
+	"wNYHmCIUY3v0sh2gyQLINg0tbGxj2Z3Szu+BVnq2r7bMoPiye65iYbzGl1LO3Rdwdlnkwj67SqZbIveY",
+	"babUYrFnGaKRxqz9xXxay3/njLM5hgD9VC4MfjeubK2ZkDoninKmsW6LMZQSvEfeA+biPlTAZFyCNiXY",
+	"QnAONsuw0la9pPq7JLPVnJJqOraxytrTj8B8l1oGGUTs2iyHiwDXh08C2ytYo0PMUhHQe2ej9giIcc+5",
+	"Fg1yUHAIsepa53FFxbvdnLWidVhDtyByhNHNBD20ROYVum4b0rzdot1uGpRmjW2UJlMkR0C7ijWLK91i",
+	"UkJRUZlOxOLG1Y694bXYstN47rK+Q2JKnxwv1kT0eiYUcN8/sD4r5MYuYvTizzFPNHFkMMxqXWRdt3za",
+	"R9S0BonQ/vczPfjHJf6vf/Dy6vJf/5ASbJs9Pk0dtMU3atcmvZTnf1hsLEQFlLf2eefsPm0NzCLRLynJ",
+	"RS27VXq1i5nW9wZXmjr/GgeoB/eGG62Vm9Ov1lifvnwZme6jftJ4u3ZCAg/PpBImtKkQCeO1h+OK8i9Z",
+	"vjNuqymGARgQTnHtHKZMafmQbOo3CqKjTXM0eGG47j+/eJQQ+9cp8N5f2922R3eq3WX5Dga03e/d1b5j",
+	"qq7ogrgd2C5kxxjShuAxmZCy7Inmy+5VaCfX11TTSkybfQW8dxti1w7EvS2HC9sl31sZQ8H93rK/ewwD",
+	"y681k6DOVopCg/7g+UH/6KD/7OPRYNjvD/v9v8X7sqQaDlzrZN2qpcstP9UUnaapKBItiAJeElP5s513",
+	"OxHQIxczccuJ4NWCzEBCr6OF5btZXSxe4X/N+Pi/pv9z8Wrxt09v1Q/fn9/Qwc/NjuWXmPA8sC0piGbc",
+	"2ZJ7SMMG44kMcrYwQV0UijNFPJIhezQpHSr2TVwfnErK9ZXF3pb/8LOEG/Gl4yAjt7UhtFJuGOkeP9fF",
+	"+zqgfOWRvSZzoNzFe9wN27hCsZ2vcdBJwzWrRjxU05Xl6xgUoVPKXNXXUxnIXgeZXW4TcScOvMcHxqL9",
+	"kal9C28qen0P6xC9td1EdEBso+HcTmzsraW6kRsKh59wA4a9GmRHJ9pml6inPXLuMG6LEE4CI84BStU+",
+	"+ZdGaTKG0EWYge9ugwovIoAKqyVOJTp1yeHhYSUKWs2E0iG12KXMuMa59cEM5FtV/TQxYyc7DT3lqzGn",
+	"n1vZURmiStvSRDQ/2LeOtuiFA7OuEJeWMBdVR3lxKPn5uDTPeDMfmz981J4yHj+DfIAfKsR8zhLTDG+b",
+	"qiIX35954dvnzJ9jxqlcmNbluGGVJhMp5h3xv5wcPT8+gn4xGJ/Sk/FR+Zwew4vJs+KkHIz79CW8mDwv",
+	"npWnKZN205LRxegcsBsFxD1gku9RVsLNKCMTIQnlaLnodGpGn1hVdlC66feOev2tPsdDzz1jUjvZ1xX3",
+	"bSG7QaE2CVVaNoVucENSRa47U53X6yWKuEt4b8wWHsSwgWPMuSH1Y+VTDFI/6uDDphZhNIm7/fV7IlXP",
+	"n3bFbVHq2kj4HjrwE4+qR9ob4QCPME6ELMOPVJO5cB3YIP7eiH+cRZ9xb4IiFVXadH+ZVqHj64IzUZUt",
+	"kJwoMeLhiYJyLjThoHRO5iCngDurEqLukY/GqzDV7QX7lfIRR3hckAn7CiVxuXZvxEf8jGjTRfVNfkOn",
+	"7YGbShknQGXF3DSAmQAY8eu7O+Kq+T337HJ53SM/IRHcTA2Y8AV71WOYCAk2eAGisJFgSRpxBDqGtrRT",
+	"pvrUD9tNXrHjFLff76S4R/nvVe19qWZPPX9AwNW2UXal1wO7aOZzKrcnmy2E+1DHqvO+WeQ9BnPVt7sn",
+	"78XA0fNoOHij/VAbvIMpXKfH5CZFI5leXKDAfL6tVGimb0oiu0PkNoR1R5Q+/HRhqs7mAXNGyWiDIXdl",
+	"whsDSjuOy/hEuP2raWEU01KanZ2/QatD51memRg51R6HigmtJZ02jB+eSaDr40qvBdeSFtqHPmbdaBra",
+	"hb5oHZnCWSNjIfFJJRpZ2HhZNno2tEnUO+HeIIxrkBNauDEd/BGjvwsD3JWszZj2FDhIio1DjK0I070R",
+	"f22GiwnTZMJka6uZdr6CoQ+fY/CO9vfNDZbp7PAG4mzDe9oVR05M+krViF+fxQ39oU/0cVLguDAPmz/h",
+	"GkvqFSiFiJgJAkWEnoG8ZQp6xETIZtR8xDedjPgToeRkMCC0UsKcWFPd/q9pXrqUomIFcAWRlHHvSAaa",
+	"ysXecvbT4kaiZx9+yKJwM7MBoh0M4rRmOD/S6/eOTTFSz4zGH5qib8+PwU8hNQesFVEzWhutsI7R9SRq",
+	"KZBEXz9AWakeee276+jZTOA64sG6YRa32p3BFjIrZpZ//jSKins6lJcj7gbOLB+DImDnJHsH2s6drxwS",
+	"GvT7ex5xC+PTdiY6O+r3jvpHvdPj3vFpd+q8O5J89Pzly+PB8aDft8/Yst3nqEj7+W59AjMxM+m0ojPc",
+	"uLwM34eaqoTNK782nTmMSXzbp7Oqa9wtL5eXu5/QsvzddNbGDIb/UfmUOo8zamRQMA+BN8u8bT2kIQdJ",
+	"Rid9WrNtj68p742y75zexJBdk8x6lpTGmn4gnapuTRTBHEb1zOSu8FqO+sw00YKY1r3VekqUFpgFdZ0F",
+	"U0RpVlX2UMcmRXaAH6TKO8rSgdggTUe6JUXcchUfnkLBnfSPtgtt9VDXw6Qd5PsOrAQVm3IoDxj3aEYi",
+	"dN+siNCwr04ecYipdWkDro+KY4qGKFmm/FyePyGHaFiBKuB6xLWIy0kmySCUq1uQwY9iNB9KVO5B/JFW",
+	"Emi5GHFpmmJgirBK+KKmOSqL0f+E8RKzDXI7E3ZmNdCfUqNzt1qsS/4c8OLR1KjTyEud2VxT4UFiECE5",
+	"9Yi8EXb0+5YuCOsU7IzBnEgw+cTJYLBdpdaO0D229fEMj+RidQXzQuwAGgNISTyZd7/SHjq23K+8Hd5Z",
+	"nXTdBQMQ3a5LmQUvIKUqbrb1aTWlM0C7k6ac3L9ZO5sSKcVN4rbu70crHNmRUmyW+yzMsSXdzTk2NsDE",
+	"wNbPMG4CpKqCKid4PNHqG+4Y7GGh08XIjpwZQ6TIoN8fcWOC4lVQH52unPaP48DXjnHB11rgA22/aMTd",
+	"7BYREuNldHkSM4AN7szN5z2hN3MQUuebDaUl1MBL4MUC1cby2eTjp/3jXwGJs7jS1MWl4RE2j2yPaiGd",
+	"w9RU2xQuanK4qlpAh3VDoYXSMHeKGTeh0/lB6P7bI7nKDAUMV4rDypaviHWWc+PlJHA6t8evR9wP4+Jn",
+	"SiIQhBtVHEugX1Q08pZSOCztXLStmW9LBr4pjo+upwjfRSeSXAdkGDVFfDIX+iU2F2wLIPGo3OeQP3Ym",
+	"pVYvF1mplVxiJrEiPaXcHB3110V0VoyvvAh5RBjI2C8LSV3ZEfHk8enNw1t+Lmk7g0wja7dNvzbesdEG",
+	"+VZ0tAfFZIKUPfbOxx3QybTiw2hnriqP+9/Ped6TA/lK1uYYxHuXEOSe9I9s84rcSsGnIeDJbTvrC0fn",
+	"5OM4ExPxEW945Mw3R7VWofx4yhNFKtEBj50ClaNHA+0JS/kQwuH2N8rANujZhcuTdoxygyp1NevQVVGs",
+	"ZlWQul/j3AyYdJLQMLccsrA2M3NaYdMwn3djguWrcViANAVGwVNa9p1BI9ayXQJTj5iZprEDMb9RomwE",
+	"Y2thm5i/Oj2SdOtnkdGi2l8N4S7kcp9cWIg3RISDXoblrmJqPXdNpeuRLVxevNF1dzD7Zv/dpfPzXfIe",
+	"p3boyI/+LPN2gGplyCl5/VK0QmJmaB9/sjoVtKFA0yEshHahMNIokL+V9q27nzC6w1Q7eVUSLWIF7Q4b",
+	"rWvp4V3L9+UuxgINEUgahntsOc4Is0cu8Fgwtg9CScYjyIUe8RbLlJ7+tf39rRTzi3AyfTdDEUHqsiPm",
+	"2oOld9I/2f5SuDrr28X9HVNO4Tu3BmyS61pMl4LZPnLY3hqIgWvdbDdTti3EhR/8MkU2s62x5W+KIOQn",
+	"n+Uiy0fctalEjWbreu0c6PWffOXY2jcFvIy0emwyYGE7Yza08/0M42QklExCoc19bNftxNu1dVAxh0a8",
+	"MrsH8LD/7QwQzRYQnUpIa+SFV6OPItbGxw+OUhN/OwVJD0u8rI3VbA4ytrHBSj8A610saqsyCMMVLR+r",
+	"DIY6uQkJI+Z5ozSZor7akN3rsRYdNfz1LMSvXEpr4xiv1Uh6dCuokO38MmF6ixeJpu+SUc6PoE0x3d8K",
+	"QOZUFy6QbDjHYkQtRdkU2qIh3dCe62eNuJsjZFoRNqdTzLdAQjRIuKEu9nMYzHuywpgHkVC3V9iWJYzb",
+	"1hgqPczHUJaYgNmrIlgFpoj4lKUpJxxbwLV8FJMO78OtecnSVGcqJyned+wGJWJ7csa6qkICuPEBZ4I1",
+	"1Kp7mtJdLWdHO0Y8XD8bAB7eRZe6Lq83xbOfotPX32YSI1I/R+M0tojByt1HHXe6JnSPmLUzVLXlfrnf",
+	"a6yKSPxRdc7Ke31rvzPRy8ZGzO1MVN2L9EyBHUo/10f5wh5RYMpWRodmAHDE23Anjw5vGmF0DFqP2CpA",
+	"DKNkyijC5mrJp/Z88EpEkOZYdFvw6qWsT1j6CFhucs+dUvLDfd8urmztFslvVzRfCY1Pa6cUrGPTuibm",
+	"vpwn3mJEaSrN3Yxk0kgTQcrmnjpHRz92yV866meWKP95shWD73Y55Gln0iHf1DNMvyykdNJ4Njv7zoUm",
+	"E0R7g/vfzPf+r7arvn0//crywxmQyEmHhqfx4JuN9l4pZ3Ttu8k5MRxMzIJiS51y4hzx2vaTDRrsN/ir",
+	"s/kSJuaIvj1aN+I+a2Ua9UfZkgCpBJ/GJ9TS+V6rPm/CsP9T5HvdqeNHy/QeV3uJuyLQVMgtor+r1OgJ",
+	"/ImVOmZCLgDYxaRtqJ6Euri96xd71Te+aNbxumjVmMYmpw2bnerjPAA6N6bIF6g3TCPVFS2eNBTp/9OF",
+	"Iv8suuaEZxQCc4d2knM9bdoU1nSzwdU5+8+mK20zvVQf+RXMGC/Ja1qWC/L/EfQhrRmpJUzYVztTKVld",
+	"t6G2ua3bX45p1/2X0E7Hd02FP3mFsDHfUBJz0LPqDmTH5z+HL/ov+sZBOILXDwu4HUArArysBeNatemX",
+	"S2PX8Yhn6lpWJ2Ye3ULuC5UiiU1NDs3sQqKJXgsdofXXTEn3BmTMQFaAyhM9ZPtN3Enu/kMsqfU/rjYH",
+	"usmgmW4MfaVoxU5xJ70sbbSw5YxNmebav8miMNf9vwEA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
