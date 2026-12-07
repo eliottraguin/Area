@@ -294,8 +294,8 @@ export interface paths {
         /**
          * Confirm an account
          * @description The six-digit confirmation code expires after 30 minutes and works only once.
-         *     Three incorrect attempts invalidate the code. Register again with the same
-         *     email and password to request a replacement after expiry or invalidation.
+         *     Confirm with the password supplied at registration. Three failed attempts invalidate
+         *     the code. Register again after the 30-minute window to request a replacement.
          */
         post: operations["confirmAccount"];
         delete?: never;
@@ -641,6 +641,11 @@ export interface components {
              * @example 038451
              */
             code: string;
+            /**
+             * Format: password
+             * @description Password chosen for this registration
+             */
+            password: string;
         };
         Credentials: {
             email: components["schemas"]["Email"];
@@ -737,6 +742,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Password processing capacity is full. Retry later. */
+        PasswordCapacity: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /**
          * @description The workflow is not saved or changed. An error about a node names it in
          *     `node_id`; an error about the workflow itself has no `node_id`.
@@ -1422,7 +1436,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or an expired or invalidated code requested again with the matching password. */
+            /** @description The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or a registration retried after the confirmation window expires. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -1430,6 +1444,7 @@ export interface operations {
                 content?: never;
             };
             422: components["responses"]["ValidationFailed"];
+            503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
     };
@@ -1454,6 +1469,7 @@ export interface operations {
                 content?: never;
             };
             422: components["responses"]["ValidationFailed"];
+            503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
     };
@@ -1502,6 +1518,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
     };
