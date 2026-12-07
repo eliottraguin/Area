@@ -8,8 +8,9 @@ app during development, see the [development guide](development.md#6-run-the-mob
 - [Get an APK from CI or a release](#get-an-apk-from-ci-or-a-release)
 - [Install it](#install-it)
 - [Check it](#check-it)
+- [Development build (OIDC redirect testing)](#development-build-oidc-redirect-testing)
 - [Release signing](#release-signing)
-- [Known limitation: test APKs and plain HTTP](#known-limitation-test-apks-and-plain-http)
+- [Known limitation: release APKs and plain HTTP](#known-limitation-release-apks-and-plain-http)
 
 ## How the APK is built
 
@@ -17,12 +18,15 @@ The APK never comes from a cloud service (EAS). It is built by
 [`mobile/android.Dockerfile`](../../mobile/android.Dockerfile), the same way
 on a laptop and in CI:
 
-1. An image with JDK 17, Node.js and the Android SDK (command-line tools,
+1. An image with JDK 24 (`eclipse-temurin:24`), Node.js and the Android SDK (command-line tools,
    platform, build-tools and NDK, checksum-verified).
 2. `pnpm install` of the mobile app and the shared API client.
 3. `expo prebuild` generates the native `android/` project (never committed).
    The config plugin [`mobile/plugins/withReleaseBuild.js`](../../mobile/plugins/withReleaseBuild.js)
-   adds release signing from the environment and caps Gradle's memory.
+   adds release signing from the environment and caps Gradle's memory. The
+   build then checks that the `area://` scheme (`scheme` in `app.json`, used
+   by the OIDC and OAuth2 redirects) is in `AndroidManifest.xml`, and fails
+   otherwise.
 4. `./gradlew assembleRelease` produces the APK, for `arm64-v8a` (phones) and
    `x86_64` (emulators).
 
@@ -80,8 +84,32 @@ if needed.
 
 | Source | Where | Signed with |
 | --- | --- | --- |
-| Pull request or `main` (when `mobile/` changed) | Actions run, then **Artifacts**, then `area-apk-<commit sha>` | debug key |
+| Latest `main` build | the `android-latest` pre-release, at a fixed URL: [`area-latest.apk`](https://github.com/eliottraguin/Area/releases/download/android-latest/area-latest.apk), with `SHA256SUMS` and `SIGNER.txt`. Replaced on every `main` push that changes the app, its dependencies or the build. Version `0.0.0-main.<run number>`; the release notes give the commit and the run. | release keystore |
+| Pull request | Actions run, then **Artifacts**, then `area-apk-<commit sha>` (14 days) | debug key |
 | Release `vX.Y.Z` | the GitHub release's assets: `area-X.Y.Z.apk`, `SHA256SUMS` and `SIGNER.txt` | release keystore, always: a release fails without it |
+| Development build | **Actions**, **CI**, **Run workflow**: artifact `area-apk-dev-<commit sha>`; on `main`, also `area-latest-dev.apk` in `android-latest` | debug key |
+
+The APK job only runs when `mobile/`, `packages/api-client/`, `package.json`,
+`pnpm-lock.yaml`, `pnpm-workspace.yaml` or the Android workflow changed. To
+build it anyway, start the CI workflow by hand (**Run workflow**).
+
+`main` builds use the CI run number as `versionCode`, and releases use
+`major × 1,000,000 + minor × 1,000 + patch`. Both are signed with the release
+key, but Android refuses to install an APK whose `versionCode` is lower than
+the installed one, in either direction:
+
+- release `1.2.3` (code `1002003`) installed, `main` build from run `42`
+  (code `42`): refused, uninstall first;
+- `main` build from run `1500` installed, release `0.1.0` (code `1000`):
+  refused, uninstall first.
+
+Compare the codes with `adb shell dumpsys package com.area.mobile | grep versionCode`.
+
+```sh
+curl -fLO https://github.com/eliottraguin/Area/releases/download/android-latest/area-latest.apk
+curl -fLO https://github.com/eliottraguin/Area/releases/download/android-latest/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+```
 
 The server address baked into CI and release APKs comes from the repository
 variable `AREA_PUBLIC_API_URL` (Settings, then Secrets and variables, then
@@ -94,7 +122,8 @@ keeps its emulator default.
 with an x86_64 system image (API 35 or 36) and start it, then:
 
 ```sh
-adb install -r dist/area-0.1.0.apk
+adb install -r dist/area-0.1.0.apk           # built locally
+adb install -r area-latest.apk               # or downloaded from android-latest
 adb shell monkey -p com.area.mobile 1        # launch the app
 ```
 
@@ -112,11 +141,51 @@ uninstall first (`adb uninstall com.area.mobile`).
 | It starts | open **AREA** | the "AREA" title and a status line |
 | Version | `adb shell dumpsys package com.area.mobile \| grep version` | `versionCode` and `versionName` from the build arguments |
 | Signature | `apksigner verify --print-certs area-0.1.0.apk` | `CN=Android Debug` without a keystore, the release certificate otherwise |
-| Integrity (CI, releases) | `sha256sum --check SHA256SUMS` | `OK` |
+| Integrity (CI, releases) | `sha256sum --check --ignore-missing SHA256SUMS` (skips the APKs you did not download) | `OK` for each downloaded APK |
 | JavaScript errors | `adb logcat \| grep ReactNativeJS` | no errors |
 
 `adb` and `apksigner` come with the Android SDK (`platform-tools/` and
 `build-tools/<version>/`), installed by Android Studio.
+
+## Development build (OIDC redirect testing)
+
+The development build includes
+[`expo-dev-client`](https://docs.expo.dev/develop/development-builds/introduction/):
+a debug APK that loads the JavaScript from Metro on your machine, allows plain
+HTTP, and declares the same `area://` scheme as the release. It is the one to
+use to test the native sign-in redirect against a local server.
+
+```sh
+docker build -f mobile/android.Dockerfile --target apk-dev \
+  --output type=local,dest=dist .
+ls dist/          # area-0.0.0-dev.apk  SIGNER.txt (CN=Android Debug)
+```
+
+It is signed with the debug key, so uninstall a release or `android-latest`
+build first:
+
+```sh
+adb uninstall com.area.mobile
+adb install dist/area-0.0.0-dev.apk
+pnpm --filter @area/mobile start          # emulator: Metro; open the app and pick this server
+```
+
+`10.0.2.2` is the computer as seen from the emulator only. On a phone, start
+Metro with the computer's address on the local network (same Wi-Fi), as in
+the [development guide](development.md#6-run-the-mobile-client):
+
+```sh
+EXPO_PUBLIC_API_URL=http://<your LAN IP>:8080 pnpm --filter @area/mobile start
+```
+
+Check that the redirect scheme reaches the installed app (it comes to the
+foreground instead of opening a browser chooser):
+
+```sh
+adb shell am start -W -a android.intent.action.VIEW -d "area://oauth/callback" com.area.mobile
+```
+
+The full OIDC round trip is tested once sign-in exists (issues #31 and #43).
 
 ## Release signing
 
@@ -157,13 +226,20 @@ gh secret set ANDROID_KEY_PASSWORD   --repo $R      # same password
 gh secret set ANDROID_KEY_ALIAS      --repo $R --body area-upload
 ```
 
-Only the release workflow passes them to the build, and it fails before
-publishing anything when one is missing. Pull request and `main` builds stay
+Two callers of [`android.yml`](../../.github/workflows/android.yml) receive
+them, both with `require-release-signing`, so they fail before publishing
+anything when one is missing instead of falling back to the debug key:
+
+- [`release.yml`](../../.github/workflows/release.yml), for `vX.Y.Z` releases;
+- the **Android APK (main)** job of [`ci.yml`](../../.github/workflows/ci.yml),
+  for the `android-latest` pre-release, on `main` only.
+
+Pull request builds and development builds never receive the secrets and are
 signed with the debug key, so a pull request can never sign with the release
 key. The release notes and `SIGNER.txt` show the certificate that signed the
 APK.
 
-## Known limitation: test APKs and plain HTTP
+## Known limitation: release APKs and plain HTTP
 
 A release APK targets Android 16, which refuses plain `http://` traffic. Built
 without `EXPO_PUBLIC_API_URL`, the app points to `http://10.0.2.2:8080`
@@ -173,7 +249,9 @@ works, but no version is shown. Built with an HTTPS address
 (`EXPO_PUBLIC_API_URL`, or `AREA_PUBLIC_API_URL` in CI), it reaches that
 server from any device.
 
-To see the full flow today, use a development build, which allows plain HTTP:
+To see the full flow against a local server, use the
+[development build](#development-build-oidc-redirect-testing), which allows
+plain HTTP, or run the app from source:
 
 ```sh
 cd server && go run ./cmd/area api          # terminal 1
