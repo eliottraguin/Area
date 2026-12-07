@@ -106,13 +106,27 @@ The `area` binary has one command per role:
 | `area healthcheck` | call `/health` of a running API on `AREA_HTTP_ADDR`; exit 0 when healthy (used by the container health check) |
 | `area version` | print the version and commit |
 
-Endpoints available today:
+Endpoints implemented today:
 
 ```sh
 curl localhost:8080/health          # {"checks":[],"status":"ok"}  (503 when a check fails)
 curl localhost:8080/version         # {"commit":"…","version":"dev"}
+curl localhost:8080/about.json      # caller address, server time, services (none yet)
+curl localhost:8080/services        # {"services":[]}
 curl localhost:8080/openapi.json    # the API description served by the server
 ```
+
+The other operations are described but not implemented: the public ones answer
+`501`, those that need a session answer `401`.
+
+### API reference
+
+Open <http://localhost:8080/docs> to browse every operation with its
+parameters, statuses and examples (behind Caddy: `/api/docs`). The page loads
+its viewer from `cdn.jsdelivr.net`, so the browser needs Internet access.
+
+To send requests from the page to a server started with `go run`, select the
+server `http://localhost:8080` there: the default one, `/api`, is for Caddy.
 
 `go run` does not embed the git commit, so `/version` reports `unknown`.
 Build a binary to get it:
@@ -199,7 +213,7 @@ pnpm build         # web (Vite) + mobile (expo export)
 ```sh
 cd server
 golangci-lint run              # lint, formatting, module boundaries (depguard)
-go test -race ./...            # unit tests + OpenAPI contract test
+go test -count=1 -race ./...   # unit tests, contract and fixture tests
 go build ./...
 go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...   # dependency vulnerabilities
 ```
@@ -209,7 +223,7 @@ go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...   # dependency vulnerabili
 ```sh
 pnpm --filter @area/web <lint|typecheck|test|build>
 pnpm --filter @area/mobile <lint|typecheck|test|build>
-cd server && go test -run TestContract ./internal/api    # only the contract test
+cd server && go test -count=1 -run 'Contract|Fixture' ./internal/api    # only the contract and fixtures
 ```
 
 ### Dependency audit (JavaScript)
@@ -232,6 +246,21 @@ of truth. Two files are generated from it and committed:
 Never edit them by hand. CI regenerates both and fails if the result differs
 from what is committed. The full procedure for an API change is in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#changing-the-api).
+
+### Fixtures
+
+[`api/fixtures/`](../../api/fixtures/) holds example responses that the web and
+Android clients can develop against before the server implements an operation.
+Each file is named `<operationId>/<status>[-<label>].json`, for example
+`getRun/200-failed.json`.
+
+`go test` checks that every fixture matches the response that the contract
+declares for that operation and status, and that the server already gives
+`getHealth/200.json` and `getAccount/401.json`. Renaming a field or changing
+a status makes it fail.
+
+Keep `-count=1`: the fixtures are outside the Go module, so without it Go can
+report a cached success after a fixture changed.
 
 ## 10. Troubleshooting
 

@@ -47,10 +47,643 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/about.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe the server in the format the project requires
+         * @description Its shape is fixed by the project requirements. Clients that build
+         *     workflows use `GET /services`, which also describes parameters and
+         *     outputs.
+         */
+        get: operations["getAbout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the services with their Actions and REActions
+         * @description Identifiers are stable: saved workflows refer to them, so renaming or
+         *     translating a description never breaks a workflow.
+         */
+        get: operations["listServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the services the user is subscribed to
+         * @description A service that is not listed is not connected. Provider tokens are
+         *     never part of any answer.
+         */
+        get: operations["listSubscriptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/{service_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Subscribe to a service, or reconnect it
+         * @description A service that needs no consent is active at once. Otherwise the
+         *     client opens `authorization_url`; the provider sends the user back to
+         *     the server, which then redirects to `return_url`. The subscription
+         *     list tells whether the user agreed.
+         */
+        put: operations["subscribeToService"];
+        post?: never;
+        /**
+         * Disconnect a service
+         * @description Revokes and erases the stored grant. Succeeds when the user is not
+         *     subscribed.
+         */
+        delete: operations["unsubscribeFromService"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the user's workflows
+         * @description Gives what a list screen needs. The steps of a workflow are returned
+         *     by `GET /workflows/{workflow_id}`.
+         */
+        get: operations["listWorkflows"];
+        put?: never;
+        /**
+         * Create a workflow
+         * @description The whole workflow is checked before anything is saved: node
+         *     parameters, references and subscriptions. A new workflow is disabled.
+         */
+        post: operations["createWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a workflow with its steps
+         * @description The workflow of another user is reported as not found.
+         */
+        get: operations["getWorkflow"];
+        /**
+         * Replace the name and the steps of a workflow
+         * @description A rejected change leaves the saved workflow as it was. The enabled
+         *     state is kept.
+         */
+        put: operations["replaceWorkflow"];
+        post?: never;
+        /**
+         * Delete a workflow
+         * @description The workflow starts no further run.
+         */
+        delete: operations["deleteWorkflow"];
+        options?: never;
+        head?: never;
+        /**
+         * Enable or disable a workflow
+         * @description Only an enabled workflow starts runs. Enabling is refused when a
+         *     service it uses is no longer subscribed.
+         */
+        patch: operations["setWorkflowEnabled"];
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the runs of a workflow, newest first
+         * @description Runs are sorted by `created_at`, then by `id`, both descending.
+         *     Results come in pages. Pass `next_cursor` back as `cursor` to get the
+         *     older runs: it marks both values of the last run returned, so runs
+         *     created at the same time are neither skipped nor repeated.
+         *     `limit=1` gives the latest result of a workflow.
+         */
+        get: operations["listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a run */
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a run with the result of each node
+         * @description Shows the path taken and the step that failed. The run of another
+         *     user is reported as not found.
+         */
+        get: operations["getRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register an account with an email and a password
+         * @description The account cannot sign in until it is confirmed with the token sent
+         *     to the address. The answer is the same when the address is already
+         *     registered, so that nobody can find out who has an account.
+         */
+        post: operations["registerAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm an account
+         * @description The confirmation token expires and works only once.
+         */
+        post: operations["confirmAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the signed-in account
+         * @description Clients use it to check that a stored session token is still valid.
+         */
+        get: operations["getAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with an email and a password
+         * @description Answers the same 401 for a wrong password, an unknown address and an
+         *     unconfirmed account.
+         */
+        post: operations["createSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign out
+         * @description Revokes the session of the token sent with the request. The token is
+         *     rejected from then on.
+         */
+        delete: operations["deleteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RunList: {
+            runs: components["schemas"]["RunSummary"][];
+            /** @description Absent on the last page */
+            next_cursor?: string;
+        };
+        RunSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workflow_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Format: date-time
+             * @description When the trigger was accepted
+             */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+        };
+        Run: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workflow_id: string;
+            status: components["schemas"]["RunStatus"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /** @description In the order of execution */
+            nodes: components["schemas"]["NodeRun"][];
+        };
+        /** @enum {string} */
+        RunStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+        NodeRun: {
+            node_id: components["schemas"]["NodeId"];
+            /** @enum {string} */
+            status: "pending" | "running" | "succeeded" | "failed" | "skipped";
+            attempts: number;
+            /** Format: date-time */
+            started_at?: string;
+            /** Format: date-time */
+            finished_at?: string;
+            /**
+             * @description Branch chosen, for a condition only
+             * @enum {string}
+             */
+            branch?: "then" | "else";
+            /** @description Values that later nodes could reuse. Never holds credentials. */
+            outputs?: {
+                [key: string]: unknown;
+            };
+            error?: components["schemas"]["NodeError"];
+        };
+        NodeError: {
+            /** @description Stable identifier that clients translate */
+            code: string;
+            /** @description Short, sanitized explanation */
+            message: string;
+        };
+        WorkflowList: {
+            workflows: components["schemas"]["WorkflowSummary"][];
+        };
+        WorkflowSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            enabled: boolean;
+        };
+        /**
+         * @description One trigger, then the reactions in order, then at most one condition.
+         *     The condition comes last and its branches only hold reactions, so
+         *     branches cannot nest, merge or loop. There is at least one reaction,
+         *     and no fixed maximum.
+         *
+         *     A text can reuse the output of an earlier node with
+         *     `{{ node_id.output }}`. Only nodes that run before on the same branch
+         *     can be referenced.
+         */
+        WorkflowDraft: {
+            name: string;
+            trigger: components["schemas"]["Node"];
+            reactions: components["schemas"]["Node"][];
+            condition?: components["schemas"]["Condition"];
+        };
+        /** @description A saved workflow, structured as `WorkflowDraft` */
+        Workflow: {
+            /**
+             * Format: uuid
+             * @example 0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38
+             */
+            id: string;
+            name: string;
+            enabled: boolean;
+            trigger: components["schemas"]["Node"];
+            reactions: components["schemas"]["Node"][];
+            condition?: components["schemas"]["Condition"];
+        };
+        WorkflowState: {
+            enabled: boolean;
+        };
+        /** @description The trigger or one reaction of a workflow */
+        Node: {
+            id: components["schemas"]["NodeId"];
+            /** @example github */
+            service_id: string;
+            /**
+             * @description Action of the trigger, or REAction of a reaction
+             * @example issue.create
+             */
+            capability_id: string;
+            /** @description Values of the parameters that `GET /services` declares */
+            parameters: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * @description Chosen by the client, unique in the workflow, used in references
+         * @example issue
+         */
+        NodeId: string;
+        /**
+         * @description Compares two values and runs one of two branches. An empty branch ends
+         *     the run successfully; at least one branch has a reaction.
+         */
+        Condition: {
+            id: components["schemas"]["NodeId"];
+            /** @example {{ mail.subject }} */
+            left: string;
+            /**
+             * @description Text comparisons ignore case
+             * @enum {string}
+             */
+            operator: "equals" | "not_equals" | "contains" | "contains_word" | "greater_than" | "less_than";
+            /** @example bug */
+            right: string;
+            then: components["schemas"]["Node"][];
+            else: components["schemas"]["Node"][];
+        };
+        SubscriptionList: {
+            subscriptions: components["schemas"]["Subscription"][];
+        };
+        Subscription: {
+            /** @example slack */
+            service_id: string;
+            /**
+             * @description `reconnect_required` means that nothing runs on this service until
+             *     the user subscribes again.
+             * @enum {string}
+             */
+            status: "active" | "reconnect_required";
+            /**
+             * @description Why a reconnection is required, absent when active
+             * @enum {string}
+             */
+            reason?: "grant_expired" | "grant_revoked";
+        };
+        SubscriptionRequest: {
+            /**
+             * Format: uri
+             * @description Where to send the user after consent. Required when the service
+             *     needs consent. Must be one of the addresses the server allows.
+             * @example http://localhost/services
+             */
+            return_url?: string;
+        };
+        Consent: {
+            /**
+             * Format: uri
+             * @description Provider page to open in a browser
+             * @example https://github.com/login/oauth/authorize?client_id=area&state=EXAMPLE
+             */
+            authorization_url: string;
+        };
+        About: {
+            client: components["schemas"]["AboutClient"];
+            server: components["schemas"]["AboutServer"];
+        };
+        AboutClient: {
+            /** @description IP address of the caller */
+            host: string;
+        };
+        AboutServer: {
+            /**
+             * Format: int64
+             * @description Server time in seconds since the Unix epoch
+             */
+            current_time: number;
+            services: components["schemas"]["AboutService"][];
+        };
+        AboutService: {
+            name: string;
+            actions: components["schemas"]["AboutCapability"][];
+            reactions: components["schemas"]["AboutCapability"][];
+        };
+        AboutCapability: {
+            name: string;
+            description: string;
+        };
+        ServiceCatalogue: {
+            services: components["schemas"]["Service"][];
+        };
+        Service: {
+            /**
+             * @description Stable identifier
+             * @example github
+             */
+            id: string;
+            /**
+             * @description Display name
+             * @example GitHub
+             */
+            name: string;
+            description: string;
+            actions: components["schemas"]["Capability"][];
+            reactions: components["schemas"]["Capability"][];
+        };
+        /** @description An Action or a REAction of a service */
+        Capability: {
+            /**
+             * @description Stable identifier, unique within its service
+             * @example issue.opened
+             */
+            id: string;
+            /** @example An issue was opened */
+            description: string;
+            /** @description Values the user fills in when configuring the node */
+            parameters: components["schemas"]["Parameter"][];
+            /** @description Keys that later nodes can reuse, with their types */
+            outputs: {
+                [key: string]: components["schemas"]["ValueType"];
+            };
+        };
+        Parameter: {
+            /** @example repository */
+            name: string;
+            type: components["schemas"]["ValueType"];
+            required: boolean;
+            description?: string;
+        };
+        /** @enum {string} */
+        ValueType: "string" | "integer" | "number" | "boolean";
+        /**
+         * Format: email
+         * @example ada@example.com
+         */
+        Email: string;
+        Registration: {
+            email: components["schemas"]["Email"];
+            /**
+             * Format: password
+             * @example correct horse battery staple
+             */
+            password: string;
+        };
+        Confirmation: {
+            /**
+             * @description Value received in the confirmation message
+             * @example 3q2-7wEXAMPLEconfirmationToken
+             */
+            token: string;
+        };
+        Credentials: {
+            email: components["schemas"]["Email"];
+            /**
+             * Format: password
+             * @example correct horse battery staple
+             */
+            password: string;
+        };
+        Account: {
+            /**
+             * Format: uuid
+             * @example 5f0c9d1e-8a4b-4c2f-9b6e-1d3a7e5f2c10
+             */
+            id: string;
+            email: components["schemas"]["Email"];
+        };
+        Session: {
+            /**
+             * @description Opaque value to send as a Bearer token. Shown only here.
+             * @example dGhpcyBpcyBub3QgYSByZWFsIHRva2Vu
+             */
+            token: string;
+            /**
+             * Format: date-time
+             * @example 2027-01-06T12:00:00Z
+             */
+            expires_at: string;
+            account: components["schemas"]["Account"];
+        };
+        ValidationProblem: components["schemas"]["Problem"] & {
+            errors: components["schemas"]["FieldError"][];
+        };
+        FieldError: {
+            /**
+             * @description Stable identifier that clients translate
+             * @example invalid_reference
+             */
+            code: string;
+            /**
+             * @description Name of the rejected property
+             * @example message
+             */
+            field: string;
+            /**
+             * @description Workflow node that holds the field, absent when no node does
+             * @example notify
+             */
+            node_id?: string;
+            /**
+             * @description The rejected reference, when the error is about one
+             * @example {{ upload.file_id }}
+             */
+            reference?: string;
+        };
         Health: {
             status: components["schemas"]["HealthStatus"];
             checks: components["schemas"]["HealthCheck"][];
@@ -62,7 +695,7 @@ export interface components {
             name: string;
             status: components["schemas"]["HealthStatus"];
             /** Format: int64 */
-            durationMs: number;
+            duration_ms: number;
             /** @description Short, sanitized reason. Never contains secrets or connection strings. */
             error?: string;
         };
@@ -92,6 +725,89 @@ export interface components {
         };
     };
     responses: {
+        /**
+         * @description The workflow is not saved or changed. An error about a node names it in
+         *     `node_id`; an error about the workflow itself has no `node_id`.
+         */
+        WorkflowRejected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "title": "Workflow validation failed",
+                 *       "status": 422,
+                 *       "errors": [
+                 *         {
+                 *           "code": "unreachable_output",
+                 *           "node_id": "notify",
+                 *           "field": "message",
+                 *           "reference": "{{ upload.file_id }}"
+                 *         },
+                 *         {
+                 *           "code": "too_long",
+                 *           "field": "name"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ValidationProblem"];
+            };
+        };
+        /** @description Nothing the user can see has this identifier */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "title": "Not Found",
+                 *       "status": 404
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The credentials or the session token are missing or not valid */
+        Unauthorized: {
+            headers: {
+                /** @description Authentication scheme expected by the server */
+                "WWW-Authenticate"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "title": "Unauthorized",
+                 *       "status": 401
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The request is well formed but some values are rejected */
+        ValidationFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "title": "Validation failed",
+                 *       "status": 422,
+                 *       "errors": [
+                 *         {
+                 *           "code": "too_short",
+                 *           "field": "password"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["ValidationProblem"];
+            };
+        };
         /** @description Error described with RFC 9457 problem details */
         Problem: {
             headers: {
@@ -102,8 +818,60 @@ export interface components {
             };
         };
     };
-    parameters: never;
-    requestBodies: never;
+    parameters: {
+        /** @description Identifier of a service, as listed by `GET /services` */
+        ServiceId: string;
+        /** @description Identifier of a workflow */
+        WorkflowId: string;
+        /** @description Identifier of a run */
+        RunId: string;
+    };
+    requestBodies: {
+        WorkflowDraft: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Bug mails to GitHub and Slack",
+                 *       "trigger": {
+                 *         "id": "mail",
+                 *         "service_id": "gmail",
+                 *         "capability_id": "message.received",
+                 *         "parameters": {}
+                 *       },
+                 *       "reactions": [],
+                 *       "condition": {
+                 *         "id": "is_bug",
+                 *         "left": "{{ mail.subject }} {{ mail.body }}",
+                 *         "operator": "contains_word",
+                 *         "right": "bug",
+                 *         "then": [
+                 *           {
+                 *             "id": "issue",
+                 *             "service_id": "github",
+                 *             "capability_id": "issue.create",
+                 *             "parameters": {
+                 *               "repository": "ada/area-triage",
+                 *               "title": "{{ mail.subject }}"
+                 *             }
+                 *           },
+                 *           {
+                 *             "id": "notify",
+                 *             "service_id": "slack",
+                 *             "capability_id": "message.post",
+                 *             "parameters": {
+                 *               "channel": "triage",
+                 *               "message": "New bug: {{ issue.url }}"
+                 *             }
+                 *           }
+                 *         ],
+                 *         "else": []
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["WorkflowDraft"];
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -157,6 +925,590 @@ export interface operations {
                     "application/json": components["schemas"]["Version"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's address, the server time and the services */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "client": {
+                     *         "host": "10.101.53.35"
+                     *       },
+                     *       "server": {
+                     *         "current_time": 1799323200,
+                     *         "services": [
+                     *           {
+                     *             "name": "github",
+                     *             "actions": [
+                     *               {
+                     *                 "name": "issue.opened",
+                     *                 "description": "An issue was opened"
+                     *               }
+                     *             ],
+                     *             "reactions": [
+                     *               {
+                     *                 "name": "issue.create",
+                     *                 "description": "Create an issue"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["About"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listServices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every service the server offers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "services": [
+                     *         {
+                     *           "id": "github",
+                     *           "name": "GitHub",
+                     *           "description": "Issues of a GitHub repository",
+                     *           "actions": [
+                     *             {
+                     *               "id": "issue.opened",
+                     *               "description": "An issue was opened",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "repository",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "number": "integer",
+                     *                 "title": "string",
+                     *                 "url": "string"
+                     *               }
+                     *             }
+                     *           ],
+                     *           "reactions": [
+                     *             {
+                     *               "id": "issue.create",
+                     *               "description": "Create an issue",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "repository",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 },
+                     *                 {
+                     *                   "name": "title",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "url": "string"
+                     *               }
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ServiceCatalogue"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscriptions of the signed-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "subscriptions": [
+                     *         {
+                     *           "service_id": "github",
+                     *           "status": "active"
+                     *         },
+                     *         {
+                     *           "service_id": "slack",
+                     *           "status": "reconnect_required",
+                     *           "reason": "grant_revoked"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SubscriptionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    subscribeToService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description The subscription is active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "service_id": "timer",
+                     *       "status": "active"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Subscription"] & {
+                        /** @enum {string} */
+                        status?: "active";
+                    };
+                };
+            };
+            /** @description The user must give their consent to the provider */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Consent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unsubscribeFromService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user is not subscribed to the service */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflows of the signed-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "workflows": [
+                     *         {
+                     *           "id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+                     *           "name": "Bug mails to GitHub and Slack",
+                     *           "enabled": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WorkflowList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["WorkflowDraft"];
+        responses: {
+            /** @description The saved workflow */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"] & {
+                        /** @enum {boolean} */
+                        enabled?: false;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["WorkflowDraft"];
+        responses: {
+            /** @description The saved workflow */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow is deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setWorkflowEnabled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowState"];
+            };
+        };
+        responses: {
+            /** @description The workflow in its new state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: {
+                /** @description Largest number of runs to return */
+                limit?: number;
+                /** @description Value of `next_cursor` from the previous page */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of runs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "runs": [
+                     *         {
+                     *           "id": "7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46",
+                     *           "workflow_id": "0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38",
+                     *           "status": "succeeded",
+                     *           "created_at": "2027-01-06T12:00:00Z",
+                     *           "started_at": "2027-01-06T12:00:01Z",
+                     *           "finished_at": "2027-01-06T12:00:03Z"
+                     *         }
+                     *       ],
+                     *       "next_cursor": "MjAyNy0wMS0wNlQxMjowMDowMFosN2MyYTlmMTQtNmQzYi00ZTg1LWExZjctOGIwYzVkOWUyYTQ2"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a run */
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    registerAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Registration"];
+            };
+        };
+        responses: {
+            /** @description A confirmation message is on its way if the address was free */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ValidationFailed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirmation"];
+            };
+        };
+        responses: {
+            /** @description The account is confirmed and can sign in */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["ValidationFailed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account that owns the session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    createSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Credentials"];
+            };
+        };
+        responses: {
+            /** @description A new session */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session is revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
             default: components["responses"]["Problem"];
         };
     };

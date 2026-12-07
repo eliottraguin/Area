@@ -1,0 +1,79 @@
+{
+  "services": [
+    {
+      "id": "gmail",
+      "name": "Gmail",
+      "description": "Mails of a Gmail mailbox",
+      "actions": [
+        {
+          "id": "message.received",
+          "description": "A mail was received",
+          "parameters": [],
+          "outputs": {
+            "subject": "string",
+            "body": "string",
+            "from": "string"
+          }
+        }
+      ],
+      "reactions": []
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "description": "Issues of a GitHub repository",
+      "actions": [],
+      "reactions": [
+        {
+          "id": "issue.create",
+          "description": "Create an issue",
+          "parameters": [
+            {
+              "name": "repository",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "title",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "body",
+              "type": "string",
+              "required": false
+            }
+          ],
+          "outputs": {
+            "url": "string"
+          }
+        }
+      ]
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "description": "Messages in a Slack workspace",
+      "actions": [],
+      "reactions": [
+        {
+          "id": "message.post",
+          "description": "Post a message",
+          "parameters": [
+            {
+              "name": "channel",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "message",
+              "type": "string",
+              "required": true
+            }
+          ],
+          "outputs": {}
+        }
+      ]
+    }
+  ]
+}

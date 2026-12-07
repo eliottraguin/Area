@@ -9,11 +9,18 @@ a web client and an Android client, sharing one API contract.
 
 > Epitech project. This repository is mirrored to the Epitech organisation.
 
+**Android app:** [latest main build (`area-latest.apk`)](https://github.com/eliottraguin/Area/releases/download/android-latest/area-latest.apk)
+· [versioned releases](https://github.com/eliottraguin/Area/releases) ·
+[install guide](docs/guides/android.md#install-it)
+
 ## Status
 
 Early stage. Available today:
 
-- the API contract with `GET /health` and `GET /version`, served and tested;
+- the API contract of the MVP (accounts, sessions, services, subscriptions,
+  workflows, runs), served with a browsable reference on `/docs`, with example
+  responses for the clients; of these operations, only service discovery
+  answers, with an empty catalogue, besides health and version;
 - the Go server, the React web client and the Expo Android client, wired to
   the generated API client;
 - CI, container images, releases with the APK, and security scanning.
@@ -64,7 +71,7 @@ If startup fails, `docker compose logs migrate` shows why. Details are in
 | --- | --- |
 | Lint everything | `pnpm lint` and `golangci-lint run` in `server/` |
 | Type check the clients | `pnpm typecheck` |
-| Run the tests | `pnpm test` and `go test -race ./...` in `server/` |
+| Run the tests | `pnpm test` and `go test -count=1 -race ./...` in `server/` |
 | Build the clients | `pnpm build` |
 | Regenerate code from the contract | `go generate ./...` in `server/` and `pnpm generate` |
 | Build the Android APK | `docker build -f mobile/android.Dockerfile --target apk --output type=local,dest=dist .` |
@@ -78,6 +85,7 @@ If startup fails, `docker compose logs migrate` shows why. Details are in
 | [`server/`](server/) | Go application server (`area api`, `area worker`, `area migrate up`) |
 | [`web/`](web/) | React (Vite) web client, served by Caddy in the `area-web` image |
 | [`mobile/`](mobile/) | Expo Android client |
+| [`api/fixtures/`](api/fixtures/) | example responses for client development, checked against the contract |
 | [`packages/api-client/`](packages/api-client/) | TypeScript client generated from the contract, shared by both clients |
 | [`docs/`](docs/) | guides, architecture decisions, technical choices, security notes |
 | [`benchmarks/`](benchmarks/) | proofs of concept behind the technical choices |

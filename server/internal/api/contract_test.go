@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -28,6 +29,7 @@ type contractCase struct {
 	name       string
 	method     string
 	path       string
+	body       string
 	checks     []health.Check
 	wantStatus int
 }
@@ -44,12 +46,37 @@ func slow(name string) health.Check {
 	return health.Check{Name: name, Run: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
 }
 
+const credentials = `{"email":"ada@example.com","password":"correct horse battery staple"}`
+
+const workflowPath = "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38"
+
+const runPath = "/runs/7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46"
+
 var cases = []contractCase{
 	{name: "health ok without checks", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
 	{name: "health failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), failing("worker")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "health timeout", method: http.MethodGet, path: "/health", checks: []health.Check{slow("oidc")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
+	{name: "about", method: http.MethodGet, path: "/about.json", wantStatus: http.StatusOK},
+	{name: "services", method: http.MethodGet, path: "/services", wantStatus: http.StatusOK},
+	{name: "subscriptions without a session", method: http.MethodGet, path: "/subscriptions", wantStatus: http.StatusUnauthorized},
+	{name: "subscribe without a session", method: http.MethodPut, path: "/subscriptions/github", body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "unsubscribe without a session", method: http.MethodDelete, path: "/subscriptions/github", wantStatus: http.StatusUnauthorized},
+	{name: "workflows without a session", method: http.MethodGet, path: "/workflows", wantStatus: http.StatusUnauthorized},
+	{name: "create a workflow without a session", method: http.MethodPost, path: "/workflows", body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "workflow without a session", method: http.MethodGet, path: workflowPath, wantStatus: http.StatusUnauthorized},
+	{name: "replace a workflow without a session", method: http.MethodPut, path: workflowPath, body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "enable a workflow without a session", method: http.MethodPatch, path: workflowPath, body: `{"enabled":true}`, wantStatus: http.StatusUnauthorized},
+	{name: "delete a workflow without a session", method: http.MethodDelete, path: workflowPath, wantStatus: http.StatusUnauthorized},
+	{name: "runs without a session", method: http.MethodGet, path: workflowPath + "/runs?limit=1", wantStatus: http.StatusUnauthorized},
+	{name: "run without a session", method: http.MethodGet, path: runPath, wantStatus: http.StatusUnauthorized},
+	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
+	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
+	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},
+	{name: "sign in", method: http.MethodPost, path: "/sessions", body: credentials, wantStatus: http.StatusNotImplemented},
+	{name: "account without a session", method: http.MethodGet, path: "/account", wantStatus: http.StatusUnauthorized},
+	{name: "sign out without a session", method: http.MethodDelete, path: "/sessions/current", wantStatus: http.StatusUnauthorized},
 }
 
 func loadRouter(t *testing.T) (*openapi3.T, routers.Router) {
@@ -76,7 +103,10 @@ func TestContract(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := api.NewServer(health.NewChecker(tc.checks...), slog.New(slog.DiscardHandler))
-			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 
@@ -129,5 +159,77 @@ func TestSpecIsServed(t *testing.T) {
 	}
 	if _, err := openapi3.NewLoader().LoadFromData(rec.Body.Bytes()); err != nil {
 		t.Fatalf("served description does not parse: %v", err)
+	}
+}
+
+func TestReferenceIsServed(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("content type = %q", ct)
+	}
+	if rec.Header().Get("Content-Security-Policy") == "" {
+		t.Fatal("the reference page has no Content-Security-Policy")
+	}
+	body := rec.Body.String()
+	// Relative, so the page also works behind Caddy under /api.
+	if !strings.Contains(body, `data-url="openapi.json"`) {
+		t.Fatal("the reference page does not load the served description")
+	}
+	if !strings.Contains(body, `integrity="sha384-`) {
+		t.Fatal("the reference bundle is not pinned with Subresource Integrity")
+	}
+}
+
+// HEAD must answer like GET without a body (RFC 9110, section 9.3.2), as the
+// standard library router did: monitors and proxies probe URLs with it.
+func TestHeadAnswersLikeGet(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	for _, path := range []string{"/health", "/version", "/openapi.json", "/docs"} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodHead, path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("HEAD %s: status = %d, want %d", path, rec.Code, http.StatusOK)
+			}
+		})
+	}
+}
+
+// Until sessions are stored, no token can open a protected operation.
+func TestProtectedOperationsRejectAnyToken(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	for _, target := range []struct{ method, path string }{
+		{http.MethodGet, "/account"},
+		{http.MethodHead, "/account"},
+		{http.MethodDelete, "/sessions/current"},
+		{http.MethodGet, "/subscriptions"},
+		{http.MethodPut, "/subscriptions/github"},
+		{http.MethodDelete, "/subscriptions/github"},
+		{http.MethodGet, "/workflows"},
+		{http.MethodPost, "/workflows"},
+		{http.MethodGet, workflowPath},
+		{http.MethodPut, workflowPath},
+		{http.MethodPatch, workflowPath},
+		{http.MethodDelete, workflowPath},
+		{http.MethodGet, workflowPath + "/runs"},
+		{http.MethodGet, runPath},
+	} {
+		t.Run(target.method+" "+target.path, func(t *testing.T) {
+			req := httptest.NewRequest(target.method, target.path, nil)
+			req.Header.Set("Authorization", "Bearer made-up-token")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+			}
+			if got := rec.Header().Get("WWW-Authenticate"); got != "Bearer" {
+				t.Fatalf("WWW-Authenticate = %q, want Bearer", got)
+			}
+		})
 	}
 }

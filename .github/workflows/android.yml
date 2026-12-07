@@ -26,6 +26,11 @@ on:
         required: false
         type: string
         default: ""
+      variant:
+        description: "release (bundled JavaScript, release key when provided) or dev (expo-dev-client, debug key)"
+        required: false
+        type: string
+        default: release
       require-release-signing:
         description: Fail instead of falling back to the debug key when no keystore is configured
         required: false
@@ -71,9 +76,15 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           REQUIRE_RELEASE_SIGNING: ${{ inputs.require-release-signing }}
+          VARIANT: ${{ inputs.variant }}
         run: |
           dir="${RUNNER_TEMP}/android-signing"
           mkdir -p "$dir" && chmod 700 "$dir"
+          case "$VARIANT" in
+            release) ;;
+            dev) KEYSTORE="" STORE_PASSWORD="" KEY_ALIAS="" KEY_PASSWORD="" ;; # debug key only
+            *) echo "::error::Unknown variant '$VARIANT' (release or dev)."; exit 1 ;;
+          esac
           if [ -n "$KEYSTORE" ]; then printf '%s' "$KEYSTORE" | base64 --decode > "$dir/upload.jks"; else : > "$dir/upload.jks"; fi
           printf '%s' "$STORE_PASSWORD" > "$dir/store_password"
           printf '%s' "$KEY_ALIAS" > "$dir/key_alias"
@@ -98,7 +109,7 @@ jobs:
         with:
           context: .
           file: mobile/android.Dockerfile
-          target: apk
+          target: ${{ inputs.variant == 'dev' && 'apk-dev' || 'apk' }}
           outputs: type=local,dest=dist
           build-args: |
             APP_VERSION=${{ inputs.version }}
@@ -110,8 +121,8 @@ jobs:
             android_store_password=${{ runner.temp }}/android-signing/store_password
             android_key_alias=${{ runner.temp }}/android-signing/key_alias
             android_key_password=${{ runner.temp }}/android-signing/key_password
-          cache-from: type=gha,scope=android
-          cache-to: type=gha,mode=max,scope=android
+          cache-from: type=gha,scope=android-${{ inputs.variant }}
+          cache-to: type=gha,mode=max,scope=android-${{ inputs.variant }}
 
       - name: Remove signing material
         if: always()

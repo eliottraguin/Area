@@ -1,0 +1,10 @@
+{
+  "title": "Validation failed",
+  "status": 422,
+  "errors": [
+    {
+      "code": "too_short",
+      "field": "password"
+    }
+  ]
+}

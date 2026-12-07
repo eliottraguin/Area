@@ -1,0 +1,12 @@
+{
+  "title": "Workflow validation failed",
+  "status": 422,
+  "errors": [
+    {
+      "code": "unreachable_output",
+      "node_id": "notify",
+      "field": "message",
+      "reference": "{{ upload.file_id }}"
+    }
+  ]
+}
