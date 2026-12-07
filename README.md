@@ -81,6 +81,7 @@ docker run -d --name web --network area -p 8000:80 area-web:local
 | [`mobile/`](mobile/) | Expo Android client |
 | [`api/fixtures/`](api/fixtures/) | example responses for client development, checked against the contract |
 | [`packages/api-client/`](packages/api-client/) | TypeScript client generated from the contract, shared by both clients |
+| [`packages/i18n/`](packages/i18n/) | English and French catalogs, shared by both clients |
 | [`docs/`](docs/) | guides, architecture decisions, technical choices, security notes |
 | [`benchmarks/`](benchmarks/) | proofs of concept behind the technical choices |
 | [`.github/`](.github/) | CI/CD workflows and Dependabot |

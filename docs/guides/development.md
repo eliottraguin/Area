@@ -197,7 +197,7 @@ one fails.
 
 ```sh
 pnpm lint          # OpenAPI lint (Spectral) + web (oxlint) + mobile (ESLint)
-pnpm typecheck     # api-client, web, mobile
+pnpm typecheck     # api-client, i18n, web, mobile
 pnpm test          # web (Vitest) + mobile (Jest)
 pnpm build         # web (Vite) + mobile (expo export)
 ```

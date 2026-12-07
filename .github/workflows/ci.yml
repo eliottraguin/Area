@@ -143,9 +143,9 @@ jobs:
       - name: Lint
         run: pnpm --filter @area/web run lint
       - name: Type check
-        run: pnpm --filter @area/api-client --filter @area/web run typecheck
+        run: pnpm --filter @area/api-client --filter @area/i18n --filter @area/web run typecheck
       - name: Test
-        run: pnpm --filter @area/api-client --filter @area/web run test
+        run: pnpm --filter @area/api-client --filter @area/i18n --filter @area/web run test
       - name: Build
         run: pnpm --filter @area/web run build
 
@@ -211,6 +211,7 @@ jobs:
             android:
               - 'mobile/**'
               - 'packages/api-client/**'
+              - 'packages/i18n/**'
               - 'pnpm-lock.yaml'
               - 'package.json'
               - 'pnpm-workspace.yaml'
