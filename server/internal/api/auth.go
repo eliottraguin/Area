@@ -7,32 +7,40 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// publicOperations lists, as "METHOD /path", the operations that the contract
-// opens to anonymous callers with `security: []`.
-func publicOperations() (map[string]bool, error) {
+// protectedOperations lists, as "METHOD /path", the operations of the contract
+// that are not opened to anonymous callers with `security: []`.
+func protectedOperations() (map[string]bool, error) {
 	doc, err := GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load the embedded contract: %w", err)
 	}
-	public := map[string]bool{}
+	protected := map[string]bool{}
 	for path, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {
-			if op.Security != nil && len(*op.Security) == 0 {
-				public[method+" "+path] = true
+			if op.Security == nil || len(*op.Security) > 0 {
+				protected[method+" "+path] = true
 			}
 		}
 	}
-	return public, nil
+	return protected, nil
 }
 
-// requireSession rejects every request to an operation that is not public.
-// No session can be valid until sessions are stored, so the token is not read.
-func (s *Server) requireSession(public map[string]bool) MiddlewareFunc {
+// requireSession rejects every request to a protected operation. No session
+// can be valid until sessions are stored, so the token is not read.
+//
+// It is a router middleware: the generated wrapper parses the parameters
+// before its own middlewares, and an anonymous caller must get 401 first.
+func (s *Server) requireSession(routes *chi.Mux, protected map[string]bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// The route, not the request: a HEAD request runs the GET operation.
-			route := chi.RouteContext(r.Context())
-			if public[route.RouteMethod+" "+route.RoutePattern()] {
+			// The route is not resolved yet, so look it up. The method is the
+			// routed one: a HEAD request runs the GET operation.
+			method := chi.RouteContext(r.Context()).RouteMethod
+			if method == "" {
+				method = r.Method
+			}
+			pattern := routes.Find(chi.NewRouteContext(), method, routePath(r))
+			if !protected[method+" "+pattern] {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -40,4 +48,12 @@ func (s *Server) requireSession(public map[string]bool) MiddlewareFunc {
 			s.writeProblem(w, http.StatusUnauthorized, "Unauthorized", "")
 		})
 	}
+}
+
+// routePath returns the path the router matches the request against.
+func routePath(r *http.Request) string {
+	if r.URL.RawPath != "" {
+		return r.URL.RawPath
+	}
+	return r.URL.Path
 }
