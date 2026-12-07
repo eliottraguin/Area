@@ -2,6 +2,9 @@ import { createInstance } from 'i18next'
 import { en } from './en'
 import { fr } from './fr'
 
+// Re-exported so that both clients bind to the same copy of i18next.
+export { I18nextProvider, useTranslation } from 'react-i18next'
+
 export const languages = ['en', 'fr'] as const
 export type Language = (typeof languages)[number]
 

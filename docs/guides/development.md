@@ -143,7 +143,12 @@ pnpm --filter @area/web dev         # http://localhost:5173
 
 The dev server forwards `/api/*` to the server with the `/api` prefix
 removed, exactly like Caddy in production, so start the server first (or set
-`AREA_API_URL`). The page shows the server version when the API answers.
+`AREA_API_URL`). The page shows the server version and the list of services,
+in English or French following the browser.
+
+The built client calls the API at `/api`. `VITE_API_URL` changes that address
+at build time; another origin only works if it allows cross-origin requests,
+which the server does not yet.
 
 Production build and local preview:
 

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@area/api-client": "workspace:*",
+    "@area/i18n": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

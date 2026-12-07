@@ -1,34 +1,35 @@
-import { useEffect, useState } from 'react'
-import { createApiClient, type Schemas } from '@area/api-client'
-
-type State =
-  | { kind: 'loading' }
-  | { kind: 'ready'; version: Schemas['Version'] }
-  | { kind: 'error' }
+import { useCallback, useEffect } from 'react'
+import { createApiClient, toResult } from '@area/api-client'
+import { useTranslation } from '@area/i18n'
+import Services from './Services'
+import { useApi } from './useApi'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
-  const [state, setState] = useState<State>({ kind: 'loading' })
+  const { t, i18n } = useTranslation()
+  const { result } = useApi(
+    useCallback(
+      (signal: AbortSignal) => toResult(createApiClient(apiBaseUrl).GET('/version', { signal })),
+      [apiBaseUrl],
+    ),
+  )
 
+  // Screen readers pick their voice from the language of the page.
   useEffect(() => {
-    const controller = new AbortController()
-    createApiClient(apiBaseUrl)
-      .GET('/version', { signal: controller.signal })
-      .then(({ data }) => setState(data ? { kind: 'ready', version: data } : { kind: 'error' }))
-      .catch(() => {
-        if (!controller.signal.aborted) setState({ kind: 'error' })
-      })
-    return () => controller.abort()
-  }, [apiBaseUrl])
+    document.documentElement.lang = i18n.language
+  }, [i18n.language])
 
   return (
     <main>
       <h1>AREA</h1>
       <p role="status">
-        {state.kind === 'loading' && 'Contacting the server…'}
-        {state.kind === 'error' && 'The server cannot be reached.'}
-        {state.kind === 'ready' &&
-          `Server ${state.version.version} (${state.version.commit.slice(0, 7)})`}
+        {!result && t('server.loading')}
+        {result && !result.ok && t('server.unreachable')}
+        {result?.ok &&
+          t('server.version', {
+            version: `${result.data.version} (${result.data.commit.slice(0, 7)})`,
+          })}
       </p>
+      <Services apiBaseUrl={apiBaseUrl} />
     </main>
   )
 }
