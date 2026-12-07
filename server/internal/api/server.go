@@ -2,14 +2,20 @@ package api
 
 import (
 	"context"
-	"encoding/json"
+	_ "embed"
 	"errors"
 	"log/slog"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
+
+//go:embed docs.html
+var docsPage []byte
 
 // Server implements StrictServerInterface.
 type Server struct {
@@ -26,23 +32,32 @@ func NewServer(checker *health.Checker, logger *slog.Logger) *Server {
 
 // Handler returns the HTTP handler serving the API and its OpenAPI description.
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /openapi.json", s.serveSpec)
+	protected, err := protectedOperations()
+	if err != nil {
+		panic(err) // the contract is compiled into the binary
+	}
+
+	r := chi.NewRouter()
+	r.Use(middleware.RequestSize(maxRequestBytes))
+	// HEAD falls back to the GET route, as with the standard library router.
+	r.Use(middleware.GetHead)
+	r.Use(s.requireSession(r, protected))
+	r.NotFound(s.notFound)
+	r.MethodNotAllowed(s.methodNotAllowed(r))
+	r.Get("/openapi.json", s.serveSpec)
+	r.Get("/docs", serveDocs)
 
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
-		},
+		RequestErrorHandlerFunc: s.invalidBody,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			s.logger.ErrorContext(r.Context(), "handler failed", "path", r.URL.Path, "error", err)
 			s.writeProblem(w, http.StatusInternalServerError, "Internal Server Error", "")
 		},
 	})
-	return HandlerWithOptions(strict, StdHTTPServerOptions{
-		BaseRouter: mux,
-		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
-		},
+	return HandlerWithOptions(strict, ChiServerOptions{
+		BaseRouter:       r,
+		Middlewares:      []MiddlewareFunc{withClientHost},
+		ErrorHandlerFunc: s.invalidParameter,
 	})
 }
 
@@ -82,16 +97,22 @@ func (s *Server) serveSpec(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(spec)
 }
 
-func (s *Server) writeProblem(w http.ResponseWriter, status int, title, detail string) {
-	p := Problem{Title: title, Status: status}
-	if detail != "" {
-		p.Detail = &detail
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(p); err != nil {
-		s.logger.Error("write problem", "error", err)
-	}
+// docsPolicy lets the reference page load only the pinned bundle and call
+// this server. Scalar injects its styles at runtime, hence 'unsafe-inline'
+// for styles only.
+const docsPolicy = "default-src 'none'; " +
+	"script-src https://cdn.jsdelivr.net; " +
+	"style-src 'unsafe-inline'; " +
+	"img-src 'self' data:; " +
+	"font-src 'self' data:; " +
+	"connect-src 'self'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// serveDocs serves the browsable API reference.
+func serveDocs(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", docsPolicy)
+	_, _ = w.Write(docsPage)
 }
 
 // sanitize keeps health errors short and free of connection details: only

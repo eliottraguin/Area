@@ -76,7 +76,7 @@ revoke it first: removing it from the history does not make it secret again.
 
 ```sh
 pnpm lint && pnpm typecheck && pnpm test
-cd server && golangci-lint run && go test -race ./...
+cd server && golangci-lint run && go test -count=1 -race ./...
 ```
 
 Add tests for the behaviour you change, success and failure paths. Update the
@@ -99,7 +99,12 @@ code, so the clients can start as soon as it is merged.
    [`server/internal/api/contract_test.go`](server/internal/api/contract_test.go).
    The test fails for any operation without a case, and for any response the
    description does not allow.
-5. **Clients.** The generated TypeScript types change; `pnpm typecheck` shows
+   A new operation is public only if it declares `security: []`; otherwise
+   the server asks for a session.
+5. **Fixtures.** Add or update the responses the clients need in
+   [`api/fixtures/`](api/fixtures/) (see
+   [fixtures](docs/guides/development.md#fixtures)).
+6. **Clients.** The generated TypeScript types change; `pnpm typecheck` shows
    where the web and mobile code must follow.
 
 **Breaking changes** (removing an operation, a field or a status, adding a
