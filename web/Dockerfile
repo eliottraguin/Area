@@ -13,6 +13,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --filter "@area/web..."
 COPY packages/api-client packages/api-client
 COPY web web
+# The web tests are type-checked with the build and import these responses.
+COPY api/fixtures api/fixtures
 RUN pnpm --filter @area/web run build
 
 
