@@ -126,8 +126,8 @@ func TestAccountHTTPFlow(t *testing.T) {
 		}
 		return string(body)
 	}
-	confirmation := func(code string) string {
-		body, err := json.Marshal(api.Confirmation{Token: code})
+	confirmation := func(email, code string) string {
+		body, err := json.Marshal(api.Confirmation{Email: email, Code: code})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,17 +142,21 @@ func TestAccountHTTPFlow(t *testing.T) {
 	if early.Body.String() != unknown.Body.String() {
 		t.Fatal("sign-in errors disclose whether the account exists")
 	}
-	request(http.MethodPost, "/accounts/confirm", confirmation("unknown-confirmation"), "", http.StatusUnprocessableEntity)
-	request(http.MethodPost, "/accounts/confirm", confirmation(codes[ada]), "", http.StatusNoContent)
-	request(http.MethodPost, "/accounts/confirm", confirmation(codes[ada]), "", http.StatusUnprocessableEntity)
+	wrongCode := "000000"
+	if wrongCode == codes[ada] {
+		wrongCode = "000001"
+	}
+	request(http.MethodPost, "/accounts/confirm", confirmation(ada, wrongCode), "", http.StatusUnprocessableEntity)
+	request(http.MethodPost, "/accounts/confirm", confirmation(ada, codes[ada]), "", http.StatusNoContent)
+	request(http.MethodPost, "/accounts/confirm", confirmation(ada, codes[ada]), "", http.StatusUnprocessableEntity)
 	request(http.MethodPost, "/accounts", credentials(grace), "", http.StatusAccepted)
-	request(http.MethodPost, "/accounts/confirm", confirmation(codes[grace]), "", http.StatusNoContent)
+	request(http.MethodPost, "/accounts/confirm", confirmation(grace, codes[grace]), "", http.StatusNoContent)
 	request(http.MethodPost, "/accounts", credentials(expired), "", http.StatusAccepted)
 	if _, err := pool.Exec(t.Context(), `UPDATE account_confirmations SET expires_at = now() - interval '1 minute'
 		WHERE user_id = (SELECT id FROM users WHERE email = $1)`, expired); err != nil {
 		t.Fatal(err)
 	}
-	request(http.MethodPost, "/accounts/confirm", confirmation(codes[expired]), "", http.StatusUnprocessableEntity)
+	request(http.MethodPost, "/accounts/confirm", confirmation(expired, codes[expired]), "", http.StatusUnprocessableEntity)
 
 	signIn := func(email string) api.Session {
 		t.Helper()
