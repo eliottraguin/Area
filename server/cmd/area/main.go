@@ -16,11 +16,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
+	"github.com/eliottraguin/area/server/internal/platform/confirmation"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
@@ -79,10 +81,25 @@ func httpAddr() string {
 }
 
 func runAPI(ctx context.Context, logger *slog.Logger) error {
-	checker := health.NewChecker()
+	server := api.NewServer(health.NewChecker(), logger)
+	if url := os.Getenv("AREA_DATABASE_URL"); url != "" {
+		mailer, err := confirmationMailer()
+		if err != nil {
+			return err
+		}
+		startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		pool, err := database.Open(startupCtx, url)
+		cancel()
+		if err != nil {
+			return errors.New("open runtime database for the API")
+		}
+		defer pool.Close()
+		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
+		server = api.NewServer(checker, logger).WithAccounts(pool, mailer.Send)
+	}
 	srv := &http.Server{
 		Addr:              httpAddr(),
-		Handler:           api.NewServer(checker, logger).Handler(),
+		Handler:           server.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Bounds slow request bodies too; large enough for webhook payloads.
 		ReadTimeout: 30 * time.Second,
@@ -111,6 +128,26 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+func confirmationMailer() (confirmation.SMTP, error) {
+	mailer := confirmation.SMTP{
+		Address:  os.Getenv("AREA_SMTP_ADDR"),
+		From:     os.Getenv("AREA_SMTP_FROM"),
+		Username: os.Getenv("AREA_SMTP_USERNAME"),
+		Password: os.Getenv("AREA_SMTP_PASSWORD"),
+	}
+	if value := os.Getenv("AREA_SMTP_ALLOW_PLAINTEXT"); value != "" {
+		allowed, err := strconv.ParseBool(value)
+		if err != nil {
+			return confirmation.SMTP{}, errors.New("AREA_SMTP_ALLOW_PLAINTEXT must be true or false")
+		}
+		mailer.AllowPlaintext = allowed
+	}
+	if err := mailer.Validate(); err != nil {
+		return confirmation.SMTP{}, fmt.Errorf("configure confirmation mail: %w", err)
+	}
+	return mailer, nil
 }
 
 // healthURL turns the listen address into the URL of the local health
