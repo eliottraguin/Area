@@ -55,7 +55,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	return HandlerWithOptions(strict, ChiServerOptions{
 		BaseRouter:  r,
-		Middlewares: []MiddlewareFunc{s.requireSession(public)},
+		Middlewares: []MiddlewareFunc{withClientHost, s.requireSession(public)},
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
 		},

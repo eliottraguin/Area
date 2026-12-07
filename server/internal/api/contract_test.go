@@ -54,6 +54,8 @@ var cases = []contractCase{
 	{name: "health failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), failing("worker")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "health timeout", method: http.MethodGet, path: "/health", checks: []health.Check{slow("oidc")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
+	{name: "about", method: http.MethodGet, path: "/about.json", wantStatus: http.StatusOK},
+	{name: "services", method: http.MethodGet, path: "/services", wantStatus: http.StatusOK},
 	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
 	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
 	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},

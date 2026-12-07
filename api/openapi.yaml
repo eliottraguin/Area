@@ -28,6 +28,8 @@ tags:
     description: Registration and the signed-in account
   - name: sessions
     description: Signing in and out
+  - name: services
+    description: Discovering the services, their Actions and their REActions
 security:
   - sessionToken: []
 paths:
@@ -72,6 +74,84 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Version"
+        default:
+          $ref: "#/components/responses/Problem"
+  /about.json:
+    get:
+      operationId: getAbout
+      summary: Describe the server in the format the project requires
+      description: |
+        Its shape is fixed by the project requirements. Clients that build
+        workflows use `GET /services`, which also describes parameters and
+        outputs.
+      tags: [services]
+      security: []
+      responses:
+        "200":
+          description: The caller's address, the server time and the services
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/About"
+              example:
+                client:
+                  host: 10.101.53.35
+                server:
+                  current_time: 1799323200
+                  services:
+                    - name: github
+                      actions:
+                        - name: issue.opened
+                          description: An issue was opened
+                      reactions:
+                        - name: issue.create
+                          description: Create an issue
+        default:
+          $ref: "#/components/responses/Problem"
+  /services:
+    get:
+      operationId: listServices
+      summary: List the services with their Actions and REActions
+      description: |
+        Identifiers are stable: saved workflows refer to them, so renaming or
+        translating a description never breaks a workflow.
+      tags: [services]
+      security: []
+      responses:
+        "200":
+          description: Every service the server offers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceCatalogue"
+              example:
+                services:
+                  - id: github
+                    name: GitHub
+                    description: Issues of a GitHub repository
+                    actions:
+                      - id: issue.opened
+                        description: An issue was opened
+                        parameters:
+                          - name: repository
+                            type: string
+                            required: true
+                        outputs:
+                          number: integer
+                          title: string
+                          url: string
+                    reactions:
+                      - id: issue.create
+                        description: Create an issue
+                        parameters:
+                          - name: repository
+                            type: string
+                            required: true
+                          - name: title
+                            type: string
+                            required: true
+                        outputs:
+                          url: string
         default:
           $ref: "#/components/responses/Problem"
   /accounts:
@@ -218,6 +298,132 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    About:
+      type: object
+      additionalProperties: false
+      required: [client, server]
+      properties:
+        client:
+          $ref: "#/components/schemas/AboutClient"
+        server:
+          $ref: "#/components/schemas/AboutServer"
+    AboutClient:
+      type: object
+      additionalProperties: false
+      required: [host]
+      properties:
+        host:
+          type: string
+          description: IP address of the caller
+    AboutServer:
+      type: object
+      additionalProperties: false
+      required: [current_time, services]
+      properties:
+        current_time:
+          type: integer
+          format: int64
+          description: Server time in seconds since the Unix epoch
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/AboutService"
+    AboutService:
+      type: object
+      additionalProperties: false
+      required: [name, actions, reactions]
+      properties:
+        name:
+          type: string
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AboutCapability"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/AboutCapability"
+    AboutCapability:
+      type: object
+      additionalProperties: false
+      required: [name, description]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+    ServiceCatalogue:
+      type: object
+      additionalProperties: false
+      required: [services]
+      properties:
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/Service"
+    Service:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, actions, reactions]
+      properties:
+        id:
+          type: string
+          description: Stable identifier
+          example: github
+        name:
+          type: string
+          description: Display name
+          example: GitHub
+        description:
+          type: string
+        actions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Capability"
+        reactions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Capability"
+    Capability:
+      type: object
+      description: An Action or a REAction of a service
+      additionalProperties: false
+      required: [id, description, parameters, outputs]
+      properties:
+        id:
+          type: string
+          description: Stable identifier, unique within its service
+          example: issue.opened
+        description:
+          type: string
+          example: An issue was opened
+        parameters:
+          type: array
+          description: Values the user fills in when configuring the node
+          items:
+            $ref: "#/components/schemas/Parameter"
+        outputs:
+          type: object
+          description: Keys that later nodes can reuse, with their types
+          additionalProperties:
+            $ref: "#/components/schemas/ValueType"
+    Parameter:
+      type: object
+      additionalProperties: false
+      required: [name, type, required]
+      properties:
+        name:
+          type: string
+          example: repository
+        type:
+          $ref: "#/components/schemas/ValueType"
+        required:
+          type: boolean
+        description:
+          type: string
+    ValueType:
+      type: string
+      enum: [string, integer, number, boolean]
     Email:
       type: string
       format: email
