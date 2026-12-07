@@ -1,0 +1,17 @@
+{
+  "subscriptions": [
+    {
+      "service_id": "gmail",
+      "status": "active"
+    },
+    {
+      "service_id": "github",
+      "status": "active"
+    },
+    {
+      "service_id": "slack",
+      "status": "reconnect_required",
+      "reason": "grant_revoked"
+    }
+  ]
+}
