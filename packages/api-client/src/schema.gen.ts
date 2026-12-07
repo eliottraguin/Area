@@ -267,7 +267,7 @@ export interface paths {
         put?: never;
         /**
          * Register an account with an email and a password
-         * @description The account cannot sign in until it is confirmed with the token sent
+         * @description The account cannot sign in until it is confirmed with the code sent
          *     to the address. The answer is the same when the address is already
          *     registered, so that nobody can find out who has an account.
          */
@@ -289,7 +289,9 @@ export interface paths {
         put?: never;
         /**
          * Confirm an account
-         * @description The confirmation token expires and works only once.
+         * @description The six-digit confirmation code expires after 30 minutes and works only once.
+         *     Three incorrect attempts invalidate the code. Register again with the same
+         *     email and password to request a replacement after expiry or invalidation.
          */
         post: operations["confirmAccount"];
         delete?: never;
@@ -624,11 +626,12 @@ export interface components {
             password: string;
         };
         Confirmation: {
+            email: components["schemas"]["Email"];
             /**
-             * @description Value received in the confirmation message
-             * @example 3q2-7wEXAMPLEconfirmationToken
+             * @description Six-digit code received in the confirmation message
+             * @example 038451
              */
-            token: string;
+            code: string;
         };
         Credentials: {
             email: components["schemas"]["Email"];
@@ -1409,7 +1412,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A confirmation message is on its way if the address was free */
+            /** @description The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or an expired or invalidated code requested again with the matching password. */
             202: {
                 headers: {
                     [name: string]: unknown;
