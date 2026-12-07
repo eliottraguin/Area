@@ -15,14 +15,14 @@ func TestLocalAccountLifecycle(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	const email, password = "case@example.test", "a test password"
 
-	var token string
+	var code string
 	var deliveries int
 	send := func(_ context.Context, address, confirmation string) error {
 		if address != email || confirmation == "" {
-			t.Fatal("expected a confirmation token for the registered address")
+			t.Fatal("expected a confirmation code for the registered address")
 		}
 		deliveries++
-		token = confirmation
+		code = confirmation
 		return nil
 	}
 	if err := identity.RegisterAccount(ctx, app, email, password, now, send); err != nil {
@@ -40,13 +40,13 @@ func TestLocalAccountLifecycle(t *testing.T) {
 	if _, err := identity.CreateSession(ctx, app, email, password, now); !errors.Is(err, identity.ErrInvalidCredentials) {
 		t.Fatalf("unconfirmed login: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, "unknown", now); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, "unknown@example.test", "000000", now); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("unknown confirmation: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, token, now); err != nil {
+	if err := identity.ConfirmAccount(ctx, app, email, code, now); err != nil {
 		t.Fatalf("confirm account: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, token, now); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, email, code, now); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("reused confirmation: %v", err)
 	}
 	if _, err := identity.CreateSession(ctx, app, email, "wrong password", now); !errors.Is(err, identity.ErrInvalidCredentials) {
@@ -75,15 +75,15 @@ func TestExpiredAccountConfirmation(t *testing.T) {
 	_, _, app := migrated(t)
 	ctx := t.Context()
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-	var token string
+	var code string
 	err := identity.RegisterAccount(ctx, app, "expired@example.test", "test password", now, func(_ context.Context, _, confirmation string) error {
-		token = confirmation
+		code = confirmation
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, token, now.Add(24*time.Hour)); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, "expired@example.test", code, now.Add(30*time.Minute)); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("expired confirmation: %v", err)
 	}
 }
