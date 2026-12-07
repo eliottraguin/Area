@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/database"
@@ -79,10 +80,14 @@ func httpAddr() string {
 }
 
 func runAPI(ctx context.Context, logger *slog.Logger) error {
+	catalogue, err := connectors.Catalogue()
+	if err != nil {
+		return err
+	}
 	checker := health.NewChecker()
 	srv := &http.Server{
 		Addr:              httpAddr(),
-		Handler:           api.NewServer(checker, logger).Handler(),
+		Handler:           api.NewServer(checker, catalogue, logger).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Bounds slow request bodies too; large enough for webhook payloads.
 		ReadTimeout: 30 * time.Second,

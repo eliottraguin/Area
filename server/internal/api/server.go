@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
@@ -20,15 +21,16 @@ var docsPage []byte
 
 // Server implements StrictServerInterface.
 type Server struct {
-	health *health.Checker
-	logger *slog.Logger
+	health    *health.Checker
+	catalogue []catalog.Service
+	logger    *slog.Logger
 }
 
 var _ StrictServerInterface = (*Server)(nil)
 
 // NewServer wires the handlers to their dependencies.
-func NewServer(checker *health.Checker, logger *slog.Logger) *Server {
-	return &Server{health: checker, logger: logger}
+func NewServer(checker *health.Checker, catalogue []catalog.Service, logger *slog.Logger) *Server {
+	return &Server{health: checker, catalogue: catalogue, logger: logger}
 }
 
 // Handler returns the HTTP handler serving the API and its OpenAPI description.

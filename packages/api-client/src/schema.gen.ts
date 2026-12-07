@@ -79,7 +79,11 @@ export interface paths {
         /**
          * List the services with their Actions and REActions
          * @description Identifiers are stable: saved workflows refer to them, so renaming or
-         *     translating a description never breaks a workflow.
+         *     translating a name or a description never breaks a workflow.
+         *
+         *     `version` is the version of this format. It changes only when a client
+         *     written for the previous one can no longer read the response; new
+         *     services, capabilities and outputs do not change it.
          */
         get: operations["listServices"];
         put?: never;
@@ -565,6 +569,11 @@ export interface components {
             description: string;
         };
         ServiceCatalogue: {
+            /**
+             * @description Version of this format
+             * @example 1
+             */
+            version: number;
             services: components["schemas"]["Service"][];
         };
         Service: {
@@ -585,7 +594,7 @@ export interface components {
         /** @description An Action or a REAction of a service */
         Capability: {
             /**
-             * @description Stable identifier, unique within its service
+             * @description Stable identifier, unique among the Actions and REActions of its service
              * @example issue.opened
              */
             id: string;
@@ -983,6 +992,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "version": 1,
                      *       "services": [
                      *         {
                      *           "id": "github",

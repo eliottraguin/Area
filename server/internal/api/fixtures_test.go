@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,9 +15,6 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
-
-	"github.com/eliottraguin/area/server/internal/api"
-	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
 // The web and Android clients develop against the responses in api/fixtures,
@@ -84,7 +80,7 @@ func TestFixtureCheckRejectsMismatches(t *testing.T) {
 
 // Where the server already gives the real answer, the fixture must be it.
 func TestServerAnswersLikeTheFixtures(t *testing.T) {
-	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	srv := newServer(t)
 	for _, tc := range []struct {
 		file   string
 		path   string
@@ -92,6 +88,7 @@ func TestServerAnswersLikeTheFixtures(t *testing.T) {
 	}{
 		{"getHealth/200.json", "/health", http.StatusOK},
 		{"getAccount/401.json", "/account", http.StatusUnauthorized},
+		{"listServices/200.json", "/services", http.StatusOK},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
 			rec := httptest.NewRecorder()
