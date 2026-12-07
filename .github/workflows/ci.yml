@@ -89,6 +89,23 @@ jobs:
     defaults:
       run:
         working-directory: server
+    # Real PostgreSQL 18 for the persistence tests (migrations, constraints,
+    # concurrent inserts). The superuser creates one database and two roles
+    # per test.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AREA_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -102,7 +119,7 @@ jobs:
           version: v2.15.0
           working-directory: server
 
-      - name: Test (unit and OpenAPI contract tests)
+      - name: Test (unit, OpenAPI contract and PostgreSQL tests)
         # -count=1: api/fixtures is outside the Go module, so a cached result
         # would not notice that a fixture changed.
         run: |
