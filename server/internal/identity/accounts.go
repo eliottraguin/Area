@@ -31,9 +31,8 @@ type Account struct {
 	Email string
 }
 
-// RegisterAccount records the account and hashed confirmation code together.
-// A failed delivery rolls back the registration so that the user can try again.
-func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password string, now time.Time, send func(context.Context, string, string) error) error {
+// RegisterAccount records the pending delivery in the same transaction as the account.
+func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password string, now time.Time) error {
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || len(email) > 254 {
 		return ErrInvalidEmail
@@ -43,64 +42,34 @@ func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password st
 	}
 	passwordHash := hashPassword(password)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var userID string
+		var id string
 		err := tx.QueryRow(ctx, `
 			INSERT INTO users (email, password_hash) VALUES ($1, $2)
-			ON CONFLICT (lower(email)) DO NOTHING RETURNING id::text
-		`, email, passwordHash).Scan(&userID)
+			ON CONFLICT (lower(email)) DO UPDATE SET updated_at = users.updated_at
+			WHERE users.confirmed_at IS NULL AND users.disabled_at IS NULL
+			AND users.password_hash IS NOT NULL RETURNING id::text
+		`, email, passwordHash).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			var accountEmail string
-			var storedPasswordHash *string
-			var confirmedAt *time.Time
-			err = tx.QueryRow(ctx, `
-				SELECT id::text, email, password_hash, confirmed_at
-				FROM users WHERE lower(email) = lower($1) AND disabled_at IS NULL
-				FOR UPDATE
-			`, email).Scan(&userID, &accountEmail, &storedPasswordHash, &confirmedAt)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
-			}
-			if err != nil {
-				return fmt.Errorf("look up account for confirmation: %w", err)
-			}
-			if confirmedAt != nil || storedPasswordHash == nil || !passwordMatches(password, *storedPasswordHash) {
-				return nil
-			}
-
-			var expiresAt time.Time
-			err = tx.QueryRow(ctx, `
-				SELECT expires_at FROM account_confirmations WHERE user_id = $1 FOR UPDATE
-			`, userID).Scan(&expiresAt)
-			if err == nil && expiresAt.After(now) {
-				return nil
-			}
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return fmt.Errorf("look up existing account confirmation: %w", err)
-			}
-			if _, err := tx.Exec(ctx, `DELETE FROM account_confirmations WHERE user_id = $1`, userID); err != nil {
-				return fmt.Errorf("remove expired account confirmation: %w", err)
-			}
-			err = nil
-			email = accountEmail
+			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("insert account: %w", err)
+			return fmt.Errorf("reserve account: %w", err)
 		}
-		code, err := newConfirmationCode()
-		if err != nil {
-			return fmt.Errorf("generate account confirmation code: %w", err)
+		result, err := tx.Exec(ctx, `
+			INSERT INTO account_confirmations (user_id, expires_at, deliver_after) VALUES ($1, $2, $3)
+			ON CONFLICT (user_id) DO UPDATE SET token_hash = NULL, failed_attempts = 0,
+				expires_at = EXCLUDED.expires_at, deliver_after = EXCLUDED.deliver_after
+			WHERE account_confirmations.expires_at <= $3
+		`, id, now.Add(confirmationLifetime), now)
+		if err != nil || result.RowsAffected() == 0 {
+			return err
 		}
-		hash := confirmationHash(userID, code)
-		_, err = tx.Exec(ctx, `INSERT INTO account_confirmations (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
-			userID, hash[:], now.Add(confirmationLifetime))
-		if err != nil {
-			return fmt.Errorf("insert account confirmation: %w", err)
-		}
-		return send(ctx, email, code)
+		_, err = tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, passwordHash)
+		return err
 	})
 }
 
-func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code string, now time.Time) error {
+func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, password string, now time.Time) error {
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || len(email) > 254 {
 		return ErrInvalidConfirmation
@@ -108,12 +77,12 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code string,
 
 	invalid := false
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var userID string
+		var userID, storedPassword string
 		err := tx.QueryRow(ctx, `
-			SELECT id::text FROM users
-			WHERE lower(email) = lower($1) AND confirmed_at IS NULL AND disabled_at IS NULL
+			SELECT id::text, password_hash FROM users
+			WHERE lower(email) = lower($1) AND confirmed_at IS NULL AND disabled_at IS NULL AND password_hash IS NOT NULL
 			FOR UPDATE
-		`, email).Scan(&userID)
+		`, email).Scan(&userID, &storedPassword)
 		if errors.Is(err, pgx.ErrNoRows) {
 			invalid = true
 			return nil
@@ -126,7 +95,7 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code string,
 		var failedAttempts int
 		err = tx.QueryRow(ctx, `
 			SELECT token_hash, failed_attempts FROM account_confirmations
-			WHERE user_id = $1 AND expires_at > $2
+			WHERE user_id = $1 AND expires_at > $2 AND token_hash IS NOT NULL
 			FOR UPDATE
 		`, userID, now).Scan(&expectedHash, &failedAttempts)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -138,10 +107,10 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code string,
 		}
 
 		actualHash := confirmationHash(userID, code)
-		if !isConfirmationCode(code) || subtle.ConstantTimeCompare(expectedHash, actualHash[:]) != 1 {
+		if !isConfirmationCode(code) || subtle.ConstantTimeCompare(expectedHash, actualHash[:]) != 1 || utf8.RuneCountInString(password) > 128 || !passwordMatches(password, storedPassword) {
 			invalid = true
 			if failedAttempts+1 >= maxConfirmationAttempts {
-				if _, err := tx.Exec(ctx, `DELETE FROM account_confirmations WHERE user_id = $1`, userID); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE account_confirmations SET token_hash = NULL WHERE user_id = $1`, userID); err != nil {
 					return fmt.Errorf("invalidate account confirmation: %w", err)
 				}
 				return nil
