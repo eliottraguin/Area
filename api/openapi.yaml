@@ -30,6 +30,8 @@ tags:
     description: Signing in and out
   - name: services
     description: Discovering the services, their Actions and their REActions
+  - name: subscriptions
+    description: The services the signed-in user has connected
 security:
   - sessionToken: []
 paths:
@@ -154,6 +156,90 @@ paths:
                           url: string
         default:
           $ref: "#/components/responses/Problem"
+  /subscriptions:
+    get:
+      operationId: listSubscriptions
+      summary: List the services the user is subscribed to
+      description: |
+        A service that is not listed is not connected. Provider tokens are
+        never part of any answer.
+      tags: [subscriptions]
+      responses:
+        "200":
+          description: The subscriptions of the signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionList"
+              example:
+                subscriptions:
+                  - service_id: github
+                    status: active
+                  - service_id: slack
+                    status: reconnect_required
+                    reason: grant_revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Problem"
+  /subscriptions/{service_id}:
+    parameters:
+      - $ref: "#/components/parameters/ServiceId"
+    put:
+      operationId: subscribeToService
+      summary: Subscribe to a service, or reconnect it
+      description: |
+        A service that needs no consent is active at once. Otherwise the
+        client opens `authorization_url`; the provider sends the user back to
+        the server, which then redirects to `return_url`. The subscription
+        list tells whether the user agreed.
+      tags: [subscriptions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubscriptionRequest"
+      responses:
+        "200":
+          description: The subscription is active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Subscription"
+              example:
+                service_id: timer
+                status: active
+        "202":
+          description: The user must give their consent to the provider
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Consent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: unsubscribeFromService
+      summary: Disconnect a service
+      description: |
+        Revokes and erases the stored grant. Succeeds when the user is not
+        subscribed.
+      tags: [subscriptions]
+      responses:
+        "204":
+          description: The user is not subscribed to the service
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
   /accounts:
     post:
       operationId: registerAccount
@@ -263,7 +349,25 @@ components:
       type: http
       scheme: bearer
       description: Opaque session token returned by `POST /sessions`
+  parameters:
+    ServiceId:
+      name: service_id
+      in: path
+      required: true
+      description: Identifier of a service, as listed by `GET /services`
+      schema:
+        type: string
+        example: github
   responses:
+    NotFound:
+      description: Nothing the user can see has this identifier
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            title: Not Found
+            status: 404
     Unauthorized:
       description: The credentials or the session token are missing or not valid
       headers:
@@ -298,6 +402,54 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    SubscriptionList:
+      type: object
+      additionalProperties: false
+      required: [subscriptions]
+      properties:
+        subscriptions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Subscription"
+    Subscription:
+      type: object
+      additionalProperties: false
+      required: [service_id, status]
+      properties:
+        service_id:
+          type: string
+          example: slack
+        status:
+          type: string
+          enum: [active, reconnect_required]
+          description: |
+            `reconnect_required` means that nothing runs on this service until
+            the user subscribes again.
+        reason:
+          type: string
+          enum: [grant_expired, grant_revoked]
+          description: Why a reconnection is required, absent when active
+    SubscriptionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        return_url:
+          type: string
+          format: uri
+          description: |
+            Where to send the user after consent. Required when the service
+            needs consent. Must be one of the addresses the server allows.
+          example: http://localhost/services
+    Consent:
+      type: object
+      additionalProperties: false
+      required: [authorization_url]
+      properties:
+        authorization_url:
+          type: string
+          format: uri
+          description: Provider page to open in a browser
+          example: https://github.com/login/oauth/authorize?client_id=area&state=EXAMPLE
     About:
       type: object
       additionalProperties: false

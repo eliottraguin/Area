@@ -90,6 +90,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the services the user is subscribed to
+         * @description A service that is not listed is not connected. Provider tokens are
+         *     never part of any answer.
+         */
+        get: operations["listSubscriptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/subscriptions/{service_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Subscribe to a service, or reconnect it
+         * @description A service that needs no consent is active at once. Otherwise the
+         *     client opens `authorization_url`; the provider sends the user back to
+         *     the server, which then redirects to `return_url`. The subscription
+         *     list tells whether the user agreed.
+         */
+        put: operations["subscribeToService"];
+        post?: never;
+        /**
+         * Disconnect a service
+         * @description Revokes and erases the stored grant. Succeeds when the user is not
+         *     subscribed.
+         */
+        delete: operations["unsubscribeFromService"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts": {
         parameters: {
             query?: never;
@@ -198,6 +250,41 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SubscriptionList: {
+            subscriptions: components["schemas"]["Subscription"][];
+        };
+        Subscription: {
+            /** @example slack */
+            service_id: string;
+            /**
+             * @description `reconnect_required` means that nothing runs on this service until
+             *     the user subscribes again.
+             * @enum {string}
+             */
+            status: "active" | "reconnect_required";
+            /**
+             * @description Why a reconnection is required, absent when active
+             * @enum {string}
+             */
+            reason?: "grant_expired" | "grant_revoked";
+        };
+        SubscriptionRequest: {
+            /**
+             * Format: uri
+             * @description Where to send the user after consent. Required when the service
+             *     needs consent. Must be one of the addresses the server allows.
+             * @example http://localhost/services
+             */
+            return_url?: string;
+        };
+        Consent: {
+            /**
+             * Format: uri
+             * @description Provider page to open in a browser
+             * @example https://github.com/login/oauth/authorize?client_id=area&state=EXAMPLE
+             */
+            authorization_url: string;
+        };
         About: {
             client: components["schemas"]["AboutClient"];
             server: components["schemas"]["AboutServer"];
@@ -376,6 +463,21 @@ export interface components {
         };
     };
     responses: {
+        /** @description Nothing the user can see has this identifier */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "title": "Not Found",
+                 *       "status": 404
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description The credentials or the session token are missing or not valid */
         Unauthorized: {
             headers: {
@@ -424,7 +526,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description Identifier of a service, as listed by `GET /services` */
+        ServiceId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -598,6 +703,113 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceCatalogue"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The subscriptions of the signed-in user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "subscriptions": [
+                     *         {
+                     *           "service_id": "github",
+                     *           "status": "active"
+                     *         },
+                     *         {
+                     *           "service_id": "slack",
+                     *           "status": "reconnect_required",
+                     *           "reason": "grant_revoked"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SubscriptionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    subscribeToService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionRequest"];
+            };
+        };
+        responses: {
+            /** @description The subscription is active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "service_id": "timer",
+                     *       "status": "active"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Subscription"];
+                };
+            };
+            /** @description The user must give their consent to the provider */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Consent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unsubscribeFromService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user is not subscribed to the service */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["Problem"];
         };
     };

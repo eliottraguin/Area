@@ -56,6 +56,9 @@ var cases = []contractCase{
 	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
 	{name: "about", method: http.MethodGet, path: "/about.json", wantStatus: http.StatusOK},
 	{name: "services", method: http.MethodGet, path: "/services", wantStatus: http.StatusOK},
+	{name: "subscriptions without a session", method: http.MethodGet, path: "/subscriptions", wantStatus: http.StatusUnauthorized},
+	{name: "subscribe without a session", method: http.MethodPut, path: "/subscriptions/github", body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "unsubscribe without a session", method: http.MethodDelete, path: "/subscriptions/github", wantStatus: http.StatusUnauthorized},
 	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
 	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
 	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},
@@ -192,6 +195,9 @@ func TestProtectedOperationsRejectAnyToken(t *testing.T) {
 		{http.MethodGet, "/account"},
 		{http.MethodHead, "/account"},
 		{http.MethodDelete, "/sessions/current"},
+		{http.MethodGet, "/subscriptions"},
+		{http.MethodPut, "/subscriptions/github"},
+		{http.MethodDelete, "/subscriptions/github"},
 	} {
 		t.Run(target.method+" "+target.path, func(t *testing.T) {
 			req := httptest.NewRequest(target.method, target.path, nil)

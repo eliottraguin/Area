@@ -39,6 +39,42 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for SubscriptionReason.
+const (
+	GrantExpired SubscriptionReason = "grant_expired"
+	GrantRevoked SubscriptionReason = "grant_revoked"
+)
+
+// Valid indicates whether the value is a known member of the SubscriptionReason enum.
+func (e SubscriptionReason) Valid() bool {
+	switch e {
+	case GrantExpired:
+		return true
+	case GrantRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SubscriptionStatus.
+const (
+	Active            SubscriptionStatus = "active"
+	ReconnectRequired SubscriptionStatus = "reconnect_required"
+)
+
+// Valid indicates whether the value is a known member of the SubscriptionStatus enum.
+func (e SubscriptionStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case ReconnectRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ValueType.
 const (
 	Boolean ValueType = "boolean"
@@ -127,6 +163,14 @@ type Confirmation struct {
 	//
 	// Example: 3q2-7wEXAMPLEconfirmationToken
 	Token string `json:"token"`
+}
+
+// Consent defines model for Consent.
+type Consent struct {
+	// AuthorizationUrl Provider page to open in a browser
+	//
+	// Example: https://github.com/login/oauth/authorize?client_id=area&state=EXAMPLE
+	AuthorizationUrl string `json:"authorization_url"`
 }
 
 // Credentials defines model for Credentials.
@@ -243,6 +287,41 @@ type Session struct {
 	Token string `json:"token"`
 }
 
+// Subscription defines model for Subscription.
+type Subscription struct {
+	// Reason Why a reconnection is required, absent when active
+	Reason *SubscriptionReason `json:"reason,omitempty"`
+
+	// ServiceId Example: slack
+	ServiceId string `json:"service_id"`
+
+	// Status `reconnect_required` means that nothing runs on this service until
+	// the user subscribes again.
+	Status SubscriptionStatus `json:"status"`
+}
+
+// SubscriptionReason Why a reconnection is required, absent when active
+type SubscriptionReason string
+
+// SubscriptionStatus `reconnect_required` means that nothing runs on this service until
+// the user subscribes again.
+type SubscriptionStatus string
+
+// SubscriptionList defines model for SubscriptionList.
+type SubscriptionList struct {
+	Subscriptions []Subscription `json:"subscriptions"`
+}
+
+// SubscriptionRequest defines model for SubscriptionRequest.
+type SubscriptionRequest struct {
+	// ReturnUrl Where to send the user after consent. Required when the service
+	// needs consent. Must be one of the addresses the server allows.
+	//
+	//
+	// Example: http://localhost/services
+	ReturnUrl *string `json:"return_url,omitempty"`
+}
+
 // ValidationProblem defines model for ValidationProblem.
 type ValidationProblem struct {
 	Detail   *string      `json:"detail,omitempty"`
@@ -269,6 +348,12 @@ type Version struct {
 	Version string `json:"version"`
 }
 
+// ServiceId Example: github
+type ServiceId = string
+
+// NotFound defines model for NotFound.
+type NotFound = Problem
+
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Problem
 
@@ -283,6 +368,9 @@ type ConfirmAccountJSONRequestBody = Confirmation
 
 // CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
 type CreateSessionJSONRequestBody = Credentials
+
+// SubscribeToServiceJSONRequestBody defines body for SubscribeToService for application/json ContentType.
+type SubscribeToServiceJSONRequestBody = SubscriptionRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -310,6 +398,15 @@ type ServerInterface interface {
 	// DeleteSession Sign out
 	// (DELETE /sessions/current)
 	DeleteSession(w http.ResponseWriter, r *http.Request)
+	// ListSubscriptions List the services the user is subscribed to
+	// (GET /subscriptions)
+	ListSubscriptions(w http.ResponseWriter, r *http.Request)
+	// UnsubscribeFromService Disconnect a service
+	// (DELETE /subscriptions/{service_id})
+	UnsubscribeFromService(w http.ResponseWriter, r *http.Request, serviceId ServiceId)
+	// SubscribeToService Subscribe to a service, or reconnect it
+	// (PUT /subscriptions/{service_id})
+	SubscribeToService(w http.ResponseWriter, r *http.Request, serviceId ServiceId)
 	// GetVersion Report the version and commit of the running server
 	// (GET /version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -363,6 +460,24 @@ func (_ Unimplemented) CreateSession(w http.ResponseWriter, r *http.Request) {
 // DeleteSession Sign out
 // (DELETE /sessions/current)
 func (_ Unimplemented) DeleteSession(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListSubscriptions List the services the user is subscribed to
+// (GET /subscriptions)
+func (_ Unimplemented) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnsubscribeFromService Disconnect a service
+// (DELETE /subscriptions/{service_id})
+func (_ Unimplemented) UnsubscribeFromService(w http.ResponseWriter, r *http.Request, serviceId ServiceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SubscribeToService Subscribe to a service, or reconnect it
+// (PUT /subscriptions/{service_id})
+func (_ Unimplemented) SubscribeToService(w http.ResponseWriter, r *http.Request, serviceId ServiceId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -484,6 +599,72 @@ func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSubscriptions operation middleware
+func (siw *ServerInterfaceWrapper) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSubscriptions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnsubscribeFromService operation middleware
+func (siw *ServerInterfaceWrapper) UnsubscribeFromService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "service_id" -------------
+	var serviceId ServiceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service_id", chi.URLParam(r, "service_id"), &serviceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnsubscribeFromService(w, r, serviceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SubscribeToService operation middleware
+func (siw *ServerInterfaceWrapper) SubscribeToService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "service_id" -------------
+	var serviceId ServiceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "service_id", chi.URLParam(r, "service_id"), &serviceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SubscribeToService(w, r, serviceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -634,6 +815,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/services", wrapper.ListServices)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/subscriptions", wrapper.ListSubscriptions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/subscriptions/{service_id}", wrapper.UnsubscribeFromService)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/subscriptions/{service_id}", wrapper.SubscribeToService)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/accounts", wrapper.RegisterAccount)
 	})
 	r.Group(func(r chi.Router) {
@@ -651,6 +841,8 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 
 	return r
 }
+
+type NotFoundApplicationProblemPlusJSONResponse Problem
 
 type ProblemApplicationProblemPlusJSONResponse Problem
 
@@ -1075,6 +1267,254 @@ func (response DeleteSessiondefaultApplicationProblemPlusJSONResponse) VisitDele
 	return err
 }
 
+type ListSubscriptionsRequestObject struct {
+}
+
+type ListSubscriptionsResponseObject interface {
+	VisitListSubscriptionsResponse(w http.ResponseWriter) error
+}
+
+type ListSubscriptions200JSONResponse SubscriptionList
+
+func (response ListSubscriptions200JSONResponse) VisitListSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSubscriptions401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListSubscriptions401ApplicationProblemPlusJSONResponse) VisitListSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSubscriptionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListSubscriptionsdefaultApplicationProblemPlusJSONResponse) VisitListSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnsubscribeFromServiceRequestObject struct {
+	ServiceId ServiceId `json:"service_id"`
+}
+
+type UnsubscribeFromServiceResponseObject interface {
+	VisitUnsubscribeFromServiceResponse(w http.ResponseWriter) error
+}
+
+type UnsubscribeFromService204Response struct {
+}
+
+func (response UnsubscribeFromService204Response) VisitUnsubscribeFromServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UnsubscribeFromService401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UnsubscribeFromService401ApplicationProblemPlusJSONResponse) VisitUnsubscribeFromServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnsubscribeFromService404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UnsubscribeFromService404ApplicationProblemPlusJSONResponse) VisitUnsubscribeFromServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnsubscribeFromServicedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UnsubscribeFromServicedefaultApplicationProblemPlusJSONResponse) VisitUnsubscribeFromServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubscribeToServiceRequestObject struct {
+	ServiceId ServiceId `json:"service_id"`
+	Body      *SubscribeToServiceJSONRequestBody
+}
+
+type SubscribeToServiceResponseObject interface {
+	VisitSubscribeToServiceResponse(w http.ResponseWriter) error
+}
+
+type SubscribeToService200JSONResponse Subscription
+
+func (response SubscribeToService200JSONResponse) VisitSubscribeToServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubscribeToService202JSONResponse Consent
+
+func (response SubscribeToService202JSONResponse) VisitSubscribeToServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubscribeToService401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response SubscribeToService401ApplicationProblemPlusJSONResponse) VisitSubscribeToServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubscribeToService404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response SubscribeToService404ApplicationProblemPlusJSONResponse) VisitSubscribeToServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubscribeToService422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response SubscribeToService422ApplicationProblemPlusJSONResponse) VisitSubscribeToServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SubscribeToServicedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response SubscribeToServicedefaultApplicationProblemPlusJSONResponse) VisitSubscribeToServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetVersionRequestObject struct {
 }
 
@@ -1139,6 +1579,15 @@ type StrictServerInterface interface {
 	// DeleteSession Sign out
 	// (DELETE /sessions/current)
 	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
+	// ListSubscriptions List the services the user is subscribed to
+	// (GET /subscriptions)
+	ListSubscriptions(ctx context.Context, request ListSubscriptionsRequestObject) (ListSubscriptionsResponseObject, error)
+	// UnsubscribeFromService Disconnect a service
+	// (DELETE /subscriptions/{service_id})
+	UnsubscribeFromService(ctx context.Context, request UnsubscribeFromServiceRequestObject) (UnsubscribeFromServiceResponseObject, error)
+	// SubscribeToService Subscribe to a service, or reconnect it
+	// (PUT /subscriptions/{service_id})
+	SubscribeToService(ctx context.Context, request SubscribeToServiceRequestObject) (SubscribeToServiceResponseObject, error)
 	// GetVersion Report the version and commit of the running server
 	// (GET /version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -1399,6 +1848,89 @@ func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// ListSubscriptions operation middleware
+func (sh *strictHandler) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
+	var request ListSubscriptionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSubscriptions(ctx, request.(ListSubscriptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSubscriptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSubscriptionsResponseObject); ok {
+		if err := validResponse.VisitListSubscriptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnsubscribeFromService operation middleware
+func (sh *strictHandler) UnsubscribeFromService(w http.ResponseWriter, r *http.Request, serviceId ServiceId) {
+	var request UnsubscribeFromServiceRequestObject
+
+	request.ServiceId = serviceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UnsubscribeFromService(ctx, request.(UnsubscribeFromServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnsubscribeFromService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnsubscribeFromServiceResponseObject); ok {
+		if err := validResponse.VisitUnsubscribeFromServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SubscribeToService operation middleware
+func (sh *strictHandler) SubscribeToService(w http.ResponseWriter, r *http.Request, serviceId ServiceId) {
+	var request SubscribeToServiceRequestObject
+
+	request.ServiceId = serviceId
+
+	var body SubscribeToServiceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SubscribeToService(ctx, request.(SubscribeToServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SubscribeToService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SubscribeToServiceResponseObject); ok {
+		if err := validResponse.VisitSubscribeToServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetVersion operation middleware
 func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 	var request GetVersionRequestObject
@@ -1428,66 +1960,80 @@ func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"4UCydt90U3azfs2nftr8/wA=",
+	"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",
+	"AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
