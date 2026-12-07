@@ -6,22 +6,76 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/eliottraguin/area/server/internal/catalog"
 )
 
-// No connector is registered yet, so both descriptions list no service.
+// catalogueVersion is the version of the GET /services format. Raise it only
+// for a change that older clients cannot read.
+const catalogueVersion = 1
 
 // GetAbout describes the server in the format the project requires.
 func (s *Server) GetAbout(ctx context.Context, _ GetAboutRequestObject) (GetAboutResponseObject, error) {
 	host, _ := ctx.Value(clientHostKey{}).(string)
+	registered := s.catalogue.Services()
+	services := make([]AboutService, 0, len(registered))
+	for _, service := range registered {
+		services = append(services, AboutService{
+			Name:      service.ID,
+			Actions:   aboutCapabilities(service.Actions),
+			Reactions: aboutCapabilities(service.Reactions),
+		})
+	}
 	return GetAbout200JSONResponse{
 		Client: AboutClient{Host: host},
-		Server: AboutServer{CurrentTime: time.Now().Unix(), Services: []AboutService{}},
+		Server: AboutServer{CurrentTime: time.Now().Unix(), Services: services},
 	}, nil
 }
 
 // ListServices lists the services with their Actions and REActions.
 func (s *Server) ListServices(context.Context, ListServicesRequestObject) (ListServicesResponseObject, error) {
-	return ListServices200JSONResponse{Services: []Service{}}, nil
+	registered := s.catalogue.Services()
+	services := make([]Service, 0, len(registered))
+	for _, service := range registered {
+		services = append(services, Service{
+			Id:          service.ID,
+			Name:        service.Name,
+			Description: service.Description,
+			Actions:     capabilities(service.Actions),
+			Reactions:   capabilities(service.Reactions),
+		})
+	}
+	return ListServices200JSONResponse{Version: catalogueVersion, Services: services}, nil
+}
+
+// The contract wants empty lists and objects, never null.
+
+func aboutCapabilities(declared []catalog.Capability) []AboutCapability {
+	out := make([]AboutCapability, 0, len(declared))
+	for _, c := range declared {
+		out = append(out, AboutCapability{Name: c.ID, Description: c.Description})
+	}
+	return out
+}
+
+func capabilities(declared []catalog.Capability) []Capability {
+	out := make([]Capability, 0, len(declared))
+	for _, c := range declared {
+		parameters := make([]Parameter, 0, len(c.Parameters))
+		for _, p := range c.Parameters {
+			parameter := Parameter{Name: p.Name, Type: ValueType(p.Type), Required: p.Required}
+			if p.Description != "" {
+				parameter.Description = &p.Description
+			}
+			parameters = append(parameters, parameter)
+		}
+		outputs := make(map[string]ValueType, len(c.Outputs))
+		for key, valueType := range c.Outputs {
+			outputs[key] = ValueType(valueType)
+		}
+		out = append(out, Capability{Id: c.ID, Description: c.Description, Parameters: parameters, Outputs: outputs})
+	}
+	return out
 }
 
 type clientHostKey struct{}
