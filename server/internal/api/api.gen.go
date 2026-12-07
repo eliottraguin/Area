@@ -13,10 +13,12 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for HealthStatus.
@@ -35,6 +37,53 @@ func (e HealthStatus) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Account defines model for Account.
+type Account struct {
+	// Email Example: ada@example.com
+	Email Email `json:"email"`
+
+	// Id Example: 5f0c9d1e-8a4b-4c2f-9b6e-1d3a7e5f2c10
+	Id openapi_types.UUID `json:"id"`
+}
+
+// Confirmation defines model for Confirmation.
+type Confirmation struct {
+	// Token Value received in the confirmation message
+	//
+	// Example: 3q2-7wEXAMPLEconfirmationToken
+	Token string `json:"token"`
+}
+
+// Credentials defines model for Credentials.
+type Credentials struct {
+	// Email Example: ada@example.com
+	Email Email `json:"email"`
+
+	// Password Example: correct horse battery staple
+	Password string `json:"password"`
+}
+
+// Email Example: ada@example.com
+type Email = string
+
+// FieldError defines model for FieldError.
+type FieldError struct {
+	// Code Stable identifier that clients translate
+	//
+	// Example: invalid_reference
+	Code string `json:"code"`
+
+	// Field Name of the rejected property
+	//
+	// Example: message
+	Field string `json:"field"`
+
+	// NodeId Workflow node that holds the field, absent outside workflows
+	//
+	// Example: notify
+	NodeId *string `json:"node_id,omitempty"`
 }
 
 // Health defines model for Health.
@@ -67,6 +116,38 @@ type Problem struct {
 	Type     *string `json:"type,omitempty"`
 }
 
+// Registration defines model for Registration.
+type Registration struct {
+	// Email Example: ada@example.com
+	Email Email `json:"email"`
+
+	// Password Example: correct horse battery staple
+	Password string `json:"password"`
+}
+
+// Session defines model for Session.
+type Session struct {
+	Account Account `json:"account"`
+
+	// ExpiresAt Example: 2027-01-06T12:00:00Z
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Token Opaque value to send as a Bearer token. Shown only here.
+	//
+	// Example: dGhpcyBpcyBub3QgYSByZWFsIHRva2Vu
+	Token string `json:"token"`
+}
+
+// ValidationProblem defines model for ValidationProblem.
+type ValidationProblem struct {
+	Detail   *string      `json:"detail,omitempty"`
+	Errors   []FieldError `json:"errors"`
+	Instance *string      `json:"instance,omitempty"`
+	Status   int          `json:"status"`
+	Title    string       `json:"title"`
+	Type     *string      `json:"type,omitempty"`
+}
+
 // Version defines model for Version.
 type Version struct {
 	// Commit Full SHA of the commit the binary was built from
@@ -80,11 +161,41 @@ type Version struct {
 	Version string `json:"version"`
 }
 
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = Problem
+
+// ValidationFailed defines model for ValidationFailed.
+type ValidationFailed = ValidationProblem
+
+// RegisterAccountJSONRequestBody defines body for RegisterAccount for application/json ContentType.
+type RegisterAccountJSONRequestBody = Registration
+
+// ConfirmAccountJSONRequestBody defines body for ConfirmAccount for application/json ContentType.
+type ConfirmAccountJSONRequestBody = Confirmation
+
+// CreateSessionJSONRequestBody defines body for CreateSession for application/json ContentType.
+type CreateSessionJSONRequestBody = Credentials
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAccount Get the signed-in account
+	// (GET /account)
+	GetAccount(w http.ResponseWriter, r *http.Request)
+	// RegisterAccount Register an account with an email and a password
+	// (POST /accounts)
+	RegisterAccount(w http.ResponseWriter, r *http.Request)
+	// ConfirmAccount Confirm an account
+	// (POST /accounts/confirm)
+	ConfirmAccount(w http.ResponseWriter, r *http.Request)
 	// GetHealth Report the state of the server and its dependencies
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+	// CreateSession Sign in with an email and a password
+	// (POST /sessions)
+	CreateSession(w http.ResponseWriter, r *http.Request)
+	// DeleteSession Sign out
+	// (DELETE /sessions/current)
+	DeleteSession(w http.ResponseWriter, r *http.Request)
 	// GetVersion Report the version and commit of the running server
 	// (GET /version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
@@ -93,9 +204,39 @@ type ServerInterface interface {
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
 
+// GetAccount Get the signed-in account
+// (GET /account)
+func (_ Unimplemented) GetAccount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RegisterAccount Register an account with an email and a password
+// (POST /accounts)
+func (_ Unimplemented) RegisterAccount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConfirmAccount Confirm an account
+// (POST /accounts/confirm)
+func (_ Unimplemented) ConfirmAccount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetHealth Report the state of the server and its dependencies
 // (GET /health)
 func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateSession Sign in with an email and a password
+// (POST /sessions)
+func (_ Unimplemented) CreateSession(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteSession Sign out
+// (DELETE /sessions/current)
+func (_ Unimplemented) DeleteSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -114,11 +255,81 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// GetAccount operation middleware
+func (siw *ServerInterfaceWrapper) GetAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegisterAccount operation middleware
+func (siw *ServerInterfaceWrapper) RegisterAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegisterAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmAccount operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSession operation middleware
+func (siw *ServerInterfaceWrapper) CreateSession(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSession operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSession(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -262,11 +473,198 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/version", wrapper.GetVersion)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/accounts", wrapper.RegisterAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/accounts/confirm", wrapper.ConfirmAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/account", wrapper.GetAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/sessions", wrapper.CreateSession)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/sessions/current", wrapper.DeleteSession)
+	})
 
 	return r
 }
 
 type ProblemApplicationProblemPlusJSONResponse Problem
+
+type UnauthorizedResponseHeaders struct {
+	WWWAuthenticate *string
+}
+type UnauthorizedApplicationProblemPlusJSONResponse struct {
+	Body Problem
+
+	Headers UnauthorizedResponseHeaders
+}
+
+type ValidationFailedApplicationProblemPlusJSONResponse ValidationProblem
+
+type GetAccountRequestObject struct {
+}
+
+type GetAccountResponseObject interface {
+	VisitGetAccountResponse(w http.ResponseWriter) error
+}
+
+type GetAccount200JSONResponse Account
+
+func (response GetAccount200JSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccount401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetAccount401ApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetAccountdefaultApplicationProblemPlusJSONResponse) VisitGetAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterAccountRequestObject struct {
+	Body *RegisterAccountJSONRequestBody
+}
+
+type RegisterAccountResponseObject interface {
+	VisitRegisterAccountResponse(w http.ResponseWriter) error
+}
+
+type RegisterAccount202Response struct {
+}
+
+func (response RegisterAccount202Response) VisitRegisterAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type RegisterAccount422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response RegisterAccount422ApplicationProblemPlusJSONResponse) VisitRegisterAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterAccountdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RegisterAccountdefaultApplicationProblemPlusJSONResponse) VisitRegisterAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmAccountRequestObject struct {
+	Body *ConfirmAccountJSONRequestBody
+}
+
+type ConfirmAccountResponseObject interface {
+	VisitConfirmAccountResponse(w http.ResponseWriter) error
+}
+
+type ConfirmAccount204Response struct {
+}
+
+func (response ConfirmAccount204Response) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ConfirmAccount422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ConfirmAccount422ApplicationProblemPlusJSONResponse) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmAccountdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConfirmAccountdefaultApplicationProblemPlusJSONResponse) VisitConfirmAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetHealthRequestObject struct {
 }
@@ -320,6 +718,127 @@ func (response GetHealthdefaultApplicationProblemPlusJSONResponse) VisitGetHealt
 	return err
 }
 
+type CreateSessionRequestObject struct {
+	Body *CreateSessionJSONRequestBody
+}
+
+type CreateSessionResponseObject interface {
+	VisitCreateSessionResponse(w http.ResponseWriter) error
+}
+
+type CreateSession201JSONResponse Session
+
+func (response CreateSession201JSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSession401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateSession401ApplicationProblemPlusJSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSessiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateSessiondefaultApplicationProblemPlusJSONResponse) VisitCreateSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSessionRequestObject struct {
+}
+
+type DeleteSessionResponseObject interface {
+	VisitDeleteSessionResponse(w http.ResponseWriter) error
+}
+
+type DeleteSession204Response struct {
+}
+
+func (response DeleteSession204Response) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSession401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteSession401ApplicationProblemPlusJSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSessiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteSessiondefaultApplicationProblemPlusJSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetVersionRequestObject struct {
 }
 
@@ -360,9 +879,24 @@ func (response GetVersiondefaultApplicationProblemPlusJSONResponse) VisitGetVers
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAccount Get the signed-in account
+	// (GET /account)
+	GetAccount(ctx context.Context, request GetAccountRequestObject) (GetAccountResponseObject, error)
+	// RegisterAccount Register an account with an email and a password
+	// (POST /accounts)
+	RegisterAccount(ctx context.Context, request RegisterAccountRequestObject) (RegisterAccountResponseObject, error)
+	// ConfirmAccount Confirm an account
+	// (POST /accounts/confirm)
+	ConfirmAccount(ctx context.Context, request ConfirmAccountRequestObject) (ConfirmAccountResponseObject, error)
 	// GetHealth Report the state of the server and its dependencies
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// CreateSession Sign in with an email and a password
+	// (POST /sessions)
+	CreateSession(ctx context.Context, request CreateSessionRequestObject) (CreateSessionResponseObject, error)
+	// DeleteSession Sign out
+	// (DELETE /sessions/current)
+	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
 	// GetVersion Report the version and commit of the running server
 	// (GET /version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
@@ -410,6 +944,92 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// GetAccount operation middleware
+func (sh *strictHandler) GetAccount(w http.ResponseWriter, r *http.Request) {
+	var request GetAccountRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccount(ctx, request.(GetAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountResponseObject); ok {
+		if err := validResponse.VisitGetAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RegisterAccount operation middleware
+func (sh *strictHandler) RegisterAccount(w http.ResponseWriter, r *http.Request) {
+	var request RegisterAccountRequestObject
+
+	var body RegisterAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RegisterAccount(ctx, request.(RegisterAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RegisterAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RegisterAccountResponseObject); ok {
+		if err := validResponse.VisitRegisterAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmAccount operation middleware
+func (sh *strictHandler) ConfirmAccount(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmAccountRequestObject
+
+	var body ConfirmAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConfirmAccount(ctx, request.(ConfirmAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmAccountResponseObject); ok {
+		if err := validResponse.VisitConfirmAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetHealth operation middleware
 func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 	var request GetHealthRequestObject
@@ -427,6 +1047,61 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSession operation middleware
+func (sh *strictHandler) CreateSession(w http.ResponseWriter, r *http.Request) {
+	var request CreateSessionRequestObject
+
+	var body CreateSessionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSession(ctx, request.(CreateSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSessionResponseObject); ok {
+		if err := validResponse.VisitCreateSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSession operation middleware
+func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request) {
+	var request DeleteSessionRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSession(ctx, request.(DeleteSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSessionResponseObject); ok {
+		if err := validResponse.VisitDeleteSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -463,27 +1138,51 @@ func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"vFZbb9s4E/0rA37fwy5Wayu3JtFbGvQG7KVIir7UeRiTI4utRGrJURxv4f++GEp25MS9BOjuG0WRM8Nz",
-	"Ds/ws9K+ab0jx1EVn1Wg2HoXKX28DX5eUyND7R2TYxli29ZWI1vvpm2/4peP0Tv5F3VFDcro/4FKVaj/",
-	"Te/jT/u/cbqJu16vM2Uo6mBbCacK9SIEH6Cfm5OBpeUKrl5ewvnxySkM6cAQo62jkv1DUMn5mrDmKtVo",
-	"jJWIWL8NvqXAVk5UYh0pU+1o6rPSFelPaWSZmvit2vscl7JJrTPFq5ZUoTAEXMl3ZOTuO4Nc92vlEIH+",
-	"6mwgo4oPmxDZprKbbRY//0iaJc24iqcd13QhUfd7+ip9aJBVoazjZ8cqU411tukaVeTbrNYxLShIWhJ2",
-	"UpQd0q4rHziDiM6y/ZsMBMLo3QT+oFsKINpB6yJE0oE4gk9zjrTsh8jBukWcqG3GfkYSOmxI8tEdNm0t",
-	"/wwyzjHSvtU/APyUMLvnYATXl3m43uYlJ9h9UP6TylSJtpbKbvaUOrpaD/hJ0pbRoz3WRUanaYe4Lthf",
-	"A5UUSP58FZQG73puT87PR0wf5Hu5Zss17a2jn5BSS+xqKQLnvuNiXqNL5/7O2h5A3yfcFrwP7vcUovXu",
-	"iZLXvmksP5bty66u4fr1BfgSuCLo16Xh3DoMK1hihHlna4Yy+EZlIx2elwenRweU68P5CR7PD8wpHtFZ",
-	"+Uwfm8N5jud0Vp7qZ+ZkHyW398fYreiKasJIMCzI5KbMlKHbmYLSB0AHnWNcLMikusxOSbf55GCSfxPn",
-	"TfZsA8xjpNdJbaXfOD/qBF9/G9XF1YsLYEIBpAu1KlTF3MZiOl1Yrrr5RPtmSrX1zAEXnXXTi0CoHnn9",
-	"pXccUPMG/xR31F0gUrilMIF3lY1Q2prAxrQy+i5oSvtCx1UxczL7yg87QGQcStQUAZ1JW96tWrpOyUHX",
-	"lhwDBoIFOQrIZBLBYHkyc5cVugWBZShtiJxBQyF9ZxLIgRW4G3KyVmWqtppcpBE+IshgiTGsnozQcOt6",
-	"jC/evlEjtaie33WmfEsOW6sKdTTJJ0cqUy1ylcQ+rbZNcEF7RH/VuQhiyytI/QWsgxYD1jXVGRDqqu+5",
-	"Vnx66YBtQ77jCVy4uKQQ4TDPZ24pQIyjtBjjgPZJfgSeKwpLG2nTA+iu9bLg3vdnbjB+EXlk1J9A1ECx",
-	"h1UucFLBG6MK9Yp4aO7Z7hPlMM+/8jx52rNkyLDvVZJOaqglZ8jpleiwxzk1/ZP86D8o4oJB3IHBO3pQ",
-	"S+dG1WxteX+iLXyjZ1imYtc0olfxoNaH3gXFiWlzO4erJQyLNrYFWIoqU4yLmB4vq8jUqBuJOR353F4t",
-	"/kYskoGeax+gQdZVyhY656xbyIvPdJqBPSCEwR6HOz1zg2NLPbbBBUVYUqCRZX9BS++3FviviWmTYg+R",
-	"z8W5wbq+T4rRUTMnY8gAsnShVqxOLt6PpXOgI8E3IOfLHbR7jvfSKUHTX5l/SORzqqwzcInGrOAniTjF",
-	"1kIbqLR3IlC56m0rXYtKHwiCGI1kvFfWz1uvlL1qnT16ZfYCjIxBDLv2Gut612GL6TRNVz5ycZaf5Wp9",
-	"sz3Mw3h/blSBNZAzrbeOo9q8OTdHX9+s/xkA",
+	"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",
+	"zb8HAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

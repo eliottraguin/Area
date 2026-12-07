@@ -6,6 +6,10 @@ info:
     Contract of the AREA application server. This file is the source of truth:
     the Go server interfaces and the TypeScript client are generated from it.
     Change it first, merge it, then implement.
+
+    Every operation needs a session token, sent as
+    `Authorization: Bearer <token>`, unless it states otherwise. Errors are
+    RFC 9457 problem details; a 422 also lists the rejected fields.
   contact:
     name: AREA team
     url: https://github.com/eliottraguin/Area
@@ -20,6 +24,12 @@ servers:
 tags:
   - name: system
     description: Operational endpoints
+  - name: accounts
+    description: Registration and the signed-in account
+  - name: sessions
+    description: Signing in and out
+security:
+  - sessionToken: []
 paths:
   /health:
     get:
@@ -30,6 +40,7 @@ paths:
         when every check passes and 503 otherwise. Never exposes connection
         strings or stack traces.
       tags: [system]
+      security: []
       responses:
         "200":
           description: Every dependency is healthy
@@ -53,6 +64,7 @@ paths:
         Lets an operator match the running product to a release and the
         commit its images were built from.
       tags: [system]
+      security: []
       responses:
         "200":
           description: Build information embedded at compile time
@@ -62,8 +74,143 @@ paths:
                 $ref: "#/components/schemas/Version"
         default:
           $ref: "#/components/responses/Problem"
+  /accounts:
+    post:
+      operationId: registerAccount
+      summary: Register an account with an email and a password
+      description: |
+        The account cannot sign in until it is confirmed with the token sent
+        to the address. The answer is the same when the address is already
+        registered, so that nobody can find out who has an account.
+      tags: [accounts]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Registration"
+      responses:
+        "202":
+          description: A confirmation message is on its way if the address was free
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        default:
+          $ref: "#/components/responses/Problem"
+  /accounts/confirm:
+    post:
+      operationId: confirmAccount
+      summary: Confirm an account
+      description: |
+        The confirmation token expires and works only once.
+      tags: [accounts]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Confirmation"
+      responses:
+        "204":
+          description: The account is confirmed and can sign in
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        default:
+          $ref: "#/components/responses/Problem"
+  /account:
+    get:
+      operationId: getAccount
+      summary: Get the signed-in account
+      description: |
+        Clients use it to check that a stored session token is still valid.
+      tags: [accounts]
+      responses:
+        "200":
+          description: The account that owns the session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Account"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Problem"
+  /sessions:
+    post:
+      operationId: createSession
+      summary: Sign in with an email and a password
+      description: |
+        Answers the same 401 for a wrong password, an unknown address and an
+        unconfirmed account.
+      tags: [sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credentials"
+      responses:
+        "201":
+          description: A new session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Problem"
+  /sessions/current:
+    delete:
+      operationId: deleteSession
+      summary: Sign out
+      description: |
+        Revokes the session of the token sent with the request. The token is
+        rejected from then on.
+      tags: [sessions]
+      responses:
+        "204":
+          description: The session is revoked
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        default:
+          $ref: "#/components/responses/Problem"
 components:
+  securitySchemes:
+    sessionToken:
+      type: http
+      scheme: bearer
+      description: Opaque session token returned by `POST /sessions`
   responses:
+    Unauthorized:
+      description: The credentials or the session token are missing or not valid
+      headers:
+        WWW-Authenticate:
+          description: Authentication scheme expected by the server
+          schema:
+            type: string
+            example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          example:
+            title: Unauthorized
+            status: 401
+    ValidationFailed:
+      description: The request is well formed but some values are rejected
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+          example:
+            title: Validation failed
+            status: 422
+            errors:
+              - code: too_short
+                field: password
     Problem:
       description: Error described with RFC 9457 problem details
       content:
@@ -71,6 +218,101 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    Email:
+      type: string
+      format: email
+      # A plain string in Go: a bad address must be a 422 on the field, not a
+      # 400 raised while decoding the body.
+      x-go-type: string
+      maxLength: 254
+      example: ada@example.com
+    Registration:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 128
+          example: correct horse battery staple
+    Confirmation:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          description: Value received in the confirmation message
+          example: 3q2-7wEXAMPLEconfirmationToken
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email:
+          $ref: "#/components/schemas/Email"
+        password:
+          type: string
+          format: password
+          example: correct horse battery staple
+    Account:
+      type: object
+      additionalProperties: false
+      required: [id, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 5f0c9d1e-8a4b-4c2f-9b6e-1d3a7e5f2c10
+        email:
+          $ref: "#/components/schemas/Email"
+    Session:
+      type: object
+      additionalProperties: false
+      required: [token, expiresAt, account]
+      properties:
+        token:
+          type: string
+          description: Opaque value to send as a Bearer token. Shown only here.
+          example: dGhpcyBpcyBub3QgYSByZWFsIHRva2Vu
+        expiresAt:
+          type: string
+          format: date-time
+          example: "2027-01-06T12:00:00Z"
+        account:
+          $ref: "#/components/schemas/Account"
+    ValidationProblem:
+      allOf:
+        - $ref: "#/components/schemas/Problem"
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              minItems: 1
+              items:
+                $ref: "#/components/schemas/FieldError"
+    FieldError:
+      type: object
+      additionalProperties: false
+      required: [code, field]
+      properties:
+        code:
+          type: string
+          description: Stable identifier that clients translate
+          example: invalid_reference
+        field:
+          type: string
+          description: Name of the rejected property
+          example: message
+        node_id:
+          type: string
+          description: Workflow node that holds the field, absent outside workflows
+          example: notify
     Health:
       type: object
       additionalProperties: false

@@ -33,6 +33,11 @@ func NewServer(checker *health.Checker, logger *slog.Logger) *Server {
 
 // Handler returns the HTTP handler serving the API and its OpenAPI description.
 func (s *Server) Handler() http.Handler {
+	public, err := publicOperations()
+	if err != nil {
+		panic(err) // the contract is compiled into the binary
+	}
+
 	r := chi.NewRouter()
 	// HEAD falls back to the GET route, as with the standard library router.
 	r.Use(middleware.GetHead)
@@ -49,7 +54,8 @@ func (s *Server) Handler() http.Handler {
 		},
 	})
 	return HandlerWithOptions(strict, ChiServerOptions{
-		BaseRouter: r,
+		BaseRouter:  r,
+		Middlewares: []MiddlewareFunc{s.requireSession(public)},
 		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			s.writeProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
 		},

@@ -29,6 +29,7 @@ type contractCase struct {
 	name       string
 	method     string
 	path       string
+	body       string
 	checks     []health.Check
 	wantStatus int
 }
@@ -45,12 +46,20 @@ func slow(name string) health.Check {
 	return health.Check{Name: name, Run: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
 }
 
+const credentials = `{"email":"ada@example.com","password":"correct horse battery staple"}`
+
 var cases = []contractCase{
 	{name: "health ok without checks", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
 	{name: "health failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), failing("worker")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "health timeout", method: http.MethodGet, path: "/health", checks: []health.Check{slow("oidc")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
+	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
+	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
+	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},
+	{name: "sign in", method: http.MethodPost, path: "/sessions", body: credentials, wantStatus: http.StatusNotImplemented},
+	{name: "account without a session", method: http.MethodGet, path: "/account", wantStatus: http.StatusUnauthorized},
+	{name: "sign out without a session", method: http.MethodDelete, path: "/sessions/current", wantStatus: http.StatusUnauthorized},
 }
 
 func loadRouter(t *testing.T) (*openapi3.T, routers.Router) {
@@ -77,7 +86,10 @@ func TestContract(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := api.NewServer(health.NewChecker(tc.checks...), slog.New(slog.DiscardHandler))
-			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 
@@ -166,6 +178,29 @@ func TestHeadAnswersLikeGet(t *testing.T) {
 			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodHead, path, nil))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("HEAD %s: status = %d, want %d", path, rec.Code, http.StatusOK)
+			}
+		})
+	}
+}
+
+// Until sessions are stored, no token can open a protected operation.
+func TestProtectedOperationsRejectAnyToken(t *testing.T) {
+	srv := api.NewServer(health.NewChecker(), slog.New(slog.DiscardHandler))
+	for _, target := range []struct{ method, path string }{
+		{http.MethodGet, "/account"},
+		{http.MethodHead, "/account"},
+		{http.MethodDelete, "/sessions/current"},
+	} {
+		t.Run(target.method+" "+target.path, func(t *testing.T) {
+			req := httptest.NewRequest(target.method, target.path, nil)
+			req.Header.Set("Authorization", "Bearer made-up-token")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+			}
+			if got := rec.Header().Get("WWW-Authenticate"); got != "Bearer" {
+				t.Fatalf("WWW-Authenticate = %q, want Bearer", got)
 			}
 		})
 	}
