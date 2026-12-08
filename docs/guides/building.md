@@ -83,7 +83,7 @@ docker compose ps
 The web and Android clients reach the same API through Caddy
 (`AREA_WEB_PORT`, default 8000). Mailpit publishes its inbox on loopback.
 The database and worker stay on the `backend` network. For deployment,
-configure the API with an authorized SMTP sender and a relay that supports
+configure the worker with an authorized SMTP sender and a relay that supports
 STARTTLS. See [confirmation mail](development.md#local-accounts-and-confirmation-mail).
 
 | Service | Role | Network |
