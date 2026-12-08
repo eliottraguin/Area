@@ -7,6 +7,7 @@ and [ADR-0002](../adr/0002-persistence-engine.md).
 - [Roles](#roles)
 - [Applying and testing migrations](#applying-and-testing-migrations)
 - [Table map](#table-map)
+- [From an occurrence to a run](#from-an-occurrence-to-a-run)
 - [Rules the database enforces](#rules-the-database-enforces)
 - [Rollback compatibility window](#rollback-compatibility-window)
 
@@ -71,6 +72,7 @@ erDiagram
     workflows ||--o{ edges : contains
     nodes ||--o{ edges : "from / to"
     workflows ||--o{ hook_events : receives
+    workflows ||--o| hook_cursors : "polls from"
     hook_events ||--o| runs : "starts one"
     workflows ||--o{ runs : has
     runs ||--o{ run_checkpoints : "one per node"
@@ -81,7 +83,7 @@ erDiagram
 | identity | `00001_identity.sql` | `users`, `external_identities`, `sessions` |
 | connections | `00002_connections.sql` | `connections` |
 | workflows | `00003_workflows.sql` | `workflows`, `nodes`, `edges` |
-| hooks | `00004_hooks.sql` | `hook_events` |
+| hooks | `00004_hooks.sql`, `00009_hook_cursors.sql` | `hook_events`, `hook_cursors` |
 | engine | `00005_engine.sql` | `runs`, `run_checkpoints` |
 | River | `rivermigrate` | `river_job`, `river_leader`, `river_queue`, … |
 
@@ -92,6 +94,29 @@ and not guessable in URLs.
 catalogue validates them when a workflow is saved. It is always a JSON
 object, so a node type can add a key without a migration. Readers ignore keys
 they do not know, which is how older rows are read after a node type grows.
+
+## From an occurrence to a run
+
+Polling and webhooks go through `internal/hooks`. In one transaction it
+checks that the workflow is enabled, inserts the event, its run and the River
+job (`InsertTx`), and for a poll moves the cursor. The delivery is
+acknowledged after the commit only; after any error nothing is stored.
+
+- The same occurrence delivered again creates nothing.
+- A disabled workflow accepts no occurrence. Runs accepted before it was
+  disabled stay queued and are still executed.
+- The job holds the run identifier only. It waits in `river_job` while the
+  worker is stopped.
+- The worker takes the run from `queued` to `succeeded`; nodes are not
+  executed yet.
+
+The tests deliver duplicates, force the transaction to fail and queue a run
+while no worker is up:
+
+```sh
+cd server
+AREA_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:55432/postgres go test -race -count=1 -v ./internal/hooks/
+```
 
 ## Rules the database enforces
 
