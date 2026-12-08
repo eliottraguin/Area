@@ -35,7 +35,7 @@ func TestAccountRateLimitHTTP(t *testing.T) {
 				t.Fatalf("status over limit = %d", limited.Code)
 			}
 			seconds, err := strconv.Atoi(limited.Header().Get("Retry-After"))
-			if err != nil || seconds < 1 || seconds > 60 {
+			if err != nil || seconds != int((2*accountRateWindow).Seconds()) {
 				t.Fatalf("unexpected Retry-After = %q", limited.Header().Get("Retry-After"))
 			}
 			if got := send("192.0.2.2:8000", "192.0.2.5").Code; got != http.StatusBadRequest {
