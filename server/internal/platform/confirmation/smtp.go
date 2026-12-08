@@ -38,7 +38,7 @@ func (s SMTP) Validate() error {
 
 // Send delivers a confirmation code over SMTP. It returns stage-specific
 // errors without copying relay replies, which may contain message details.
-func (s SMTP) Send(ctx context.Context, recipient, code string) error {
+func (s SMTP) Send(ctx context.Context, recipient, code string, expiresAt time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var dialer net.Dialer
@@ -83,7 +83,8 @@ func (s SMTP) Send(ctx context.Context, recipient, code string) error {
 	}
 	message := "From: " + s.From + "\r\nTo: " + recipient +
 		"\r\nSubject: Confirm your AREA account\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" +
-		"Use this six-digit code to confirm your AREA account. It is valid for 30 minutes.\r\n\r\n" + code + "\r\n"
+		"Use this six-digit code to confirm your AREA account. It expires at " +
+		expiresAt.UTC().Format("15:04 UTC on 2 Jan 2006") + ".\r\n\r\n" + code + "\r\n"
 	if _, err := io.WriteString(body, message); err != nil {
 		return errors.New("write confirmation mail message")
 	}
