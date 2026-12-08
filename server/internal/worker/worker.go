@@ -1,8 +1,8 @@
 // Package worker runs the River job queue: the background process that
 // executes workflow runs without any client being open.
 //
-// Only a no-op job is registered for now; River refuses to start a client
-// with an empty Workers bundle. The workflow jobs replace it as they land.
+// It registers the jobs of the business modules, plus a no-op job that lets an
+// operator check that jobs flow.
 package worker
 
 import (
@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 // DefaultMaxWorkers bounds the jobs executed concurrently by one process.
@@ -25,8 +27,8 @@ const DefaultMaxWorkers = 10
 // their contexts are cancelled.
 const stopTimeout = 10 * time.Second
 
-// NoopArgs is a job that does nothing. It keeps the Workers bundle non-empty
-// and lets an operator check that jobs flow end to end.
+// NoopArgs is a job that does nothing. It lets an operator check that jobs
+// flow end to end without creating a run.
 type NoopArgs struct{}
 
 // Kind identifies the job in the river_job table.
@@ -47,6 +49,7 @@ func (w *noopWorker) Work(_ context.Context, job *river.Job[NoopArgs]) error {
 func NewClient(pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &noopWorker{logger: logger})
+	river.AddWorker(workers, engine.NewRunWorker(pool, logger))
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Logger:  logger,
 		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: DefaultMaxWorkers}},

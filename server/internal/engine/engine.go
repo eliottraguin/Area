@@ -4,9 +4,12 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 )
 
@@ -33,4 +36,46 @@ func Enqueue(ctx context.Context, tx pgx.Tx, jobs *river.Client[pgx.Tx], workflo
 		return "", fmt.Errorf("insert run job: %w", err)
 	}
 	return runID, nil
+}
+
+// RunWorker works RunArgs jobs. It records the life cycle of the run; no node
+// is executed yet, so a run succeeds without any checkpoint.
+type RunWorker struct {
+	river.WorkerDefaults[RunArgs]
+	pool   *pgxpool.Pool
+	logger *slog.Logger
+}
+
+// NewRunWorker returns the worker of RunArgs jobs.
+func NewRunWorker(pool *pgxpool.Pool, logger *slog.Logger) *RunWorker {
+	return &RunWorker{pool: pool, logger: logger}
+}
+
+// Work takes the run from queued to succeeded. A redelivered job finds the run
+// finished, or deleted with its workflow, and does nothing.
+func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
+	runID := job.Args.RunID
+
+	// 'running' is accepted too: an earlier attempt may have stopped there.
+	var workflowID string
+	err := w.pool.QueryRow(ctx, `
+		UPDATE runs SET status = 'running', started_at = COALESCE(started_at, now())
+		WHERE id = $1 AND status IN ('queued', 'running')
+		RETURNING workflow_id`, runID).Scan(&workflowID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		w.logger.InfoContext(ctx, "run has nothing left to do", "run_id", runID, "job_id", job.ID)
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("start run %s: %w", runID, err)
+	}
+
+	if _, err := w.pool.Exec(ctx, `
+		UPDATE runs SET status = 'succeeded', finished_at = now()
+		WHERE id = $1 AND status = 'running'`, runID); err != nil {
+		return fmt.Errorf("finish run %s: %w", runID, err)
+	}
+	w.logger.InfoContext(ctx, "run succeeded",
+		"run_id", runID, "workflow_id", workflowID, "job_id", job.ID)
+	return nil
 }
