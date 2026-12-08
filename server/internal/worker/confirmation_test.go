@@ -115,7 +115,13 @@ func TestConfirmationDeliveryThroughRiver(t *testing.T) {
 	if completed := wait(); completed.Kind != river.EventKindJobCompleted || completed.Job.ID != failed.Job.ID {
 		t.Fatal("River did not complete the retried job")
 	}
-	if err := identity.ConfirmAccount(ctx, pool, email, <-codes, password, time.Now); err != nil {
+	var code string
+	select {
+	case code = <-codes:
+	default:
+		t.Fatal("confirmation job completed without sending a code")
+	}
+	if err := identity.ConfirmAccount(ctx, pool, email, code, password, time.Now); err != nil {
 		t.Fatalf("confirm with delivered code: %v", err)
 	}
 }
