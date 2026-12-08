@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -73,20 +74,29 @@ func TestAccountHTTPFlow(t *testing.T) {
 	pool := accountTestPool(t)
 	var logs bytes.Buffer
 	codes := make(map[string]string)
-	send := func(_ context.Context, address, code string) error {
+	send := func(_ context.Context, address, code string, _ time.Time) error {
 		if _, exists := codes[address]; exists {
 			t.Fatal("duplicate confirmation delivery")
 		}
 		codes[address] = code
 		return nil
 	}
+	var pending []identity.ConfirmationDelivery
+	enqueue := func(_ context.Context, _ pgx.Tx, delivery identity.ConfirmationDelivery, _ time.Time) error {
+		pending = append(pending, delivery)
+		return nil
+	}
 	deliver := func() {
 		t.Helper()
-		if ok, err := identity.DeliverConfirmation(t.Context(), pool, time.Now(), send); !ok || err != nil {
-			t.Fatalf("deliver: %t, %v", ok, err)
+		if len(pending) != 1 {
+			t.Fatalf("pending confirmations = %d, want 1", len(pending))
 		}
+		if err := identity.DeliverConfirmation(t.Context(), pool, pending[0], "641302", time.Now, send); err != nil {
+			t.Fatalf("deliver: %v", err)
+		}
+		pending = nil
 	}
-	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool).Handler()
+	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewJSONHandler(&logs, nil))).WithAccounts(pool, enqueue).Handler()
 	_, router := loadRouter(t)
 
 	var ordinaryResponses bytes.Buffer
@@ -211,8 +221,59 @@ func TestAccountHTTPFlow(t *testing.T) {
 	request(http.MethodGet, "/account", "", graceSession.Token, http.StatusUnauthorized)
 
 	for _, secret := range []string{password, codes[ada], codes[grace], codes[expired], adaSession.Token, graceSession.Token} {
-		if secret == "" || bytes.Contains(logs.Bytes(), []byte(`"`+secret+`"`)) || bytes.Contains(ordinaryResponses.Bytes(), []byte(secret)) {
+		if secret == "" || logValuesContain(t, logs.Bytes(), secret) || bytes.Contains(ordinaryResponses.Bytes(), []byte(secret)) {
 			t.Fatal("secret missing from fixture or leaked through logs or API responses")
 		}
+	}
+}
+
+// Check full log values while excluding the timestamp emitted by slog.
+func logValuesContain(t *testing.T, logs []byte, secret string) bool {
+	t.Helper()
+	scanner := bufio.NewScanner(bytes.NewReader(logs))
+	for scanner.Scan() {
+		var record map[string]any
+		if err := json.Unmarshal(scanner.Bytes(), &record); err != nil {
+			t.Fatalf("decode log record: %v", err)
+		}
+		for key, value := range record {
+			if key != slog.TimeKey && logValueContains(value, secret) {
+				return true
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatalf("read log records: %v", err)
+	}
+	return false
+}
+
+func logValueContains(value any, secret string) bool {
+	switch value := value.(type) {
+	case string:
+		return strings.Contains(value, secret)
+	case []any:
+		for _, item := range value {
+			if logValueContains(item, secret) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, item := range value {
+			if logValueContains(item, secret) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestLogValuesContainEmbeddedSecret(t *testing.T) {
+	logs := []byte(`{"time":"2026-12-08T12:00:00Z","request":{"authorization":"Bearer disposable-session-token","data":["password: a \"quoted\" value"]}}`)
+	if !logValuesContain(t, logs, "disposable-session-token") {
+		t.Fatal("secret embedded in a log value was missed")
+	}
+	if !logValuesContain(t, logs, `a "quoted" value`) {
+		t.Fatal("secret escaped in a log value was missed")
 	}
 }
