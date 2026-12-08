@@ -558,9 +558,9 @@ paths:
       operationId: confirmAccount
       summary: Confirm an account
       description: |
-        The six-digit confirmation code expires after 30 minutes and works only once.
-        Confirm with the password supplied at registration. Three failed attempts invalidate
-        the code. Register again after the 30-minute window to request a replacement.
+        The six-digit confirmation code expires 30 minutes after the first delivery attempt and works only once.
+        Confirm with the password supplied at registration. Three incorrect codes submitted
+        with that password invalidate the code. Register again after the confirmation window to request a replacement.
       tags: [accounts]
       security: []
       requestBody:
@@ -574,6 +574,8 @@ paths:
           description: The account is confirmed and can sign in
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/AccountRateLimit"
         "503":
           $ref: "#/components/responses/PasswordCapacity"
         default:
