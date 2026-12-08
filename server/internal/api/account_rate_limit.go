@@ -67,7 +67,10 @@ func (s *Server) accountClientAddress(r *http.Request) netip.Addr {
 func (s *Server) newAccountRateLimiter() *httprate.RateLimiter {
 	return httprate.NewRateLimiter(accountRequestLimit, accountRateWindow,
 		httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
-			s.writeProblem(w, http.StatusTooManyRequests, http.StatusText(http.StatusTooManyRequests), "")
+			retryAfter := int((2 * accountRateWindow).Seconds())
+			w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+			s.writeProblem(w, http.StatusTooManyRequests,
+				http.StatusText(http.StatusTooManyRequests), "")
 		}),
 	)
 }
