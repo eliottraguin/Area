@@ -31,6 +31,8 @@ var (
 	ErrWorkflowInactive = errors.New("workflow is disabled or does not exist")
 	// ErrInvalidOccurrence means the occurrence cannot be stored as it is.
 	ErrInvalidOccurrence = errors.New("invalid occurrence")
+	// ErrStaleCursor means another poll moved the cursor first.
+	ErrStaleCursor = errors.New("polling cursor has moved")
 )
 
 // Occurrence is one event of a provider, as seen by one workflow.
@@ -73,14 +75,40 @@ func NewService(pool *pgxpool.Pool, logger *slog.Logger) (*Service, error) {
 
 // Accept stores one occurrence with its run and job, as a webhook does.
 func (s *Service) Accept(ctx context.Context, workflowID string, o Occurrence) (Receipt, error) {
-	receipts, err := s.accept(ctx, workflowID, []Occurrence{o})
+	receipts, err := s.accept(ctx, workflowID, []Occurrence{o}, nil)
 	if err != nil {
 		return Receipt{}, err
 	}
 	return receipts[0], nil
 }
 
-func (s *Service) accept(ctx context.Context, workflowID string, occurrences []Occurrence) ([]Receipt, error) {
+// Cursor returns where polling resumes for the workflow, "" before the first
+// poll.
+func (s *Service) Cursor(ctx context.Context, workflowID string) (string, error) {
+	var cursor string
+	err := s.pool.QueryRow(ctx, `SELECT cursor FROM hook_cursors WHERE workflow_id = $1`, workflowID).Scan(&cursor)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read cursor: %w", err)
+	}
+	return cursor, nil
+}
+
+// AcceptPoll stores the occurrences of one poll and moves the cursor from
+// previous (the value Cursor returned before polling) to next, all in one
+// transaction. Receipts are in the order of the occurrences.
+func (s *Service) AcceptPoll(ctx context.Context, workflowID, previous, next string, occurrences []Occurrence) ([]Receipt, error) {
+	if next == "" {
+		return nil, fmt.Errorf("%w: empty cursor", ErrInvalidOccurrence)
+	}
+	return s.accept(ctx, workflowID, occurrences, &cursorMove{previous: previous, next: next})
+}
+
+type cursorMove struct{ previous, next string }
+
+func (s *Service) accept(ctx context.Context, workflowID string, occurrences []Occurrence, move *cursorMove) ([]Receipt, error) {
 	for _, o := range occurrences {
 		if err := o.validate(); err != nil {
 			return nil, err
@@ -108,6 +136,11 @@ func (s *Service) accept(ctx context.Context, workflowID string, occurrences []O
 			return nil, err
 		}
 		receipts = append(receipts, receipt)
+	}
+	if move != nil {
+		if err := moveCursor(ctx, tx, workflowID, *move); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
@@ -152,6 +185,22 @@ func (s *Service) store(ctx context.Context, tx pgx.Tx, workflowID string, o Occ
 		return Receipt{}, err
 	}
 	return Receipt{EventID: eventID, RunID: runID}, nil
+}
+
+// moveCursor only replaces the value the poll started from, so a slow poller
+// cannot send the cursor back.
+func moveCursor(ctx context.Context, tx pgx.Tx, workflowID string, move cursorMove) error {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO hook_cursors (workflow_id, cursor) VALUES ($1, $2)
+		ON CONFLICT (workflow_id) DO UPDATE SET cursor = EXCLUDED.cursor, updated_at = now()
+		WHERE hook_cursors.cursor = $3`, workflowID, move.next, move.previous)
+	if err != nil {
+		return fmt.Errorf("move cursor: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrStaleCursor
+	}
+	return nil
 }
 
 func (o Occurrence) validate() error {
