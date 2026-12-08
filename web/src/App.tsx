@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react'
 import { createApiClient, toResult } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import LanguageSwitch from './LanguageSwitch'
-import Services from './Services'
+import ServiceList from './ServiceList'
 import { useApi } from './useApi'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
@@ -31,7 +31,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
             version: `${result.data.version} (${result.data.commit.slice(0, 7)})`,
           })}
       </p>
-      <Services apiBaseUrl={apiBaseUrl} />
+      <ServiceList apiBaseUrl={apiBaseUrl} />
     </main>
   )
 }

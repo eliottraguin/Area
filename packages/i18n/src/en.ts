@@ -8,11 +8,10 @@ export const en = {
   services: {
     title: 'Services',
     loading: 'Loading the services…',
-    empty: 'No service is available yet.',
+    empty: 'No service is available.',
     actions: 'Actions',
     reactions: 'REActions',
-    none: 'None',
-    retry: 'Try again',
+    retry: 'Retry',
   },
   errors: {
     network: 'The server cannot be reached.',

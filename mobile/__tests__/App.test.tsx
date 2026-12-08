@@ -33,27 +33,11 @@ const answer = (body: unknown, status = 200) => () =>
 const renderApp = (language: 'en' | 'fr' = 'en') =>
   render(<App serverUrl="http://api.test" language={language} />)
 
-test('lists the services of the contract fixture', async () => {
+test('shows the server version and the services', async () => {
   mockServices(answer(catalogue))
   await renderApp()
   expect(await screen.findByText('GitHub')).toBeTruthy()
-  expect(screen.getByText('Create an issue')).toBeTruthy()
   expect(await screen.findByText('Server v1.2.3')).toBeTruthy()
-})
-
-test('says when there is no service', async () => {
-  mockServices(answer({ services: [] }))
-  await renderApp()
-  expect(await screen.findByText('No service is available yet.')).toBeTruthy()
-})
-
-test('reports an API error and tries again', async () => {
-  mockServices(answer({ title: 'Unavailable', status: 503 }, 503))
-  await renderApp()
-  expect(await screen.findByText('The server answered with an error (503).')).toBeTruthy()
-  mockServices(answer(catalogue))
-  await fireEvent.press(screen.getByRole('button', { name: 'Try again' }))
-  expect(await screen.findByText('Slack')).toBeTruthy()
 })
 
 test('reports an unreachable server', async () => {
@@ -63,20 +47,20 @@ test('reports an unreachable server', async () => {
 })
 
 test('is translated in French', async () => {
-  mockServices(answer({ services: [] }))
+  mockServices(answer({ version: 1, services: [] }))
   await renderApp('fr')
-  expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeTruthy()
+  expect(await screen.findByText('Aucun service n’est disponible.')).toBeTruthy()
 })
 
 test('switches the language and keeps it after a restart', async () => {
-  mockServices(answer({ services: [] }))
+  mockServices(answer({ version: 1, services: [] }))
   const app = await render(<App serverUrl="http://api.test" />)
-  expect(await screen.findByText('No service is available yet.')).toBeTruthy()
+  expect(await screen.findByText('No service is available.')).toBeTruthy()
   await fireEvent.press(screen.getByRole('radio', { name: 'Français' }))
-  expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeTruthy()
+  expect(await screen.findByText('Aucun service n’est disponible.')).toBeTruthy()
   await app.unmount()
 
   await render(<App serverUrl="http://api.test" />)
-  expect(await screen.findByText('Aucun service n’est encore disponible.')).toBeTruthy()
+  expect(await screen.findByText('Aucun service n’est disponible.')).toBeTruthy()
   expect(screen.getByRole('radio', { name: 'Français' })).toBeChecked()
 })

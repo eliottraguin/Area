@@ -5,7 +5,7 @@ import { createApiClient, toResult } from '@area/api-client'
 import { createI18n, I18nextProvider, useTranslation, type Language } from '@area/i18n'
 import { initialLanguage } from './language'
 import LanguageSwitch from './LanguageSwitch'
-import Services from './Services'
+import ServiceList from './ServiceList'
 import { useApi } from './useApi'
 
 // The server address will become a user setting (the subject requires it).
@@ -61,7 +61,7 @@ function Home({ serverUrl }: { serverUrl: string }) {
         {result && !result.ok && t('server.unreachable')}
         {result?.ok && t('server.version', { version: result.data.version })}
       </Text>
-      <Services serverUrl={serverUrl} />
+      <ServiceList serverUrl={serverUrl} />
       <StatusBar style="auto" />
     </ScrollView>
   )

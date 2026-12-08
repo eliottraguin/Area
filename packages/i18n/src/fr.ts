@@ -10,10 +10,9 @@ export const fr: typeof en = {
   services: {
     title: 'Services',
     loading: 'Chargement des services…',
-    empty: 'Aucun service n’est encore disponible.',
+    empty: 'Aucun service n’est disponible.',
     actions: 'Actions',
     reactions: 'REActions',
-    none: 'Aucune',
     retry: 'Réessayer',
   },
   errors: {

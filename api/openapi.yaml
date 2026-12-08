@@ -120,7 +120,11 @@ paths:
       summary: List the services with their Actions and REActions
       description: |
         Identifiers are stable: saved workflows refer to them, so renaming or
-        translating a description never breaks a workflow.
+        translating a name or a description never breaks a workflow.
+
+        `version` is the version of this format. It changes only when a client
+        written for the previous one can no longer read the response; new
+        services, capabilities and outputs do not change it.
       tags: [services]
       security: []
       responses:
@@ -131,6 +135,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ServiceCatalogue"
               example:
+                version: 1
                 services:
                   - id: github
                     name: GitHub
@@ -526,7 +531,7 @@ paths:
       operationId: registerAccount
       summary: Register an account with an email and a password
       description: |
-        The account cannot sign in until it is confirmed with the token sent
+        The account cannot sign in until it is confirmed with the code sent
         to the address. The answer is the same when the address is already
         registered, so that nobody can find out who has an account.
       tags: [accounts]
@@ -539,9 +544,13 @@ paths:
               $ref: "#/components/schemas/Registration"
       responses:
         "202":
-          description: A confirmation message is on its way if the address was free
+          description: The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or a registration retried after the confirmation window expires.
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/AccountRateLimit"
+        "503":
+          $ref: "#/components/responses/PasswordCapacity"
         default:
           $ref: "#/components/responses/Problem"
   /accounts/confirm:
@@ -549,7 +558,9 @@ paths:
       operationId: confirmAccount
       summary: Confirm an account
       description: |
-        The confirmation token expires and works only once.
+        The six-digit confirmation code expires 30 minutes after the first delivery attempt and works only once.
+        Confirm with the password supplied at registration. Three incorrect codes submitted
+        with that password invalidate the code. Register again after the confirmation window to request a replacement.
       tags: [accounts]
       security: []
       requestBody:
@@ -563,6 +574,10 @@ paths:
           description: The account is confirmed and can sign in
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/AccountRateLimit"
+        "503":
+          $ref: "#/components/responses/PasswordCapacity"
         default:
           $ref: "#/components/responses/Problem"
   /account:
@@ -607,6 +622,10 @@ paths:
                 $ref: "#/components/schemas/Session"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/AccountRateLimit"
+        "503":
+          $ref: "#/components/responses/PasswordCapacity"
         default:
           $ref: "#/components/responses/Problem"
   /sessions/current:
@@ -692,6 +711,25 @@ components:
                     message: "New bug: {{ issue.url }}"
               else: []
   responses:
+    AccountRateLimit:
+      description: Too many requests from this client address.
+      headers:
+        Retry-After:
+          description: Seconds until the next request window.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    PasswordCapacity:
+      description: Password processing capacity is full. Retry later.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     WorkflowRejected:
       description: |
         The workflow is not saved or changed. An error about a node names it in
@@ -1112,8 +1150,12 @@ components:
     ServiceCatalogue:
       type: object
       additionalProperties: false
-      required: [services]
+      required: [version, services]
       properties:
+        version:
+          type: integer
+          description: Version of this format
+          example: 1
         services:
           type: array
           items:
@@ -1149,7 +1191,7 @@ components:
       properties:
         id:
           type: string
-          description: Stable identifier, unique within its service
+          description: Stable identifier, unique among the Actions and REActions of its service
           example: issue.opened
         description:
           type: string
@@ -1205,12 +1247,23 @@ components:
     Confirmation:
       type: object
       additionalProperties: false
-      required: [token]
+      required: [email, code, password]
       properties:
-        token:
+        email:
+          $ref: "#/components/schemas/Email"
+        code:
           type: string
-          description: Value received in the confirmation message
-          example: 3q2-7wEXAMPLEconfirmationToken
+          minLength: 6
+          maxLength: 6
+          pattern: '^[0-9]{6}$'
+          description: Six-digit code received in the confirmation message
+          example: '038451'
+        password:
+          type: string
+          format: password
+          description: Password chosen for this registration
+          minLength: 8
+          maxLength: 128
     Credentials:
       type: object
       additionalProperties: false

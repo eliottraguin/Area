@@ -15,6 +15,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
 COPY packages/api-client packages/api-client
 COPY packages/i18n packages/i18n
 COPY web web
+# The web tests are type-checked with the build and import these responses.
+COPY api/fixtures api/fixtures
 RUN pnpm --filter @area/web run build
 
 

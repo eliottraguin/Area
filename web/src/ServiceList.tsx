@@ -3,7 +3,7 @@ import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import { useApi } from './useApi'
 
-export default function Services({ apiBaseUrl }: { apiBaseUrl: string }) {
+export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
   const { result, retry } = useApi(
     useCallback(
@@ -11,6 +11,7 @@ export default function Services({ apiBaseUrl }: { apiBaseUrl: string }) {
       [apiBaseUrl],
     ),
   )
+  const services = result?.ok ? result.data.services : undefined
 
   return (
     <section aria-labelledby="services-title">
@@ -28,16 +29,13 @@ export default function Services({ apiBaseUrl }: { apiBaseUrl: string }) {
           </button>
         </>
       )}
-      {result?.ok && result.data.services.length === 0 && (
-        <p role="status">{t('services.empty')}</p>
-      )}
-      {result?.ok &&
-        result.data.services.map((service) => (
+      {services?.length === 0 && <p role="status">{t('services.empty')}</p>}
+      {services?.map((service) => (
           <article key={service.id}>
             <h3>{service.name}</h3>
             <p>{service.description}</p>
-            <Capabilities title={t('services.actions')} capabilities={service.actions} />
-            <Capabilities title={t('services.reactions')} capabilities={service.reactions} />
+            <Capabilities title={t('services.actions')} serviceId={service.id} items={service.actions} />
+            <Capabilities title={t('services.reactions')} serviceId={service.id} items={service.reactions} />
           </article>
         ))}
     </section>
@@ -46,24 +44,24 @@ export default function Services({ apiBaseUrl }: { apiBaseUrl: string }) {
 
 function Capabilities({
   title,
-  capabilities,
+  serviceId,
+  items,
 }: {
   title: string
-  capabilities: Schemas['Capability'][]
+  serviceId: string
+  items: Schemas['Capability'][]
 }) {
-  const { t } = useTranslation()
+  if (items.length === 0) return null
   return (
     <>
       <h4>{title}</h4>
-      {capabilities.length === 0 ? (
-        <p>{t('services.none')}</p>
-      ) : (
-        <ul>
-          {capabilities.map((capability) => (
-            <li key={capability.id}>{capability.description}</li>
-          ))}
-        </ul>
-      )}
+      <ul>
+        {items.map((item) => (
+          <li key={item.id}>
+            {item.description} <code>{`${serviceId}/${item.id}`}</code>
+          </li>
+        ))}
+      </ul>
     </>
   )
 }

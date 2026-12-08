@@ -79,7 +79,11 @@ export interface paths {
         /**
          * List the services with their Actions and REActions
          * @description Identifiers are stable: saved workflows refer to them, so renaming or
-         *     translating a description never breaks a workflow.
+         *     translating a name or a description never breaks a workflow.
+         *
+         *     `version` is the version of this format. It changes only when a client
+         *     written for the previous one can no longer read the response; new
+         *     services, capabilities and outputs do not change it.
          */
         get: operations["listServices"];
         put?: never;
@@ -267,7 +271,7 @@ export interface paths {
         put?: never;
         /**
          * Register an account with an email and a password
-         * @description The account cannot sign in until it is confirmed with the token sent
+         * @description The account cannot sign in until it is confirmed with the code sent
          *     to the address. The answer is the same when the address is already
          *     registered, so that nobody can find out who has an account.
          */
@@ -289,7 +293,9 @@ export interface paths {
         put?: never;
         /**
          * Confirm an account
-         * @description The confirmation token expires and works only once.
+         * @description The six-digit confirmation code expires 30 minutes after the first delivery attempt and works only once.
+         *     Confirm with the password supplied at registration. Three incorrect codes submitted
+         *     with that password invalidate the code. Register again after the confirmation window to request a replacement.
          */
         post: operations["confirmAccount"];
         delete?: never;
@@ -568,6 +574,11 @@ export interface components {
             description: string;
         };
         ServiceCatalogue: {
+            /**
+             * @description Version of this format
+             * @example 1
+             */
+            version: number;
             services: components["schemas"]["Service"][];
         };
         Service: {
@@ -588,7 +599,7 @@ export interface components {
         /** @description An Action or a REAction of a service */
         Capability: {
             /**
-             * @description Stable identifier, unique within its service
+             * @description Stable identifier, unique among the Actions and REActions of its service
              * @example issue.opened
              */
             id: string;
@@ -624,11 +635,17 @@ export interface components {
             password: string;
         };
         Confirmation: {
+            email: components["schemas"]["Email"];
             /**
-             * @description Value received in the confirmation message
-             * @example 3q2-7wEXAMPLEconfirmationToken
+             * @description Six-digit code received in the confirmation message
+             * @example 038451
              */
-            token: string;
+            code: string;
+            /**
+             * Format: password
+             * @description Password chosen for this registration
+             */
+            password: string;
         };
         Credentials: {
             email: components["schemas"]["Email"];
@@ -725,6 +742,26 @@ export interface components {
         };
     };
     responses: {
+        /** @description Too many requests from this client address. */
+        AccountRateLimit: {
+            headers: {
+                /** @description Seconds until the next request window. */
+                "Retry-After": number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Password processing capacity is full. Retry later. */
+        PasswordCapacity: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /**
          * @description The workflow is not saved or changed. An error about a node names it in
          *     `node_id`; an error about the workflow itself has no `node_id`.
@@ -993,6 +1030,7 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "version": 1,
                      *       "services": [
                      *         {
                      *           "id": "github",
@@ -1409,7 +1447,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A confirmation message is on its way if the address was free */
+            /** @description The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or a registration retried after the confirmation window expires. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -1417,6 +1455,8 @@ export interface operations {
                 content?: never;
             };
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["AccountRateLimit"];
+            503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
     };
@@ -1441,6 +1481,8 @@ export interface operations {
                 content?: never;
             };
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["AccountRateLimit"];
+            503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
     };
@@ -1489,6 +1531,8 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["AccountRateLimit"];
+            503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
     };
