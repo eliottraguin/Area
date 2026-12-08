@@ -293,9 +293,9 @@ export interface paths {
         put?: never;
         /**
          * Confirm an account
-         * @description The six-digit confirmation code expires after 30 minutes and works only once.
-         *     Confirm with the password supplied at registration. Three failed attempts invalidate
-         *     the code. Register again after the 30-minute window to request a replacement.
+         * @description The six-digit confirmation code expires 30 minutes after the first delivery attempt and works only once.
+         *     Confirm with the password supplied at registration. Three incorrect codes submitted
+         *     with that password invalidate the code. Register again after the confirmation window to request a replacement.
          */
         post: operations["confirmAccount"];
         delete?: never;
@@ -1481,6 +1481,7 @@ export interface operations {
                 content?: never;
             };
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["AccountRateLimit"];
             503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
