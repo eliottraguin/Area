@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 
 	"github.com/eliottraguin/area/server/internal/hooks"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
+	"github.com/eliottraguin/area/server/internal/worker"
 )
 
 // These tests need AREA_TEST_DATABASE_URL (see package dbtest).
@@ -314,5 +317,74 @@ func TestUnstorableCharactersDoNotBlockThePoll(t *testing.T) {
 		FROM hook_events WHERE external_id = 'a'`)
 	if !ok {
 		t.Errorf("stored payload = %s", scalar[string](t, e.app, `SELECT payload::text FROM hook_events WHERE external_id = 'a'`))
+	}
+}
+
+// Occurrences accepted while no worker runs wait in the queue, and the next
+// worker consumes them.
+func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	workflowID := enabledWorkflow(t, e.app)
+
+	startWorker := func() (<-chan *river.Event, func()) {
+		t.Helper()
+		client, err := worker.NewClient(open(t, e.runtimeURL), quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		completed, unsubscribe := client.Subscribe(river.EventKindJobCompleted)
+		runCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- worker.Run(runCtx, client) }()
+		return completed, func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("worker: %v", err)
+			}
+			unsubscribe()
+		}
+	}
+
+	// A first worker starts and stops, as before an outage.
+	_, stop := startWorker()
+	stop()
+
+	s := service(t, e.app)
+	runs := map[string]bool{}
+	for _, id := range []string{"a", "b", "a"} {
+		r, err := s.Accept(ctx, workflowID, occurrence(id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Duplicate {
+			runs[r.RunID] = true
+		}
+	}
+	if n := scalar[int](t, e.app, `SELECT count(*) FROM runs WHERE status = 'queued'`); n != 2 {
+		t.Fatalf("%d queued runs while the worker is down, want 2", n)
+	}
+	// Disabling does not drop what was already accepted.
+	mustExec(t, e.app, `UPDATE workflows SET enabled = false WHERE id = $1`, workflowID)
+
+	completed, stop := startWorker()
+	defer stop()
+	for range len(runs) {
+		select {
+		case <-completed:
+		case <-time.After(15 * time.Second):
+			t.Fatal("queued jobs were not worked within 15s")
+		}
+	}
+
+	succeeded := scalar[int](t, e.app, `
+		SELECT count(*) FROM runs
+		WHERE status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL`)
+	done := scalar[int](t, e.app, `SELECT count(*) FROM river_job WHERE state = 'completed'`)
+	events := scalar[int](t, e.app, `SELECT count(DISTINCT id) FROM hook_events`)
+	t.Logf("distinct events=%d committed runs=%d completed jobs=%d succeeded runs=%d",
+		events, len(runs), done, succeeded)
+	if events != 2 || done != 2 || succeeded != 2 {
+		t.Errorf("events, jobs and runs do not reconcile")
 	}
 }
