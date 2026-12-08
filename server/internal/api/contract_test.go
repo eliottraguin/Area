@@ -74,7 +74,7 @@ var cases = []contractCase{
 	{name: "run without a session", method: http.MethodGet, path: runPath, wantStatus: http.StatusUnauthorized},
 	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},
 	{name: "register with a malformed body", method: http.MethodPost, path: "/accounts", body: "{", wantStatus: http.StatusBadRequest},
-	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"token":"t"}`, wantStatus: http.StatusNotImplemented},
+	{name: "confirm", method: http.MethodPost, path: "/accounts/confirm", body: `{"email":"ada@example.test","code":"123456","password":"registration password"}`, wantStatus: http.StatusNotImplemented},
 	{name: "sign in", method: http.MethodPost, path: "/sessions", body: credentials, wantStatus: http.StatusNotImplemented},
 	{name: "account without a session", method: http.MethodGet, path: "/account", wantStatus: http.StatusUnauthorized},
 	{name: "sign out without a session", method: http.MethodDelete, path: "/sessions/current", wantStatus: http.StatusUnauthorized},
