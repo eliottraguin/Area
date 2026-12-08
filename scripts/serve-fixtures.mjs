@@ -16,6 +16,7 @@ const fixtures = new URL('../api/fixtures/', import.meta.url)
 // The file name starts with the status of the response.
 const routes = [
   ['GET', /^\/health$/, 'getHealth/200.json'],
+  ['GET', /^\/version$/, 'getVersion/200.json'],
   ['GET', /^\/services$/, 'listServices/200.json'],
   ['GET', /^\/subscriptions$/, 'listSubscriptions/200.json'],
   ['GET', /^\/account$/, 'getAccount/200.json'],

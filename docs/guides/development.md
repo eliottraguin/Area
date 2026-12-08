@@ -78,6 +78,7 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `SITE_ADDRESS` | web image (Caddy) | `:80` | site address; a domain name enables automatic HTTPS |
 | `API_UPSTREAM` | web image (Caddy) | `api:8080` | where `/api` is forwarded |
 | `AREA_API_URL` | web dev server | `http://localhost:8080` | where the Vite dev server forwards `/api` |
+| `VITE_API_URL` | web (at build time) | `/api` | API address built into the web client; not the proxy target, which is `AREA_API_URL` |
 | `AREA_DATABASE_URL` | server (`api`, `worker`) | none | PostgreSQL connection string of the runtime role |
 | `AREA_DATABASE_MIGRATE_URL` | server (`migrate`) | none | PostgreSQL connection string of the migrate role, which owns the schema |
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |

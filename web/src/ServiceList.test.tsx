@@ -54,6 +54,13 @@ test('reports an API error', async () => {
   )
 })
 
+test('reports an answer without a catalogue', async () => {
+  stubFetch(Response.json({}))
+  renderList()
+  expect(await screen.findByRole('alert')).toBeDefined()
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined()
+})
+
 test('loads the services again on retry', async () => {
   vi.stubGlobal(
     'fetch',

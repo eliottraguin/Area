@@ -45,7 +45,11 @@ function Home({ serverUrl }: { serverUrl: string }) {
   const { t } = useTranslation()
   const { result } = useApi(
     useCallback(
-      (signal: AbortSignal) => toResult(createApiClient(serverUrl).GET('/version', { signal })),
+      (signal: AbortSignal) =>
+        toResult(
+          createApiClient(serverUrl).GET('/version', { signal }),
+          (data) => typeof data.version === 'string',
+        ),
       [serverUrl],
     ),
   )

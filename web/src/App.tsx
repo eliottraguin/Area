@@ -9,7 +9,11 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   const { t, i18n } = useTranslation()
   const { result } = useApi(
     useCallback(
-      (signal: AbortSignal) => toResult(createApiClient(apiBaseUrl).GET('/version', { signal })),
+      (signal: AbortSignal) =>
+        toResult(
+          createApiClient(apiBaseUrl).GET('/version', { signal }),
+          (data) => typeof data.commit === 'string',
+        ),
       [apiBaseUrl],
     ),
   )

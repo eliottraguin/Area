@@ -29,6 +29,17 @@ test('reports an unreadable success', async () => {
   expect(result).toEqual({ ok: false, error: { kind: 'invalid' } })
 })
 
+test('reports a null success', async () => {
+  const result = await services(respond(Response.json(null)))
+  expect(result).toEqual({ ok: false, error: { kind: 'invalid' } })
+})
+
+test('reports a success that the caller rejects', async () => {
+  const request = createApiClient('http://api.test', respond(Response.json({}))).GET('/services')
+  const result = await toResult(request, (data) => Array.isArray(data.services))
+  expect(result).toEqual({ ok: false, error: { kind: 'invalid' } })
+})
+
 test('reports a server that does not answer', async () => {
   const result = await services(() => Promise.reject(new TypeError('network down')))
   expect(result).toEqual({ ok: false, error: { kind: 'network' } })

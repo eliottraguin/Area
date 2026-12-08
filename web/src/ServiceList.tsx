@@ -7,7 +7,10 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
   const { result, retry } = useApi(
     useCallback(
-      (signal: AbortSignal) => toResult(createApiClient(apiBaseUrl).GET('/services', { signal })),
+      (signal: AbortSignal) =>
+        toResult(createApiClient(apiBaseUrl).GET('/services', { signal }), (data) =>
+          Array.isArray(data.services),
+        ),
       [apiBaseUrl],
     ),
   )

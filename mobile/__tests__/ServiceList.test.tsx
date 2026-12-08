@@ -49,6 +49,13 @@ test('reports an API error', async () => {
   expect(await screen.findByText('The server answered with an error (500).')).toBeTruthy()
 })
 
+test('reports an answer without a catalogue', async () => {
+  mockFetch(Response.json({}))
+  await renderList()
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByText('Retry')).toBeTruthy()
+})
+
 test('loads the services again on retry', async () => {
   jest
     .spyOn(globalThis, 'fetch')

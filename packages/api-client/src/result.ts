@@ -15,12 +15,14 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError 
 
 /**
  * Turns a request of the API client into a result that never throws, except
- * when the caller aborted it.
+ * when the caller aborted it. The types are not checked at run time: `isValid`
+ * rejects a success that lacks what the caller reads.
  *
  *   const result = await toResult(client.GET('/services', { signal }))
  */
 export async function toResult<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
+  isValid: (data: T) => boolean = () => true,
 ): Promise<ApiResult<T>> {
   try {
     const { data, error, response } = await request
@@ -28,7 +30,9 @@ export async function toResult<T>(
       const problem = isProblem(error) ? error : undefined
       return { ok: false, error: { kind: 'http', status: response.status, problem } }
     }
-    if (data === undefined) return { ok: false, error: { kind: 'invalid' } }
+    if (data === undefined || data === null || !isValid(data)) {
+      return { ok: false, error: { kind: 'invalid' } }
+    }
     return { ok: true, data }
   } catch (cause) {
     if (cause instanceof Error && cause.name === 'AbortError') throw cause
