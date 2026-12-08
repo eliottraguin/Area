@@ -19,10 +19,6 @@ func (s Session) ValidAt(now time.Time) bool {
 	return s.RevokedAt == nil && now.Before(s.ExpiresAt)
 }
 
-func (s Session) ValidSession() bool {
-	return s.ValidAt(time.Now())
-}
-
 var ErrInvalidSession = errors.New("invalid session")
 
 func ValidateSession(ctx context.Context, pool *pgxpool.Pool, token string, now time.Time) (string, error) {
