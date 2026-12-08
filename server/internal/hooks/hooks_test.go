@@ -1,0 +1,217 @@
+package hooks_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eliottraguin/area/server/internal/hooks"
+	"github.com/eliottraguin/area/server/internal/platform/database"
+	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
+)
+
+// These tests need AREA_TEST_DATABASE_URL (see package dbtest).
+
+var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
+
+type env struct {
+	runtimeURL string
+	owner, app *pgxpool.Pool
+}
+
+func newEnv(t *testing.T) env {
+	t.Helper()
+	ownerURL, runtimeURL := dbtest.New(t)
+	return env{runtimeURL: runtimeURL, owner: open(t, ownerURL), app: open(t, runtimeURL)}
+}
+
+func open(t *testing.T, url string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := database.Open(context.Background(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func service(t *testing.T, pool *pgxpool.Pool) *hooks.Service {
+	t.Helper()
+	s, err := hooks.NewService(pool, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func scalar[T any](t *testing.T, pool *pgxpool.Pool, query string, args ...any) T {
+	t.Helper()
+	var v T
+	if err := pool.QueryRow(context.Background(), query, args...).Scan(&v); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return v
+}
+
+func mustExec(t *testing.T, pool *pgxpool.Pool, query string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), query, args...); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+}
+
+func enabledWorkflow(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	userID := scalar[string](t, pool,
+		`INSERT INTO users (email) VALUES (uuidv7()::text || '@example.test') RETURNING id`)
+	return scalar[string](t, pool,
+		`INSERT INTO workflows (user_id, name, enabled) VALUES ($1, 'w', true) RETURNING id`, userID)
+}
+
+func occurrence(id string) hooks.Occurrence {
+	return hooks.Occurrence{ExternalID: id, Payload: json.RawMessage(`{"title":"hi"}`)}
+}
+
+// wantStored checks that events, runs and run jobs go together: there are n of
+// each.
+func wantStored(t *testing.T, pool *pgxpool.Pool, n int) {
+	t.Helper()
+	for what, query := range map[string]string{
+		"events": `SELECT count(*) FROM hook_events`,
+		"runs":   `SELECT count(*) FROM runs`,
+		"jobs": `SELECT count(*) FROM river_job j JOIN runs r ON j.args ->> 'run_id' = r.id::text
+		         WHERE j.kind = 'workflow_run'`,
+		"all jobs": `SELECT count(*) FROM river_job`,
+	} {
+		if got := scalar[int](t, pool, query); got != n {
+			t.Errorf("%d %s, want %d", got, what, n)
+		}
+	}
+}
+
+func TestDuplicateDeliveryAndRestartCreateOneRun(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	workflowID := enabledWorkflow(t, e.app)
+
+	pool := open(t, e.runtimeURL)
+	first, err := service(t, pool).Accept(ctx, workflowID, occurrence("issue-42"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Duplicate || first.EventID == "" || first.RunID == "" {
+		t.Fatalf("first delivery: %+v", first)
+	}
+	again, err := service(t, pool).Accept(ctx, workflowID, occurrence("issue-42"))
+	if err != nil || !again.Duplicate {
+		t.Fatalf("second delivery: %+v, %v; want a duplicate", again, err)
+	}
+
+	// The hook process restarts: new connections, new service.
+	pool.Close()
+	after, err := service(t, open(t, e.runtimeURL)).Accept(ctx, workflowID, occurrence("issue-42"))
+	if err != nil || !after.Duplicate {
+		t.Fatalf("delivery after restart: %+v, %v; want a duplicate", after, err)
+	}
+	wantStored(t, e.app, 1)
+
+	// The job carries the run identifier and nothing else.
+	args := scalar[string](t, e.app, `SELECT args::text FROM river_job`)
+	if want := `{"run_id": "` + first.RunID + `"}`; args != want {
+		t.Errorf("job args = %s, want %s", args, want)
+	}
+
+	// The same occurrence is another event for another workflow.
+	other, err := service(t, e.app).Accept(ctx, enabledWorkflow(t, e.app), occurrence("issue-42"))
+	if err != nil || other.Duplicate {
+		t.Fatalf("other workflow: %+v, %v", other, err)
+	}
+	wantStored(t, e.app, 2)
+}
+
+func TestConcurrentDeliveriesCreateOneRun(t *testing.T) {
+	e := newEnv(t)
+	workflowID := enabledWorkflow(t, e.app)
+	s := service(t, e.app)
+
+	const deliveries = 16
+	var wg sync.WaitGroup
+	receipts := make(chan hooks.Receipt, deliveries)
+	start := make(chan struct{})
+	for range deliveries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			r, err := s.Accept(context.Background(), workflowID, occurrence("issue-42"))
+			if err != nil {
+				t.Errorf("Accept: %v", err)
+				return
+			}
+			receipts <- r
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(receipts)
+
+	created := 0
+	for r := range receipts {
+		if !r.Duplicate {
+			created++
+		}
+	}
+	if created != 1 {
+		t.Errorf("%d deliveries created a run, want 1", created)
+	}
+	wantStored(t, e.app, 1)
+}
+
+func TestFailedTransactionLeavesNothing(t *testing.T) {
+	// Each case breaks one step, then repairs it.
+	cases := []struct{ name, breakIt, repair string }{
+		{
+			name:    "the job insert fails",
+			breakIt: `ALTER TABLE river_job ADD CONSTRAINT forced CHECK (kind <> 'workflow_run') NOT VALID`,
+			repair:  `ALTER TABLE river_job DROP CONSTRAINT forced`,
+		},
+		{
+			name: "the commit fails",
+			breakIt: `
+				CREATE FUNCTION forced() RETURNS trigger LANGUAGE plpgsql
+					AS 'BEGIN RAISE EXCEPTION ''forced''; END';
+				CREATE CONSTRAINT TRIGGER forced AFTER INSERT ON runs
+					DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION forced()`,
+			repair: `DROP TRIGGER forced ON runs`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			workflowID := enabledWorkflow(t, e.app)
+			s := service(t, e.app)
+
+			mustExec(t, e.owner, c.breakIt)
+			if _, err := s.AcceptPoll(ctx, workflowID, "", "page-2", []hooks.Occurrence{occurrence("issue-42")}); err == nil {
+				t.Fatal("AcceptPoll acknowledged a failed transaction")
+			}
+			wantStored(t, e.app, 0)
+			if cursor, err := s.Cursor(ctx, workflowID); err != nil || cursor != "" {
+				t.Errorf("cursor = %q, %v; want it unmoved", cursor, err)
+			}
+
+			// The provider delivers again, and it works.
+			mustExec(t, e.owner, c.repair)
+			if _, err := s.Accept(ctx, workflowID, occurrence("issue-42")); err != nil {
+				t.Fatalf("redelivery: %v", err)
+			}
+			wantStored(t, e.app, 1)
+		})
+	}
+}
