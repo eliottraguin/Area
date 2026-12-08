@@ -18,18 +18,24 @@ import (
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
+// runtimeURL provisions a migrated database and returns the runtime role's URL.
+func runtimeURL(t *testing.T) string {
+	t.Helper()
+	_, url := dbtest.New(t)
+	return url
+}
+
 // The runtime role alone, without the migration bookkeeping tables, must be
 // enough for River to start, work a job and stop.
 func TestWorkerRunsAJobAsTheRuntimeRole(t *testing.T) {
 	ctx := context.Background()
-	_, runtimeURL := dbtest.New(t)
-	pool, err := database.Open(ctx, runtimeURL)
+	pool, err := database.Open(ctx, runtimeURL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
 
-	client, err := worker.NewClient(pool, quiet)
+	client, err := worker.NewClient(pool, quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

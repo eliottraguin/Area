@@ -19,8 +19,11 @@ Early stage. Available today:
 
 - the API contract of the MVP (accounts, sessions, services, subscriptions,
   workflows, runs), served with a browsable reference on `/docs`, with example
-  responses for the clients; of these operations, only service discovery
-  answers with the Gmail, GitHub and Slack catalogue, besides health and version;
+  responses for the clients; health, version, service discovery, and the local
+  account and session API are available. Service discovery answers with the
+  Gmail, GitHub and Slack catalogue. [Configure PostgreSQL and confirmation
+  mail](docs/guides/development.md#local-accounts-and-confirmation-mail) to
+  enable local accounts;
 - the Go server, the React web client and the Expo Android client, wired to
   the generated API client;
 - CI, container images, releases with the APK, and security scanning.

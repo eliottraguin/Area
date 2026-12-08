@@ -20,9 +20,11 @@ var docsPage []byte
 
 // Server implements StrictServerInterface.
 type Server struct {
-	health    *health.Checker
-	catalogue []catalog.Service
-	logger    *slog.Logger
+	health            *health.Checker
+	catalogue         []catalog.Service
+	logger            *slog.Logger
+	accounts          *accountAccess
+	trustProxyHeaders bool
 }
 
 var _ StrictServerInterface = (*Server)(nil)

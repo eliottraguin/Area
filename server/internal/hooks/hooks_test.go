@@ -329,7 +329,7 @@ func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
 
 	startWorker := func() (<-chan *river.Event, func()) {
 		t.Helper()
-		client, err := worker.NewClient(open(t, e.runtimeURL), quiet)
+		client, err := worker.NewClient(open(t, e.runtimeURL), quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -78,10 +78,13 @@ docker compose ps
 | http://localhost:8000 | the web client, served by Caddy |
 | http://localhost:8000/api | the API, through Caddy (`/api` is stripped): `/api/health`, `/api/version` |
 | http://10.0.2.2:8000/api | the same API from the Android emulator |
+| http://127.0.0.1:8025 | the local Mailpit inbox (`AREA_MAILPIT_PORT`) |
 
-The web and Android clients reach the same API through Caddy. Only `web`
-publishes a port (`AREA_WEB_PORT`, default 8000). The database and the
-worker sit on the `backend` network and are not reachable from the host.
+The web and Android clients reach the same API through Caddy
+(`AREA_WEB_PORT`, default 8000). Mailpit publishes its inbox on loopback.
+The database and worker stay on the `backend` network. For deployment,
+configure the worker with an authorized SMTP sender and a relay that supports
+STARTTLS. See [confirmation mail](development.md#local-accounts-and-confirmation-mail).
 
 | Service | Role | Network |
 | --- | --- | --- |

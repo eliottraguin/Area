@@ -83,7 +83,7 @@ erDiagram
 | identity | `00001_identity.sql` | `users`, `external_identities`, `sessions` |
 | connections | `00002_connections.sql` | `connections` |
 | workflows | `00003_workflows.sql` | `workflows`, `nodes`, `edges` |
-| hooks | `00004_hooks.sql`, `00009_hook_cursors.sql` | `hook_events`, `hook_cursors` |
+| hooks | `00004_hooks.sql`, `00010_hook_cursors.sql` | `hook_events`, `hook_cursors` |
 | engine | `00005_engine.sql` | `runs`, `run_checkpoints` |
 | River | `rivermigrate` | `river_job`, `river_leader`, `river_queue`, … |
 

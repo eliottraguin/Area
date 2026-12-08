@@ -56,7 +56,7 @@ func TestRedeliveredJobs(t *testing.T) {
 			FROM runs WHERE id = $1`, runID)
 	}
 
-	client, err := worker.NewClient(pool, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	client, err := worker.NewClient(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

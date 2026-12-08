@@ -1,8 +1,9 @@
 // Package worker runs the River job queue: the background process that
 // executes workflow runs without any client being open.
 //
-// It registers the jobs of the business modules, plus a no-op job that lets an
-// operator check that jobs flow.
+// It registers the jobs of the business modules, including the delivery of
+// local account confirmation mail, plus a no-op job that lets an operator check
+// that jobs flow.
 package worker
 
 import (
@@ -46,13 +47,19 @@ func (w *noopWorker) Work(_ context.Context, job *river.Job[NoopArgs]) error {
 
 // NewClient returns a River client that works the default queue with the
 // registered jobs, over the runtime role's pool.
-func NewClient(pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &noopWorker{logger: logger})
 	river.AddWorker(workers, engine.NewRunWorker(pool, logger))
+	river.AddWorker(workers, &confirmationWorker{pool: pool, key: key, send: send})
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Logger:  logger,
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: DefaultMaxWorkers}},
+		JobTimeout:           time.Minute,
+		RescueStuckJobsAfter: 5 * time.Minute,
+		Logger:               logger,
+		Queues: map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: DefaultMaxWorkers},
+			confirmationQueue:  {MaxWorkers: 2},
+		},
 		Workers: workers,
 	})
 	if err != nil {

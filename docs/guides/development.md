@@ -82,9 +82,16 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_MIGRATE_URL` | server (`migrate`) | none | PostgreSQL connection string of the migrate role, which owns the schema |
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
+| `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
+| `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
+| `AREA_SMTP_ADDR` | server (`worker`) | none | SMTP relay in `host:port` form, required to start the worker |
+| `AREA_SMTP_FROM` | server (`worker`) | none | sender address authorized by the relay |
+| `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | server (`worker`) | none | optional pair for relay authentication over TLS |
+| `AREA_SMTP_ALLOW_PLAINTEXT` | server (`worker`) | `false` | allows a local test relay without STARTTLS |
 | `EXPO_PUBLIC_API_URL` | mobile (at bundle time) | `http://10.0.2.2:8080` | server address used by the app (10.0.2.2 is the host seen from the Android emulator); `http://10.0.2.2:8000/api` against the Compose stack |
 | `POSTGRES_PASSWORD`, `AREA_MIGRATE_PASSWORD`, `AREA_APP_PASSWORD` | Compose | none | passwords of the superuser and the two roles of the Compose stack; Compose builds the database URLs from them |
 | `AREA_WEB_PORT` | Compose | `8000` | host port of the web entry point |
+| `AREA_MAILPIT_PORT` | Compose | `8025` | loopback port of the Mailpit inbox |
 
 Never put a real secret in `.env.example`. A pull request that reads a new
 variable adds it to `.env.example` and to this table.
@@ -97,11 +104,76 @@ go run ./cmd/area api                 # listens on :8080
 AREA_HTTP_ADDR=:9090 go run ./cmd/area api   # another port
 ```
 
+### Local accounts and confirmation mail
+
+Set `AREA_DATABASE_URL` to enable accounts. Apply the migrations first with
+`area migrate up` and the separate migrate role. With no runtime database URL,
+the API can still serve health, version, discovery, and the API reference.
+
+Docker Compose starts Mailpit for local confirmation mail. Open its inbox at
+`http://127.0.0.1:8025`. For a server running outside Compose, start Mailpit
+and bind it to loopback.
+Start a separate `area worker` process, with `AREA_HTTP_ADDR=:8081` so it can
+run alongside the API. Point the worker’s `AREA_SMTP_ADDR` at the SMTP port
+(typically `127.0.0.1:1025`), use `area@example.test` as the sender and set
+`AREA_SMTP_ALLOW_PLAINTEXT=true`.
+
+Set `AREA_CONFIRMATION_KEY` to a secret generated with `openssl rand -base64 32`.
+Keep the key stable across worker restarts and replicas. Rotate after pending
+deliveries have expired. The bundled Compose stack provides a public fallback
+key for Mailpit. In deployment, set your own key, use an authorized sender and a
+relay that supports STARTTLS, and leave plaintext disabled.
+
+The API queues each delivery in River in the same PostgreSQL transaction as
+registration. The worker stores the hash before contacting SMTP. A code is
+valid for 30 minutes from the first send attempt, and each retry keeps the same
+code and expiry. The email displays the expiry in UTC. Read the six-digit code
+in the inbox and submit it with the account email and registration password to
+`POST /accounts/confirm`. Three incorrect codes with the correct password
+invalidate the code. After the 30-minute window, register again to request a
+replacement.
+
+Each API process runs up to four concurrent password derivations and returns
+HTTP 503 when all four slots are busy. Registration, confirmation and sign-in
+each allow ten requests per minute per client address per API process. The
+three endpoints can add up to 4,096 client and route combinations per minute
+per process to bound the number of rate limit counters. HTTP 429 includes the number of
+seconds to wait in `Retry-After`.
+
+```sh
+curl -X POST http://localhost:8080/accounts/confirm \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.test","code":"038451","password":"your registration password"}'
+```
+
+### Session transport
+
+`POST /sessions` returns the opaque session token and expiry. Send it over HTTPS
+as `Authorization: Bearer <token>` on protected requests. The server stores its
+hash, and the token expires after 24 hours. Never place the token in URLs or
+logs. Use `DELETE /sessions/current` to revoke the current session on logout.
+
+- **Web** keeps the token in application memory. A reload or a new tab requires
+  sign-in again. Avoid local storage and session storage.
+- **Android** keeps the token in Expo SecureStore, isolated by server address and
+  account. Clear it on logout or when the server rejects the session. On a server
+  switch, use only the session stored for the selected server and account.
+
+With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
+run the two-account HTTP flow from `server/`:
+
+```sh
+go test -count=1 -run '^TestAccountHTTPFlow$' ./internal/api
+```
+
+### Commands and endpoints
+
 The `area` binary has one command per role:
 
 | Command | Purpose |
 | --- | --- |
 | `area api` | serve the HTTP API |
+| `area worker` | process River jobs and serve the worker health endpoint |
 | `area migrate up` | apply the database schema as the migrate role (see [database](database.md)) |
 | `area healthcheck` | call `/health` of a running API on `AREA_HTTP_ADDR`; exit 0 when healthy (used by the container health check) |
 | `area version` | print the version and commit |
@@ -116,8 +188,10 @@ curl localhost:8080/services        # services, parameters and output keys
 curl localhost:8080/openapi.json    # the API description served by the server
 ```
 
-The other operations are described but not implemented: the public ones answer
-`501`, those that need a session answer `401`.
+With accounts enabled, `POST /accounts`, `POST /accounts/confirm`,
+`POST /sessions`, `GET /account`, and `DELETE /sessions/current` are also
+available. Protected routes return `401` without a valid session. The remaining
+workflow and subscription operations return `501` after authentication.
 
 ### API reference
 

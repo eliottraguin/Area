@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -17,12 +18,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
+	"github.com/eliottraguin/area/server/internal/platform/confirmation"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 	"github.com/eliottraguin/area/server/internal/worker"
@@ -88,8 +92,24 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	checker := health.NewChecker()
-	return serve(ctx, logger, "api", api.NewServer(checker, catalogue, logger).Handler())
+	server := api.NewServer(health.NewChecker(), catalogue, logger)
+	if url := os.Getenv("AREA_DATABASE_URL"); url != "" {
+		startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		pool, err := database.Open(startupCtx, url)
+		cancel()
+		if err != nil {
+			return errors.New("open runtime database for the API")
+		}
+		defer pool.Close()
+		enqueue, err := worker.NewConfirmationEnqueuer(pool)
+		if err != nil {
+			return err
+		}
+		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
+			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
+	}
+	return serve(ctx, logger, "api", server.Handler())
 }
 
 // runWorker works the job queue as the runtime role. It also serves GET
@@ -106,7 +126,22 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	client, err := worker.NewClient(pool, logger)
+	mailer, err := confirmationMailer()
+	if err != nil {
+		return err
+	}
+	key, err := confirmationKey(os.Getenv("AREA_CONFIRMATION_KEY"))
+	if err != nil {
+		return err
+	}
+	enqueue, err := worker.NewConfirmationEnqueuer(pool)
+	if err != nil {
+		return err
+	}
+	if err := identity.AdoptConfirmationDeliveries(ctx, pool, enqueue); err != nil {
+		return fmt.Errorf("adopt pending confirmation deliveries: %w", err)
+	}
+	client, err := worker.NewClient(pool, logger, key, mailer.Send)
 	if err != nil {
 		return err
 	}
@@ -170,6 +205,36 @@ func serve(ctx context.Context, logger *slog.Logger, name string, handler http.H
 		return err
 	}
 	return nil
+}
+
+func confirmationKey(value string) ([32]byte, error) {
+	var key [32]byte
+	raw, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || len(raw) != len(key) {
+		return key, errors.New("AREA_CONFIRMATION_KEY must be 32 bytes encoded in base64")
+	}
+	copy(key[:], raw)
+	return key, nil
+}
+
+func confirmationMailer() (confirmation.SMTP, error) {
+	mailer := confirmation.SMTP{
+		Address:  os.Getenv("AREA_SMTP_ADDR"),
+		From:     os.Getenv("AREA_SMTP_FROM"),
+		Username: os.Getenv("AREA_SMTP_USERNAME"),
+		Password: os.Getenv("AREA_SMTP_PASSWORD"),
+	}
+	if value := os.Getenv("AREA_SMTP_ALLOW_PLAINTEXT"); value != "" {
+		allowed, err := strconv.ParseBool(value)
+		if err != nil {
+			return confirmation.SMTP{}, errors.New("AREA_SMTP_ALLOW_PLAINTEXT must be true or false")
+		}
+		mailer.AllowPlaintext = allowed
+	}
+	if err := mailer.Validate(); err != nil {
+		return confirmation.SMTP{}, fmt.Errorf("configure confirmation mail: %w", err)
+	}
+	return mailer, nil
 }
 
 // healthURL turns the listen address into the URL of the local health
