@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/eliottraguin/area/server/internal/identity"
 )
 
@@ -15,9 +17,14 @@ func TestLocalAccountLifecycle(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	const email, password = "case@example.test", "a test password"
 
+	var delivery identity.ConfirmationDelivery
+	enqueue := func(_ context.Context, _ pgx.Tx, job identity.ConfirmationDelivery, _ time.Time) error {
+		delivery = job
+		return nil
+	}
 	var code string
 	var deliveries int
-	send := func(_ context.Context, address, confirmation string) error {
+	send := func(_ context.Context, address, confirmation string, _ time.Time) error {
 		if address != email || confirmation == "" {
 			t.Fatal("expected a confirmation code for the registered address")
 		}
@@ -25,13 +32,13 @@ func TestLocalAccountLifecycle(t *testing.T) {
 		code = confirmation
 		return nil
 	}
-	if err := identity.RegisterAccount(ctx, app, email, password, now); err != nil {
+	if err := identity.RegisterAccount(ctx, app, email, password, now, enqueue); err != nil {
 		t.Fatalf("register: %v", err)
 	}
-	if err := identity.RegisterAccount(ctx, app, "CASE@example.test", "another password", now); err != nil {
+	if err := identity.RegisterAccount(ctx, app, "CASE@example.test", "another password", now, enqueue); err != nil {
 		t.Fatalf("duplicate registration: %v", err)
 	}
-	if ok, err := identity.DeliverConfirmation(ctx, app, now, send); !ok || err != nil {
+	if err := identity.DeliverConfirmation(ctx, app, delivery, "641302", func() time.Time { return now }, send); err != nil {
 		t.Fatalf("deliver: %v", err)
 	}
 	if deliveries != 1 {
@@ -78,24 +85,29 @@ func TestExpiredAccountConfirmation(t *testing.T) {
 	_, _, app := migrated(t)
 	ctx := t.Context()
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	var delivery identity.ConfirmationDelivery
+	enqueue := func(_ context.Context, _ pgx.Tx, job identity.ConfirmationDelivery, _ time.Time) error {
+		delivery = job
+		return nil
+	}
 	var code string
 	const email, first, second = "expired@example.test", "first password", "second password"
-	send := func(_ context.Context, _, confirmation string) error { code = confirmation; return nil }
+	send := func(_ context.Context, _, confirmation string, _ time.Time) error { code = confirmation; return nil }
 	register := func(at time.Time, password string) {
 		t.Helper()
-		if err := identity.RegisterAccount(ctx, app, email, password, at); err != nil {
+		if err := identity.RegisterAccount(ctx, app, email, password, at, enqueue); err != nil {
 			t.Fatal(err)
 		}
 	}
 	deliver := func(at time.Time) {
 		t.Helper()
-		if ok, err := identity.DeliverConfirmation(ctx, app, at, send); !ok || err != nil {
-			t.Fatalf("deliver: %t, %v", ok, err)
+		if err := identity.DeliverConfirmation(ctx, app, delivery, "641302", func() time.Time { return at }, send); err != nil {
+			t.Fatalf("deliver: %v", err)
 		}
 	}
 	register(now, first)
 	offline := errors.New("relay unavailable")
-	if _, err := identity.DeliverConfirmation(ctx, app, now, func(context.Context, string, string) error { return offline }); !errors.Is(err, offline) {
+	if err := identity.DeliverConfirmation(ctx, app, delivery, "641302", func() time.Time { return now }, func(context.Context, string, string, time.Time) error { return offline }); err == nil || errors.Is(err, offline) {
 		t.Fatalf("SMTP failure: %v", err)
 	}
 	now = now.Add(time.Minute)
@@ -104,6 +116,14 @@ func TestExpiredAccountConfirmation(t *testing.T) {
 	for range 3 {
 		if err := identity.ConfirmAccount(ctx, app, email, code, second, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
 			t.Fatalf("mismatched registration: %v", err)
+		}
+	}
+	if got := scalar[int](t, app, `SELECT failed_attempts FROM account_confirmations`); got != 0 {
+		t.Fatalf("failed attempts after wrong passwords: %d", got)
+	}
+	for range 3 {
+		if err := identity.ConfirmAccount(ctx, app, email, "000000", first, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
+			t.Fatalf("wrong code: %v", err)
 		}
 	}
 	if err := identity.ConfirmAccount(ctx, app, email, code, first, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
@@ -135,5 +155,58 @@ func TestExpiredAccountConfirmation(t *testing.T) {
 	}
 	if _, err := identity.CreateSession(ctx, app, email, first, now); !errors.Is(err, identity.ErrInvalidCredentials) {
 		t.Fatalf("superseded password: %v", err)
+	}
+}
+
+func TestConfirmationRemainsUsableIfDeliveryAcknowledgementFails(t *testing.T) {
+	_, _, app := migrated(t)
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	const email, password, code = "accepted@example.test", "a disposable password", "641302"
+	var delivery identity.ConfirmationDelivery
+	enqueue := func(_ context.Context, _ pgx.Tx, job identity.ConfirmationDelivery, _ time.Time) error {
+		delivery = job
+		return nil
+	}
+	if err := identity.RegisterAccount(ctx, app, email, password, now, enqueue); err != nil {
+		t.Fatal(err)
+	}
+	first, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var initialExpiry time.Time
+	err := identity.DeliverConfirmation(first, app, delivery, code, func() time.Time { return now },
+		func(ctx context.Context, address, sentCode string, expiresAt time.Time) error {
+			if address != email || sentCode != code {
+				t.Fatal("wrong confirmation message")
+			}
+			initialExpiry = expiresAt
+			// While the relay call is in progress, another session must be
+			// able to lock the row and see the precommitted confirmation.
+			var userID string
+			if err := app.QueryRow(ctx, `
+				SELECT user_id::text FROM account_confirmations WHERE token_hash IS NOT NULL FOR UPDATE NOWAIT
+			`).Scan(&userID); err != nil || userID != delivery.UserID {
+				t.Fatalf("confirmation locked during SMTP: %v", err)
+			}
+			cancel() // SMTP accepted the message, but the acknowledgement cannot commit.
+			return nil
+		})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("delivery acknowledgement: %v", err)
+	}
+
+	later := now.Add(time.Minute)
+	err = identity.DeliverConfirmation(ctx, app, delivery, code, func() time.Time { return later },
+		func(_ context.Context, address, sentCode string, expiresAt time.Time) error {
+			if address != email || sentCode != code || !expiresAt.Equal(initialExpiry) {
+				t.Fatal("retry changed the confirmation")
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := identity.ConfirmAccount(ctx, app, email, code, password, func() time.Time { return later }); err != nil {
+		t.Fatalf("confirm with the code from the first email: %v", err)
 	}
 }
