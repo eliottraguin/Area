@@ -7,38 +7,39 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/go-chi/httprate"
 )
 
 const (
 	accountRequestLimit = 10
-	accountRateWindow   = time.Minute
 	maxAccountRateKeys  = 4096
+	accountRateWindow   = time.Minute
 )
 
-type accountRateKey struct {
-	route   string
-	address netip.Addr
+// accountRateKeys caps the number of new counters the library may allocate
+// in a window. A full table still accepts requests from already known keys.
+type accountRateKeys struct {
+	mu    sync.Mutex
+	reset time.Time
+	keys  map[string]struct{}
+	max   int
 }
 
-// A shared fixed window bounds both request counts and memory use per API process.
-type accountRateLimit struct {
-	mu     sync.Mutex
-	reset  time.Time
-	counts map[accountRateKey]int
-}
-
-func (l *accountRateLimit) retryAfter(key accountRateKey, now time.Time) time.Duration {
+func (l *accountRateKeys) retryAfter(key string, now time.Time) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if !now.Before(l.reset) {
-		clear(l.counts)
+		clear(l.keys)
 		l.reset = now.Add(accountRateWindow)
 	}
-	count := l.counts[key]
-	if count >= accountRequestLimit || (count == 0 && len(l.counts) >= maxAccountRateKeys) {
+	if _, exists := l.keys[key]; exists {
+		return 0
+	}
+	if len(l.keys) >= l.max {
 		return l.reset.Sub(now)
 	}
-	l.counts[key] = count + 1
+	l.keys[key] = struct{}{}
 	return 0
 }
 
@@ -63,17 +64,30 @@ func (s *Server) accountClientAddress(r *http.Request) netip.Addr {
 	return addr.Unmap()
 }
 
+func (s *Server) newAccountRateLimiter() *httprate.RateLimiter {
+	return httprate.NewRateLimiter(accountRequestLimit, accountRateWindow,
+		httprate.WithLimitHandler(func(w http.ResponseWriter, _ *http.Request) {
+			s.writeProblem(w, http.StatusTooManyRequests, http.StatusText(http.StatusTooManyRequests), "")
+		}),
+	)
+}
+
 func (s *Server) accountRateExceeded(w http.ResponseWriter, r *http.Request, route string) bool {
-	if s.accounts == nil || r.Method != http.MethodPost || (route != "/accounts" && route != "/sessions") {
+	if s.accounts == nil || r.Method != http.MethodPost {
 		return false
 	}
-	key := accountRateKey{route: route, address: s.accountClientAddress(r)}
-	wait := s.accounts.rate.retryAfter(key, time.Now())
-	if wait == 0 {
+	switch route {
+	case "/accounts", "/accounts/confirm", "/sessions":
+		address := httprate.CanonicalizeIP(s.accountClientAddress(r).WithZone("").String())
+		key := route + " " + address
+		if wait := s.accounts.rateKeys.retryAfter(key, time.Now()); wait > 0 {
+			seconds := int((wait + time.Second - 1) / time.Second)
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+			s.writeProblem(w, http.StatusTooManyRequests, http.StatusText(http.StatusTooManyRequests), "")
+			return true
+		}
+		return s.accounts.rate.RespondOnLimit(w, r, key)
+	default:
 		return false
 	}
-	seconds := int((wait + time.Second - 1) / time.Second)
-	w.Header().Set("Retry-After", strconv.Itoa(seconds))
-	s.writeProblem(w, http.StatusTooManyRequests, http.StatusText(http.StatusTooManyRequests), "")
-	return true
 }
