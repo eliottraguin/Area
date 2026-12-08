@@ -78,9 +78,6 @@ services:
       AREA_HTTP_ADDR: :8080
       AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
       AREA_TRUST_PROXY_HEADERS: "true"
-      AREA_SMTP_ADDR: mailpit:1025
-      AREA_SMTP_FROM: area@example.test
-      AREA_SMTP_ALLOW_PLAINTEXT: "true"
     # Reaches the database on backend, and is reached by Caddy on edge.
     networks: [backend, edge]
     depends_on:
@@ -95,6 +92,11 @@ services:
       # Health endpoint for `area healthcheck`; never published.
       AREA_HTTP_ADDR: :8081
       AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
+      # This public fallback is for the local Mailpit stack only.
+      AREA_CONFIRMATION_KEY: ${AREA_CONFIRMATION_KEY:-QVJFQSBwdWJsaWMgQ29tcG9zZSBmaXh0dXJlIG9ubHk=}
+      AREA_SMTP_ADDR: mailpit:1025
+      AREA_SMTP_FROM: area@example.test
+      AREA_SMTP_ALLOW_PLAINTEXT: "true"
     # Longer than the worker's own 10s job drain.
     stop_grace_period: 25s
     depends_on:
