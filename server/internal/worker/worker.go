@@ -1,8 +1,7 @@
 // Package worker runs the River job queue: the background process that
 // executes workflow runs without any client being open.
 //
-// Only a no-op job is registered for now; River refuses to start a client
-// with an empty Workers bundle. The workflow jobs replace it as they land.
+// The worker also delivers local account confirmation mail.
 package worker
 
 import (
@@ -44,12 +43,16 @@ func (w *noopWorker) Work(_ context.Context, job *river.Job[NoopArgs]) error {
 
 // NewClient returns a River client that works the default queue with the
 // registered jobs, over the runtime role's pool.
-func NewClient(pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &noopWorker{logger: logger})
+	river.AddWorker(workers, &confirmationWorker{pool: pool, key: key, send: send})
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Logger:  logger,
-		Queues:  map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: DefaultMaxWorkers}},
+		Logger: logger,
+		Queues: map[string]river.QueueConfig{
+			river.QueueDefault: {MaxWorkers: DefaultMaxWorkers},
+			confirmationQueue:  {MaxWorkers: 2},
+		},
 		Workers: workers,
 	})
 	if err != nil {
