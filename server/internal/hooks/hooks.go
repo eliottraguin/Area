@@ -3,8 +3,14 @@
 //
 // The caller is trusted: a webhook handler verifies the provider's signature
 // before calling Accept. A nil error means the transaction committed, so the
-// caller may then acknowledge the delivery; on any error nothing was stored
-// and the occurrence must be delivered or polled again.
+// caller may then acknowledge the delivery. After an error it must not, and the
+// occurrence must be delivered or polled again.
+//
+// An error before the commit stored nothing. An error from the commit itself is
+// uncertain: PostgreSQL may have committed and the answer been lost. Retrying is
+// safe either way, since a stored occurrence comes back as a duplicate. A poller
+// must read Cursor again first: if the commit went through, the cursor has moved
+// and AcceptPoll with the old value returns ErrStaleCursor.
 package hooks
 
 import (

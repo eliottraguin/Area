@@ -100,7 +100,13 @@ they do not know, which is how older rows are read after a node type grows.
 Polling and webhooks go through `internal/hooks`. In one transaction it
 checks that the workflow is enabled, inserts the event, its run and the River
 job (`InsertTx`), and for a poll moves the cursor. The delivery is
-acknowledged after the commit only; after any error nothing is stored.
+acknowledged after a successful commit only; after an error it is delivered or
+polled again.
+
+An error before the commit stores nothing. An error from the commit itself is
+uncertain: PostgreSQL may have committed and the answer been lost. Retrying is
+safe, as a stored occurrence is a duplicate. A poller reads the cursor again
+first, otherwise a commit that went through makes it get `ErrStaleCursor`.
 
 - The same occurrence delivered again creates nothing.
 - A disabled workflow accepts no occurrence. Runs accepted before it was
