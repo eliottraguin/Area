@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -93,10 +94,6 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 	}
 	server := api.NewServer(health.NewChecker(), catalogue, logger)
 	if url := os.Getenv("AREA_DATABASE_URL"); url != "" {
-		mailer, err := confirmationMailer()
-		if err != nil {
-			return err
-		}
 		startupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		pool, err := database.Open(startupCtx, url)
 		cancel()
@@ -104,13 +101,13 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 			return errors.New("open runtime database for the API")
 		}
 		defer pool.Close()
+		enqueue, err := worker.NewConfirmationEnqueuer(pool)
+		if err != nil {
+			return err
+		}
 		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool).
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
-		deliveryCtx, stopDelivery := context.WithCancel(ctx)
-		done := make(chan struct{})
-		go func() { defer close(done); identity.RunConfirmationDelivery(deliveryCtx, pool, mailer.Send, logger) }()
-		defer func() { stopDelivery(); <-done }()
 	}
 	return serve(ctx, logger, "api", server.Handler())
 }
@@ -129,7 +126,22 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	client, err := worker.NewClient(pool, logger)
+	mailer, err := confirmationMailer()
+	if err != nil {
+		return err
+	}
+	key, err := confirmationKey(os.Getenv("AREA_CONFIRMATION_KEY"))
+	if err != nil {
+		return err
+	}
+	enqueue, err := worker.NewConfirmationEnqueuer(pool)
+	if err != nil {
+		return err
+	}
+	if err := identity.AdoptConfirmationDeliveries(ctx, pool, enqueue); err != nil {
+		return fmt.Errorf("adopt pending confirmation deliveries: %w", err)
+	}
+	client, err := worker.NewClient(pool, logger, key, mailer.Send)
 	if err != nil {
 		return err
 	}
@@ -193,6 +205,16 @@ func serve(ctx context.Context, logger *slog.Logger, name string, handler http.H
 		return err
 	}
 	return nil
+}
+
+func confirmationKey(value string) ([32]byte, error) {
+	var key [32]byte
+	raw, err := base64.StdEncoding.DecodeString(value)
+	if err != nil || len(raw) != len(key) {
+		return key, errors.New("AREA_CONFIRMATION_KEY must be 32 bytes encoded in base64")
+	}
+	copy(key[:], raw)
+	return key, nil
 }
 
 func confirmationMailer() (confirmation.SMTP, error) {
