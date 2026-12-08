@@ -3,6 +3,7 @@ package hooks_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"sync"
@@ -213,5 +214,105 @@ func TestFailedTransactionLeavesNothing(t *testing.T) {
 			}
 			wantStored(t, e.app, 1)
 		})
+	}
+}
+
+func TestPollingCursor(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	workflowID := enabledWorkflow(t, e.app)
+	s := service(t, e.app)
+
+	wantCursor := func(want string) {
+		t.Helper()
+		got, err := service(t, open(t, e.runtimeURL)).Cursor(ctx, workflowID)
+		if err != nil || got != want {
+			t.Errorf("cursor = %q, %v; want %q", got, err, want)
+		}
+	}
+	wantCursor("")
+
+	if _, err := s.AcceptPoll(ctx, workflowID, "", "c1", []hooks.Occurrence{occurrence("a"), occurrence("b")}); err != nil {
+		t.Fatal(err)
+	}
+	wantCursor("c1")
+
+	// Overlapping pages repeat an occurrence.
+	receipts, err := s.AcceptPoll(ctx, workflowID, "c1", "c2", []hooks.Occurrence{occurrence("b"), occurrence("c")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !receipts[0].Duplicate || receipts[1].Duplicate {
+		t.Errorf("receipts = %+v, want the first only to be a duplicate", receipts)
+	}
+	wantCursor("c2")
+
+	// A poll without news still moves on.
+	if _, err := s.AcceptPoll(ctx, workflowID, "c2", "c3", nil); err != nil {
+		t.Fatal(err)
+	}
+	wantCursor("c3")
+
+	// A slow poller that started from c1 stores nothing.
+	_, err = s.AcceptPoll(ctx, workflowID, "c1", "c2", []hooks.Occurrence{occurrence("d")})
+	if !errors.Is(err, hooks.ErrStaleCursor) {
+		t.Errorf("stale poll: %v, want ErrStaleCursor", err)
+	}
+	wantCursor("c3")
+	wantStored(t, e.app, 3)
+}
+
+func TestRejectedOccurrencesStoreNothing(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	workflowID := enabledWorkflow(t, e.app)
+	disabled := enabledWorkflow(t, e.app)
+	mustExec(t, e.app, `UPDATE workflows SET enabled = false WHERE id = $1`, disabled)
+	s := service(t, e.app)
+
+	cases := []struct {
+		name     string
+		workflow string
+		o        hooks.Occurrence
+		want     error
+	}{
+		{"disabled workflow", disabled, occurrence("a"), hooks.ErrWorkflowInactive},
+		{"unknown workflow", "019a0000-0000-7000-8000-000000000000", occurrence("a"), hooks.ErrWorkflowInactive},
+		{"blank identifier", workflowID, occurrence("  "), hooks.ErrInvalidOccurrence},
+		{"array payload", workflowID, hooks.Occurrence{ExternalID: "a", Payload: json.RawMessage(`[1]`)}, hooks.ErrInvalidOccurrence},
+		{"null payload", workflowID, hooks.Occurrence{ExternalID: "a", Payload: json.RawMessage(`null`)}, hooks.ErrInvalidOccurrence},
+		{"NUL in the identifier", workflowID, occurrence("a\x00"), hooks.ErrInvalidOccurrence},
+		{"broken payload", workflowID, hooks.Occurrence{ExternalID: "a", Payload: json.RawMessage(`{`)}, hooks.ErrInvalidOccurrence},
+	}
+	for _, c := range cases {
+		if _, err := s.Accept(ctx, c.workflow, c.o); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	if _, err := s.AcceptPoll(ctx, workflowID, "", "", nil); !errors.Is(err, hooks.ErrInvalidOccurrence) {
+		t.Errorf("empty cursor: %v, want ErrInvalidOccurrence", err)
+	}
+	wantStored(t, e.app, 0)
+}
+
+// A character jsonb refuses must not block the poll that carries it.
+func TestUnstorableCharactersDoNotBlockThePoll(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	workflowID := enabledWorkflow(t, e.app)
+	s := service(t, e.app)
+
+	payload := "{\"k\\u0000\":[\"a\\u0000b\"],\"lone\":\"\\ud800\",\"raw\":\"\xff\",\"big\":9007199254740993}"
+	poll := []hooks.Occurrence{{ExternalID: "a", Payload: json.RawMessage(payload)}, occurrence("b")}
+	if _, err := s.AcceptPoll(ctx, workflowID, "", "c1", poll); err != nil {
+		t.Fatal(err)
+	}
+	wantStored(t, e.app, 2)
+
+	ok := scalar[bool](t, e.app, `
+		SELECT payload = '{"k":["ab"],"lone":"\uFFFD","raw":"\uFFFD","big":9007199254740993}'::jsonb
+		FROM hook_events WHERE external_id = 'a'`)
+	if !ok {
+		t.Errorf("stored payload = %s", scalar[string](t, e.app, `SELECT payload::text FROM hook_events WHERE external_id = 'a'`))
 	}
 }
