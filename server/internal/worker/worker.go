@@ -48,7 +48,9 @@ func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(
 	river.AddWorker(workers, &noopWorker{logger: logger})
 	river.AddWorker(workers, &confirmationWorker{pool: pool, key: key, send: send})
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Logger: logger,
+		JobTimeout:           time.Minute,
+		RescueStuckJobsAfter: 5 * time.Minute,
+		Logger:               logger,
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault: {MaxWorkers: DefaultMaxWorkers},
 			confirmationQueue:  {MaxWorkers: 2},
