@@ -1,38 +1,20 @@
 package api
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
-func TestAccountRateLimit(t *testing.T) {
-	limiter := accountRateLimit{counts: make(map[accountRateKey]int)}
-	now := time.Now()
-	key := accountRateKey{route: "/sessions", address: netip.MustParseAddr("192.0.2.1")}
-	for range accountRequestLimit {
-		if wait := limiter.retryAfter(key, now); wait != 0 {
-			t.Fatalf("request within limit rejected for %s", wait)
-		}
-	}
-	if wait := limiter.retryAfter(key, now); wait != accountRateWindow {
-		t.Fatalf("retry delay = %s, want %s", wait, accountRateWindow)
-	}
-	if wait := limiter.retryAfter(key, now.Add(accountRateWindow)); wait != 0 {
-		t.Fatalf("new window rejected for %s", wait)
-	}
-}
-
 func TestAccountRateLimitHTTP(t *testing.T) {
-	for _, path := range []string{"/accounts", "/sessions"} {
+	for _, path := range []string{"/accounts", "/accounts/confirm", "/sessions"} {
 		t.Run(path, func(t *testing.T) {
-			server := NewServer(health.NewChecker(), nil, slog.New(slog.DiscardHandler)).WithAccounts(nil)
+			server := NewServer(health.NewChecker(), nil, slog.New(slog.DiscardHandler)).WithAccounts(nil, nil)
 			handler := server.Handler()
 			// Malformed requests exercise the route middleware without a database.
 			send := func(address, header string) *httptest.ResponseRecorder {
@@ -64,5 +46,20 @@ func TestAccountRateLimitHTTP(t *testing.T) {
 				t.Fatalf("trusted proxy client status = %d", got)
 			}
 		})
+	}
+}
+
+func TestAccountRateLimitCapsDistinctClients(t *testing.T) {
+	server := NewServer(health.NewChecker(), nil, slog.New(slog.DiscardHandler)).WithAccounts(nil, nil)
+	server.accounts.rateKeys.max = 2
+	handler := server.Handler()
+	for i, want := range []int{http.StatusBadRequest, http.StatusBadRequest, http.StatusTooManyRequests, http.StatusBadRequest} {
+		req := httptest.NewRequest(http.MethodPost, "/accounts", nil)
+		req.RemoteAddr = fmt.Sprintf("192.0.2.%d:8000", i%3+1)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != want {
+			t.Fatalf("client %d: status = %d, want %d", i+1, res.Code, want)
+		}
 	}
 }
