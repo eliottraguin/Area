@@ -83,10 +83,11 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
-| `AREA_SMTP_ADDR` | server (`api`) | none | SMTP relay in `host:port` form, required when accounts are enabled |
-| `AREA_SMTP_FROM` | server (`api`) | none | sender address authorized by the relay |
-| `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | server (`api`) | none | optional pair for relay authentication over TLS |
-| `AREA_SMTP_ALLOW_PLAINTEXT` | server (`api`) | `false` | allows a local test relay without STARTTLS |
+| `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
+| `AREA_SMTP_ADDR` | server (`worker`) | none | SMTP relay in `host:port` form, required to start the worker |
+| `AREA_SMTP_FROM` | server (`worker`) | none | sender address authorized by the relay |
+| `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | server (`worker`) | none | optional pair for relay authentication over TLS |
+| `AREA_SMTP_ALLOW_PLAINTEXT` | server (`worker`) | `false` | allows a local test relay without STARTTLS |
 | `EXPO_PUBLIC_API_URL` | mobile (at bundle time) | `http://10.0.2.2:8080` | server address used by the app (10.0.2.2 is the host seen from the Android emulator); `http://10.0.2.2:8000/api` against the Compose stack |
 | `POSTGRES_PASSWORD`, `AREA_MIGRATE_PASSWORD`, `AREA_APP_PASSWORD` | Compose | none | passwords of the superuser and the two roles of the Compose stack; Compose builds the database URLs from them |
 | `AREA_WEB_PORT` | Compose | `8000` | host port of the web entry point |
@@ -112,20 +113,32 @@ the API can still serve health, version, discovery, and the API reference.
 Docker Compose starts Mailpit for local confirmation mail. Open its inbox at
 `http://127.0.0.1:8025`. For a server running outside Compose, start Mailpit
 and bind it to loopback.
-Point `AREA_SMTP_ADDR` at its SMTP port (typically `127.0.0.1:1025`), use
-`area@example.test` as the sender and set `AREA_SMTP_ALLOW_PLAINTEXT=true`.
-Register an account, read the confirmation code in the catcher's inbox, and send
-it to `POST /accounts/confirm`. In deployment, configure a relay that supports
-STARTTLS, leave plaintext disabled, and use an authorized sender. Supply any
-relay credentials through the server environment. Confirmation codes contain
-six digits, expire after 30 minutes, and work once. Submit the registration password, email, and
-code to `POST /accounts/confirm`. Three incorrect attempts invalidate the code.
-After the 30-minute window, register again to request a replacement. A pending
-delivery is stored in PostgreSQL. The API retries SMTP failures after one minute
-until the request expires. Each API process admits four concurrent password
-operations and returns HTTP 503 when all four slots are busy. Registration
-and sign-in each allow ten requests per minute per client address per API
-process. HTTP 429 includes the number of seconds to wait in `Retry-After`.
+Start a separate `area worker` process, with `AREA_HTTP_ADDR=:8081` so it can
+run alongside the API. Point the worker’s `AREA_SMTP_ADDR` at the SMTP port
+(typically `127.0.0.1:1025`), use `area@example.test` as the sender and set
+`AREA_SMTP_ALLOW_PLAINTEXT=true`.
+
+Set `AREA_CONFIRMATION_KEY` to a secret generated with `openssl rand -base64 32`.
+Keep the key stable across worker restarts and replicas. Rotate after pending
+deliveries have expired. The bundled Compose stack provides a public fallback
+key for Mailpit. In deployment, set your own key, use an authorized sender and a
+relay that supports STARTTLS, and leave plaintext disabled.
+
+The API queues each delivery in River in the same PostgreSQL transaction as
+registration. The worker stores the hash before contacting SMTP. A code is
+valid for 30 minutes from the first send attempt, and each retry keeps the same
+code and expiry. The email displays the expiry in UTC. Read the six-digit code
+in the inbox and submit it with the account email and registration password to
+`POST /accounts/confirm`. Three incorrect codes with the correct password
+invalidate the code. After the 30-minute window, register again to request a
+replacement.
+
+Each API process runs up to four concurrent password derivations and returns
+HTTP 503 when all four slots are busy. Registration, confirmation and sign-in
+each allow ten requests per minute per client address per API process. The
+three endpoints can add up to 4,096 client and route combinations per minute
+per process to bound the number of rate limit counters. HTTP 429 includes the number of
+seconds to wait in `Retry-After`.
 
 ```sh
 curl -X POST http://localhost:8080/accounts/confirm \
