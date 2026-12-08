@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,7 +41,8 @@ type Occurrence struct {
 	// ExternalID is the provider's identifier of the occurrence. It must be
 	// the same on every delivery: it is what deduplicates them.
 	ExternalID string
-	// Payload is the JSON object the workflow's templates read.
+	// Payload is the JSON object the workflow's templates read. Characters
+	// that PostgreSQL cannot store are removed or replaced.
 	Payload json.RawMessage
 	// OccurredAt is the provider's time, zero when it gives none.
 	OccurredAt time.Time
@@ -109,10 +111,13 @@ func (s *Service) AcceptPoll(ctx context.Context, workflowID, previous, next str
 type cursorMove struct{ previous, next string }
 
 func (s *Service) accept(ctx context.Context, workflowID string, occurrences []Occurrence, move *cursorMove) ([]Receipt, error) {
-	for _, o := range occurrences {
-		if err := o.validate(); err != nil {
+	cleaned := make([]Occurrence, len(occurrences))
+	for i, o := range occurrences {
+		c, err := o.clean()
+		if err != nil {
 			return nil, err
 		}
+		cleaned[i] = c
 	}
 
 	tx, err := s.pool.Begin(ctx)
@@ -129,8 +134,8 @@ func (s *Service) accept(ctx context.Context, workflowID string, occurrences []O
 		return nil, ErrWorkflowInactive
 	}
 
-	receipts := make([]Receipt, 0, len(occurrences))
-	for _, o := range occurrences {
+	receipts := make([]Receipt, 0, len(cleaned))
+	for _, o := range cleaned {
 		receipt, err := s.store(ctx, tx, workflowID, o)
 		if err != nil {
 			return nil, err
@@ -203,12 +208,48 @@ func moveCursor(ctx context.Context, tx pgx.Tx, workflowID string, move cursorMo
 	return nil
 }
 
-func (o Occurrence) validate() error {
+// clean checks the occurrence and makes its payload storable. A poll is one
+// transaction: a payload PostgreSQL refuses would be fetched and refused again
+// forever, and the cursor would never move.
+func (o Occurrence) clean() (Occurrence, error) {
 	if strings.TrimSpace(o.ExternalID) == "" {
-		return fmt.Errorf("%w: empty external identifier", ErrInvalidOccurrence)
+		return o, fmt.Errorf("%w: empty external identifier", ErrInvalidOccurrence)
 	}
-	if !json.Valid(o.Payload) || !bytes.HasPrefix(bytes.TrimSpace(o.Payload), []byte("{")) {
-		return fmt.Errorf("%w: payload is not a JSON object", ErrInvalidOccurrence)
+	// Not repaired: changing it could merge two different occurrences.
+	if !utf8.ValidString(o.ExternalID) || strings.ContainsRune(o.ExternalID, 0) {
+		return o, fmt.Errorf("%w: unstorable external identifier", ErrInvalidOccurrence)
 	}
-	return nil
+
+	// Decoding replaces invalid UTF-8 and lone surrogates with U+FFFD.
+	decoder := json.NewDecoder(bytes.NewReader(o.Payload))
+	decoder.UseNumber()
+	var object map[string]any
+	if !json.Valid(o.Payload) || decoder.Decode(&object) != nil || object == nil {
+		return o, fmt.Errorf("%w: payload is not a JSON object", ErrInvalidOccurrence)
+	}
+	payload, err := json.Marshal(withoutNUL(object))
+	if err != nil {
+		return o, fmt.Errorf("%w: %w", ErrInvalidOccurrence, err)
+	}
+	o.Payload = payload
+	return o, nil
+}
+
+// withoutNUL removes U+0000, which jsonb rejects, from every key and string.
+func withoutNUL(value any) any {
+	switch v := value.(type) {
+	case string:
+		return strings.ReplaceAll(v, "\x00", "")
+	case []any:
+		for i := range v {
+			v[i] = withoutNUL(v[i])
+		}
+	case map[string]any:
+		object := make(map[string]any, len(v))
+		for key, item := range v {
+			object[strings.ReplaceAll(key, "\x00", "")] = withoutNUL(item)
+		}
+		return object
+	}
+	return value
 }
