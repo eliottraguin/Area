@@ -547,6 +547,8 @@ paths:
           description: The request is accepted without revealing whether the address is registered. A confirmation message is sent for a new account or a registration retried after the confirmation window expires.
         "422":
           $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/AccountRateLimit"
         "503":
           $ref: "#/components/responses/PasswordCapacity"
         default:
@@ -618,6 +620,8 @@ paths:
                 $ref: "#/components/schemas/Session"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/AccountRateLimit"
         "503":
           $ref: "#/components/responses/PasswordCapacity"
         default:
@@ -705,6 +709,19 @@ components:
                     message: "New bug: {{ issue.url }}"
               else: []
   responses:
+    AccountRateLimit:
+      description: Too many requests from this client address.
+      headers:
+        Retry-After:
+          description: Seconds until the next request window.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
     PasswordCapacity:
       description: Password processing capacity is full. Retry later.
       content:

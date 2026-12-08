@@ -51,16 +51,22 @@ Check that the server answers:
 curl localhost:8080/version
 ```
 
-Run the production images instead:
+Run the whole stack (Caddy, API, worker, PostgreSQL) from the production
+images instead:
 
 ```sh
-docker build -t area-server:local server/
-docker build -t area-web:local -f web/Dockerfile .
-docker network create area
-docker run -d --name api --network area area-server:local
-docker run -d --name web --network area -p 8000:80 area-web:local
-# http://localhost:8000
+cp .env.example .env                    # then replace the change-me passwords
+docker compose up --build --wait        # migrations first, then api, worker and web
 ```
+
+| URL | What |
+| --- | --- |
+| http://localhost:8000 | web client |
+| http://localhost:8000/api/health | API, through Caddy |
+| http://10.0.2.2:8000/api | same API from the Android emulator |
+
+If startup fails, `docker compose logs migrate` shows why. Details are in
+[Run the stack with Docker Compose](docs/guides/building.md#run-the-stack-with-docker-compose).
 
 ## Common commands
 
@@ -79,7 +85,7 @@ docker run -d --name web --network area -p 8000:80 area-web:local
 | Path | Content |
 | --- | --- |
 | [`api/openapi.yaml`](api/openapi.yaml) | the API contract, written before the code; server and client code are generated from it |
-| [`server/`](server/) | Go application server (`area api`; `area worker` to come) |
+| [`server/`](server/) | Go application server (`area api`, `area worker`, `area migrate up`) |
 | [`web/`](web/) | React (Vite) web client, served by Caddy in the `area-web` image |
 | [`mobile/`](mobile/) | Expo Android client |
 | [`api/fixtures/`](api/fixtures/) | example responses for client development, checked against the contract |

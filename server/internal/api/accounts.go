@@ -15,11 +15,12 @@ import (
 type accountAccess struct {
 	pool  *pgxpool.Pool
 	slots chan struct{}
+	rate  accountRateLimit
 }
 
 // WithAccounts enables local accounts and sessions before constructing the handler.
 func (s *Server) WithAccounts(pool *pgxpool.Pool) *Server {
-	s.accounts = &accountAccess{pool: pool, slots: make(chan struct{}, 4)}
+	s.accounts = &accountAccess{pool: pool, slots: make(chan struct{}, 4), rate: accountRateLimit{counts: make(map[accountRateKey]int)}}
 	return s
 }
 
@@ -92,7 +93,7 @@ func (s *Server) ConfirmAccount(ctx context.Context, req ConfirmAccountRequestOb
 		return ConfirmAccount503ApplicationProblemPlusJSONResponse{passwordCapacity()}, nil
 	}
 	defer s.accounts.release()
-	err := identity.ConfirmAccount(ctx, s.accounts.pool, req.Body.Email, req.Body.Code, req.Body.Password, time.Now().UTC())
+	err := identity.ConfirmAccount(ctx, s.accounts.pool, req.Body.Email, req.Body.Code, req.Body.Password, time.Now)
 	if errors.Is(err, identity.ErrInvalidConfirmation) {
 		return ConfirmAccount422ApplicationProblemPlusJSONResponse{invalidField("code", "invalid_confirmation")}, nil
 	}

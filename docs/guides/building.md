@@ -13,7 +13,8 @@ The Android application is built in a container too, see the
 
 - [Build the server binary](#build-the-server-binary)
 - [Build the images](#build-the-images)
-- [Run the images together](#run-the-images-together)
+- [Run the stack with Docker Compose](#run-the-stack-with-docker-compose)
+- [Run the images without Compose](#run-the-images-without-compose)
 - [Use the published images](#use-the-published-images)
 - [What the images guarantee](#what-the-images-guarantee)
 
@@ -60,11 +61,81 @@ Neither image receives a secret at build time: `.dockerignore` excludes `.env`
 files and keys, and configuration comes from the environment when the
 container starts.
 
-## Run the images together
+## Run the stack with Docker Compose
 
-The web container forwards `/api` to the host name `api` on port 8080
-(`API_UPSTREAM`), so the server container must be called `api` on a shared
-network:
+[`compose.yaml`](../../compose.yaml), at the repository root, runs the same
+process boundaries as the deployment: Caddy in front, one Go image started in
+three roles, and PostgreSQL 18.
+
+```sh
+cp .env.example .env              # then replace the three change-me passwords
+docker compose up --build --wait  # returns once every service is healthy
+docker compose ps
+```
+
+| URL | What |
+| --- | --- |
+| http://localhost:8000 | the web client, served by Caddy |
+| http://localhost:8000/api | the API, through Caddy (`/api` is stripped): `/api/health`, `/api/version` |
+| http://10.0.2.2:8000/api | the same API from the Android emulator |
+| http://127.0.0.1:8025 | the local Mailpit inbox (`AREA_MAILPIT_PORT`) |
+
+The web and Android clients reach the same API through Caddy
+(`AREA_WEB_PORT`, default 8000). Mailpit publishes its inbox on loopback.
+The database and worker stay on the `backend` network. For deployment,
+configure the API with an authorized SMTP sender and a relay that supports
+STARTTLS. See [confirmation mail](development.md#local-accounts-and-confirmation-mail).
+
+| Service | Role | Network |
+| --- | --- | --- |
+| `db` | PostgreSQL 18, data in the `pgdata` volume. On the first start of an empty volume, [`deploy/postgres/init/10-roles.sh`](../../deploy/postgres/init/10-roles.sh) creates the `area` database and the `area_migrate` and `area_app` roles | backend |
+| `migrate` | `area migrate up` as `area_migrate`, then exits. The only service that receives the migrate credentials | backend |
+| `api` | `area api` as `area_app` | backend, edge |
+| `worker` | `area worker` as `area_app`: the River job queue. Its `/health` on `:8081` is only for the container health check | backend |
+| `web` | Caddy: the static web client, and `/api` forwarded to `api:8080` | edge |
+
+### Startup order and diagnosis
+
+`db` healthy → `migrate` exits 0 → `api` and `worker` healthy → `web`.
+If the migration fails, `api` and `worker` never start, so no process
+serves an incompatible schema, and `up --wait` fails with
+`service "migrate" didn't complete successfully`. To see why:
+
+```sh
+docker compose ps -a              # migrate: Exited (1); api, worker, web: Created
+docker compose logs migrate       # the failing migration and the SQL error
+```
+
+On every start, `migrate` runs again and logs `schema already up to date`
+when there is nothing to apply.
+
+Stop, keeping the data, or delete everything:
+
+```sh
+docker compose stop               # `docker compose up --wait` starts again on the same volume
+docker compose down -v            # also deletes the database volume
+```
+
+The roles' passwords are set when the volume is first initialised. After
+changing them in `.env`, run `docker compose down -v` (this loses the data)
+or change them with `ALTER ROLE`.
+
+### Smoke test
+
+[`scripts/compose-smoke.sh`](../../scripts/compose-smoke.sh) checks a cold
+start, a stop and start on the same volume, and a failing migration (it
+pre-creates a table the first migration needs). It runs
+`docker compose down -v`, so never point it at data you want to keep.
+
+```sh
+scripts/compose-smoke.sh
+```
+
+## Run the images without Compose
+
+To check an image on its own, without the database: the web container
+forwards `/api` to the host name `api` on port 8080 (`API_UPSTREAM`), so the
+server container must be called `api` on a shared network:
 
 ```sh
 docker network create area
@@ -91,12 +162,9 @@ Runtime configuration, passed with `-e`:
 
 | Variable | Container | Default |
 | --- | --- | --- |
-| `AREA_HTTP_ADDR` | `api` | `:8080` |
+| `AREA_HTTP_ADDR` | `api`, `worker` | `:8080` |
 | `SITE_ADDRESS` | `web` | `:80`; a domain name makes Caddy obtain a TLS certificate |
 | `API_UPSTREAM` | `web` | `api:8080` |
-
-A Docker Compose file will replace these commands once the database and the
-worker are added.
 
 ## Use the published images
 

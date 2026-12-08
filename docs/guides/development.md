@@ -74,7 +74,7 @@ set -a && . ./.env && set +a    # export it into the current shell
 
 | Variable | Read by | Default | Meaning |
 | --- | --- | --- | --- |
-| `AREA_HTTP_ADDR` | server | `:8080` | address the API listens on |
+| `AREA_HTTP_ADDR` | server | `:8080` | address the API listens on (the worker serves only `/health` there) |
 | `SITE_ADDRESS` | web image (Caddy) | `:80` | site address; a domain name enables automatic HTTPS |
 | `API_UPSTREAM` | web image (Caddy) | `api:8080` | where `/api` is forwarded |
 | `AREA_API_URL` | web dev server | `http://localhost:8080` | where the Vite dev server forwards `/api` |
@@ -82,11 +82,15 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_MIGRATE_URL` | server (`migrate`) | none | PostgreSQL connection string of the migrate role, which owns the schema |
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
+| `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
 | `AREA_SMTP_ADDR` | server (`api`) | none | SMTP relay in `host:port` form, required when accounts are enabled |
 | `AREA_SMTP_FROM` | server (`api`) | none | sender address authorized by the relay |
 | `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | server (`api`) | none | optional pair for relay authentication over TLS |
 | `AREA_SMTP_ALLOW_PLAINTEXT` | server (`api`) | `false` | allows a local test relay without STARTTLS |
-| `EXPO_PUBLIC_API_URL` | mobile (at bundle time) | `http://10.0.2.2:8080` | server address used by the app (10.0.2.2 is the host seen from the Android emulator) |
+| `EXPO_PUBLIC_API_URL` | mobile (at bundle time) | `http://10.0.2.2:8080` | server address used by the app (10.0.2.2 is the host seen from the Android emulator); `http://10.0.2.2:8000/api` against the Compose stack |
+| `POSTGRES_PASSWORD`, `AREA_MIGRATE_PASSWORD`, `AREA_APP_PASSWORD` | Compose | none | passwords of the superuser and the two roles of the Compose stack; Compose builds the database URLs from them |
+| `AREA_WEB_PORT` | Compose | `8000` | host port of the web entry point |
+| `AREA_MAILPIT_PORT` | Compose | `8025` | loopback port of the Mailpit inbox |
 
 Never put a real secret in `.env.example`. A pull request that reads a new
 variable adds it to `.env.example` and to this table.
@@ -105,7 +109,9 @@ Set `AREA_DATABASE_URL` to enable accounts. Apply the migrations first with
 `area migrate up` and the separate migrate role. With no runtime database URL,
 the API can still serve health, version, discovery, and the API reference.
 
-For development, run a local SMTP catcher, such as Mailpit, bound to loopback.
+Docker Compose starts Mailpit for local confirmation mail. Open its inbox at
+`http://127.0.0.1:8025`. For a server running outside Compose, start Mailpit
+and bind it to loopback.
 Point `AREA_SMTP_ADDR` at its SMTP port (typically `127.0.0.1:1025`), use
 `area@example.test` as the sender and set `AREA_SMTP_ALLOW_PLAINTEXT=true`.
 Register an account, read the confirmation code in the catcher's inbox, and send
@@ -117,7 +123,9 @@ code to `POST /accounts/confirm`. Three incorrect attempts invalidate the code.
 After the 30-minute window, register again to request a replacement. A pending
 delivery is stored in PostgreSQL. The API retries SMTP failures after one minute
 until the request expires. Each API process admits four concurrent password
-operations and returns HTTP 503 when all four slots are busy.
+operations and returns HTTP 503 when all four slots are busy. Registration
+and sign-in each allow ten requests per minute per client address per API
+process. HTTP 429 includes the number of seconds to wait in `Retry-After`.
 
 ```sh
 curl -X POST http://localhost:8080/accounts/confirm \
@@ -152,6 +160,7 @@ The `area` binary has one command per role:
 | Command | Purpose |
 | --- | --- |
 | `area api` | serve the HTTP API |
+| `area worker` | process River jobs and serve the worker health endpoint |
 | `area migrate up` | apply the database schema as the migrate role (see [database](database.md)) |
 | `area healthcheck` | call `/health` of a running API on `AREA_HTTP_ADDR`; exit 0 when healthy (used by the container health check) |
 | `area version` | print the version and commit |
@@ -237,10 +246,14 @@ pnpm --filter @area/web dev               # 2. web on :5173
 pnpm --filter @area/mobile start          # 3. mobile
 ```
 
-To run the production images instead (Caddy in front of the API), see
-[Building and running the images](building.md#run-the-images-together).
-A Docker Compose stack will replace these steps once the database and the
-worker exist.
+To run the whole stack from the production images instead (Caddy, API,
+worker and PostgreSQL), use Docker Compose:
+
+```sh
+docker compose up --build --wait   # web and API on http://localhost:8000
+```
+
+See [Run the stack with Docker Compose](building.md#run-the-stack-with-docker-compose).
 
 ## 8. Checks: lint, type check, tests, build
 

@@ -53,6 +53,9 @@ func (s *Server) requireSession(routes *chi.Mux, protected map[string]bool) func
 			if method == http.MethodPost && pattern == "/sessions" {
 				w.Header().Set("Cache-Control", "no-store")
 			}
+			if s.accountRateExceeded(w, r, pattern) {
+				return
+			}
 			if !protected[method+" "+pattern] {
 				next.ServeHTTP(w, r)
 				return

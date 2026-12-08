@@ -1,8 +1,9 @@
 // Command area runs the AREA application server.
 //
 //	area api          serve the HTTP API
+//	area worker       work the River job queue
 //	area migrate up   apply the database schema (run once before api and worker)
-//	area healthcheck  probe a running api (used by container health checks)
+//	area healthcheck  probe a running api or worker (used by container health checks)
 //	area version      print the build information
 package main
 
@@ -27,9 +28,10 @@ import (
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/health"
+	"github.com/eliottraguin/area/server/internal/worker"
 )
 
-const usage = "usage: area <api|migrate up|healthcheck|version>"
+const usage = "usage: area <api|worker|migrate up|healthcheck|version>"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -45,6 +47,8 @@ func main() {
 	switch os.Args[1] {
 	case "api":
 		err = runAPI(ctx, logger)
+	case "worker":
+		err = runWorker(ctx, logger)
 	case "migrate":
 		err = runMigrate(ctx, logger, os.Args[2:])
 	case "healthcheck":
@@ -101,15 +105,66 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		}
 		defer pool.Close()
 		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool).
+			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		deliveryCtx, stopDelivery := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); identity.RunConfirmationDelivery(deliveryCtx, pool, mailer.Send, logger) }()
 		defer func() { stopDelivery(); <-done }()
 	}
+	return serve(ctx, logger, "api", server.Handler())
+}
+
+// runWorker works the job queue as the runtime role. It also serves GET
+// /health on AREA_HTTP_ADDR, so `area healthcheck` probes both roles alike;
+// the port is never published.
+func runWorker(ctx context.Context, logger *slog.Logger) error {
+	url, err := database.RuntimeURL()
+	if err != nil {
+		return err
+	}
+	pool, err := database.Open(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	client, err := worker.NewClient(pool, logger)
+	if err != nil {
+		return err
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		pingCtx, cancel := context.WithTimeout(r.Context(), health.DefaultTimeout)
+		defer cancel()
+		if err := pool.Ping(pingCtx); err != nil {
+			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, "ok\n")
+	})
+
+	// The worker and its health endpoint stop together: whichever ends first
+	// cancels the other.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	healthErr := make(chan error, 1)
+	go func() {
+		healthErr <- serve(ctx, logger, "worker health", mux)
+		cancel()
+	}()
+	logger.Info("worker started", "max_workers", worker.DefaultMaxWorkers)
+	runErr := worker.Run(ctx, client)
+	cancel()
+	return errors.Join(runErr, <-healthErr)
+}
+
+// serve runs handler on AREA_HTTP_ADDR until ctx is done, then shuts down.
+func serve(ctx context.Context, logger *slog.Logger, name string, handler http.Handler) error {
 	srv := &http.Server{
 		Addr:              httpAddr(),
-		Handler:           server.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		// Bounds slow request bodies too; large enough for webhook payloads.
 		ReadTimeout: 30 * time.Second,
@@ -119,7 +174,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 	errCh := make(chan error, 1)
 	go func() {
 		info := buildinfo.Get()
-		logger.Info("api listening", "addr", srv.Addr, "version", info.Version, "commit", info.Commit)
+		logger.Info(name+" listening", "addr", srv.Addr, "version", info.Version, "commit", info.Commit)
 		errCh <- srv.ListenAndServe()
 	}()
 

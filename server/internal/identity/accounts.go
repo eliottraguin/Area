@@ -69,7 +69,7 @@ func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password st
 	})
 }
 
-func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, password string, now time.Time) error {
+func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, password string, clock func() time.Time) error {
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || len(email) > 254 {
 		return ErrInvalidConfirmation
@@ -93,11 +93,12 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, passwo
 
 		var expectedHash []byte
 		var failedAttempts int
+		var expiresAt time.Time
 		err = tx.QueryRow(ctx, `
-			SELECT token_hash, failed_attempts FROM account_confirmations
-			WHERE user_id = $1 AND expires_at > $2 AND token_hash IS NOT NULL
+			SELECT token_hash, failed_attempts, expires_at FROM account_confirmations
+			WHERE user_id = $1 AND token_hash IS NOT NULL
 			FOR UPDATE
-		`, userID, now).Scan(&expectedHash, &failedAttempts)
+		`, userID).Scan(&expectedHash, &failedAttempts, &expiresAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			invalid = true
 			return nil
@@ -106,8 +107,19 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, passwo
 			return fmt.Errorf("look up account confirmation: %w", err)
 		}
 
+		if !clock().Before(expiresAt) {
+			invalid = true
+			return nil
+		}
 		actualHash := confirmationHash(userID, code)
-		if !isConfirmationCode(code) || subtle.ConstantTimeCompare(expectedHash, actualHash[:]) != 1 || utf8.RuneCountInString(password) > 128 || !passwordMatches(password, storedPassword) {
+		matches := isConfirmationCode(code) && subtle.ConstantTimeCompare(expectedHash, actualHash[:]) == 1 &&
+			utf8.RuneCountInString(password) <= 128 && passwordMatches(password, storedPassword)
+		now := clock().UTC()
+		if !now.Before(expiresAt) {
+			invalid = true
+			return nil
+		}
+		if !matches {
 			invalid = true
 			if failedAttempts+1 >= maxConfirmationAttempts {
 				if _, err := tx.Exec(ctx, `UPDATE account_confirmations SET token_hash = NULL WHERE user_id = $1`, userID); err != nil {

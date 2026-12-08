@@ -742,6 +742,17 @@ export interface components {
         };
     };
     responses: {
+        /** @description Too many requests from this client address. */
+        AccountRateLimit: {
+            headers: {
+                /** @description Seconds until the next request window. */
+                "Retry-After": number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Password processing capacity is full. Retry later. */
         PasswordCapacity: {
             headers: {
@@ -1444,6 +1455,7 @@ export interface operations {
                 content?: never;
             };
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["AccountRateLimit"];
             503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };
@@ -1518,6 +1530,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            429: components["responses"]["AccountRateLimit"];
             503: components["responses"]["PasswordCapacity"];
             default: components["responses"]["Problem"];
         };

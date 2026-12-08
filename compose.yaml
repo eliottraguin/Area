@@ -1,0 +1,134 @@
+# AREA delivery stack: the same process boundaries as the deployment.
+#
+#   cp .env.example .env              # then replace the change-me passwords
+#   docker compose up --build --wait
+#
+# Startup order: db (healthy) -> migrate (exits 0) -> api + worker (healthy)
+# -> web. If migrate fails, api and worker never start, so nothing serves on
+# an incompatible schema; `docker compose logs migrate` says why.
+#
+# Public URLs:
+#   web     http://localhost:8000
+#   API     http://localhost:8000/api        (Caddy strips /api)
+#   Android emulator: http://10.0.2.2:8000/api
+#   Mailpit development inbox: http://127.0.0.1:8025 (loopback only)
+#
+# See docs/guides/building.md#run-the-stack-with-docker-compose.
+
+name: area
+
+# One Go image, started in three roles.
+x-server: &server
+  build:
+    context: server
+    args:
+      VERSION: ${AREA_VERSION:-dev}
+      COMMIT: ${AREA_COMMIT:-unknown}
+  image: area-server:local
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  networks: [backend]
+
+services:
+  mailpit:
+    image: axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AREA_MAILPIT_PORT:-8025}:8025"
+    networks: [backend]
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      # Read by deploy/postgres/init/10-roles.sh on the first start only.
+      AREA_MIGRATE_PASSWORD: ${AREA_MIGRATE_PASSWORD:?set AREA_MIGRATE_PASSWORD in .env}
+      AREA_APP_PASSWORD: ${AREA_APP_PASSWORD:?set AREA_APP_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Over TCP: during first-start initialisation the server listens on the
+      # Unix socket only, so this stays red until the roles exist.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "area"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [backend]
+
+  # One-shot: applies the schema as the migrate role, then exits. It is the
+  # only service that receives the migrate role's credentials.
+  migrate:
+    <<: *server
+    command: ["migrate", "up"]
+    restart: "no"
+    environment:
+      AREA_DATABASE_MIGRATE_URL: postgres://area_migrate:${AREA_MIGRATE_PASSWORD}@db:5432/area
+      AREA_DATABASE_RUNTIME_ROLE: area_app
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *server
+    command: ["api"]
+    restart: unless-stopped
+    environment:
+      AREA_HTTP_ADDR: :8080
+      AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
+      AREA_TRUST_PROXY_HEADERS: "true"
+      AREA_SMTP_ADDR: mailpit:1025
+      AREA_SMTP_FROM: area@example.test
+      AREA_SMTP_ALLOW_PLAINTEXT: "true"
+    # Reaches the database on backend, and is reached by Caddy on edge.
+    networks: [backend, edge]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *server
+    command: ["worker"]
+    restart: unless-stopped
+    environment:
+      # Health endpoint for `area healthcheck`; never published.
+      AREA_HTTP_ADDR: :8081
+      AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
+    # Longer than the worker's own 10s job drain.
+    stop_grace_period: 25s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    image: area-web:local
+    restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ":80"
+      API_UPSTREAM: api:8080
+    ports:
+      - "${AREA_WEB_PORT:-8000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [edge]
+    depends_on:
+      api:
+        condition: service_healthy
+
+networks:
+  # db, migrate, api, worker and the development mail catcher. Not
+  # `internal: true`: the worker will call third-party APIs (Gmail, GitHub,
+  # Slack), which needs outbound access.
+  backend:
+  # Caddy and the API only: the public entry point never sees the database.
+  edge:
+
+volumes:
+  pgdata:

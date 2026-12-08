@@ -43,13 +43,13 @@ func TestLocalAccountLifecycle(t *testing.T) {
 	if _, err := identity.CreateSession(ctx, app, email, password, now); !errors.Is(err, identity.ErrInvalidCredentials) {
 		t.Fatalf("unconfirmed login: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, "unknown@example.test", "000000", password, now); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, "unknown@example.test", "000000", password, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("unknown confirmation: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, email, code, password, now); err != nil {
+	if err := identity.ConfirmAccount(ctx, app, email, code, password, func() time.Time { return now }); err != nil {
 		t.Fatalf("confirm account: %v", err)
 	}
-	if err := identity.ConfirmAccount(ctx, app, email, code, password, now); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, email, code, password, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("reused confirmation: %v", err)
 	}
 	if _, err := identity.CreateSession(ctx, app, email, "wrong password", now); !errors.Is(err, identity.ErrInvalidCredentials) {
@@ -102,23 +102,35 @@ func TestExpiredAccountConfirmation(t *testing.T) {
 	deliver(now)
 	register(now, second)
 	for range 3 {
-		if err := identity.ConfirmAccount(ctx, app, email, code, second, now); !errors.Is(err, identity.ErrInvalidConfirmation) {
+		if err := identity.ConfirmAccount(ctx, app, email, code, second, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
 			t.Fatalf("mismatched registration: %v", err)
 		}
 	}
-	if err := identity.ConfirmAccount(ctx, app, email, code, first, now); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, email, code, first, func() time.Time { return now }); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("invalidated code: %v", err)
 	}
 	now = now.Add(30 * time.Minute)
 	register(now, second)
 	deliver(now)
-	if err := identity.ConfirmAccount(ctx, app, email, code, second, now.Add(30*time.Minute)); !errors.Is(err, identity.ErrInvalidConfirmation) {
+	if err := identity.ConfirmAccount(ctx, app, email, code, second, func() time.Time { return now.Add(30 * time.Minute) }); !errors.Is(err, identity.ErrInvalidConfirmation) {
 		t.Fatalf("expired code: %v", err)
 	}
+	clockCalls := 0
+	expireDuringConfirmation := func() time.Time {
+		clockCalls++
+		if clockCalls == 1 {
+			return now.Add(29 * time.Minute)
+		}
+		return now.Add(30 * time.Minute)
+	}
+	if err := identity.ConfirmAccount(ctx, app, email, code, second, expireDuringConfirmation); !errors.Is(err, identity.ErrInvalidConfirmation) {
+		t.Fatalf("code that expired before consumption: %v", err)
+	}
+
 	now = now.Add(30 * time.Minute)
 	register(now, second)
 	deliver(now)
-	if err := identity.ConfirmAccount(ctx, app, email, code, second, now); err != nil {
+	if err := identity.ConfirmAccount(ctx, app, email, code, second, func() time.Time { return now }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := identity.CreateSession(ctx, app, email, first, now); !errors.Is(err, identity.ErrInvalidCredentials) {
