@@ -2,16 +2,15 @@ package identity
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/mail"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -32,7 +31,7 @@ type Account struct {
 }
 
 // RegisterAccount records the pending delivery in the same transaction as the account.
-func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password string, now time.Time) error {
+func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password string, now time.Time, enqueue EnqueueConfirmation) error {
 	address, err := mail.ParseAddress(email)
 	if err != nil || address.Address != email || len(email) > 254 {
 		return ErrInvalidEmail
@@ -40,7 +39,10 @@ func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password st
 	if n := utf8.RuneCountInString(password); n < 8 || n > 128 {
 		return ErrInvalidPassword
 	}
-	passwordHash := hashPassword(password)
+	passwordHash, err := hashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var id string
 		err := tx.QueryRow(ctx, `
@@ -55,17 +57,20 @@ func RegisterAccount(ctx context.Context, pool *pgxpool.Pool, email, password st
 		if err != nil {
 			return fmt.Errorf("reserve account: %w", err)
 		}
+		delivery := ConfirmationDelivery{UserID: id, ID: uuid.NewString()}
 		result, err := tx.Exec(ctx, `
-			INSERT INTO account_confirmations (user_id, expires_at, deliver_after) VALUES ($1, $2, $3)
+			INSERT INTO account_confirmations (user_id, expires_at, delivery_id) VALUES ($1, $2, $3)
 			ON CONFLICT (user_id) DO UPDATE SET token_hash = NULL, failed_attempts = 0,
-				expires_at = EXCLUDED.expires_at, deliver_after = EXCLUDED.deliver_after
-			WHERE account_confirmations.expires_at <= $3
-		`, id, now.Add(confirmationLifetime), now)
+				expires_at = EXCLUDED.expires_at, delivery_id = EXCLUDED.delivery_id, deliver_after = NULL
+			WHERE account_confirmations.expires_at <= $4
+		`, id, now.Add(confirmationLifetime), delivery.ID, now)
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, passwordHash)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, id, passwordHash); err != nil {
+			return err
+		}
+		return enqueue(ctx, tx, delivery, time.Time{})
 	})
 }
 
@@ -75,20 +80,46 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, passwo
 		return ErrInvalidConfirmation
 	}
 
+	if utf8.RuneCountInString(password) > 128 {
+		return ErrInvalidConfirmation
+	}
+	var userID, storedPassword string
+	err = pool.QueryRow(ctx, `
+		SELECT id::text, password_hash FROM users WHERE lower(email) = lower($1)
+		AND confirmed_at IS NULL AND disabled_at IS NULL AND password_hash IS NOT NULL
+	`, email).Scan(&userID, &storedPassword)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Avoid disclosing whether the email has a pending registration by timing.
+		if _, err := derivePasswordKey(ctx, password, make([]byte, 16)); err != nil {
+			return err
+		}
+		return ErrInvalidConfirmation
+	}
+	if err != nil {
+		return fmt.Errorf("look up account for confirmation: %w", err)
+	}
+	validPassword, err := passwordMatches(ctx, password, storedPassword)
+	if err != nil {
+		return err
+	}
+	if !validPassword {
+		return ErrInvalidConfirmation
+	}
+
 	invalid := false
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		var userID, storedPassword string
+		// Recheck the same credential under lock before spending an attempt.
 		err := tx.QueryRow(ctx, `
-			SELECT id::text, password_hash FROM users
-			WHERE lower(email) = lower($1) AND confirmed_at IS NULL AND disabled_at IS NULL AND password_hash IS NOT NULL
+			SELECT id::text FROM users
+			WHERE id = $1 AND password_hash = $2 AND confirmed_at IS NULL AND disabled_at IS NULL
 			FOR UPDATE
-		`, email).Scan(&userID, &storedPassword)
+		`, userID, storedPassword).Scan(&userID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			invalid = true
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("look up account for confirmation: %w", err)
+			return fmt.Errorf("lock account for confirmation: %w", err)
 		}
 
 		var expectedHash []byte
@@ -112,8 +143,7 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, passwo
 			return nil
 		}
 		actualHash := confirmationHash(userID, code)
-		matches := isConfirmationCode(code) && subtle.ConstantTimeCompare(expectedHash, actualHash[:]) == 1 &&
-			utf8.RuneCountInString(password) <= 128 && passwordMatches(password, storedPassword)
+		matches := isConfirmationCode(code) && subtle.ConstantTimeCompare(expectedHash, actualHash[:]) == 1
 		now := clock().UTC()
 		if !now.Before(expiresAt) {
 			invalid = true
@@ -122,7 +152,7 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, passwo
 		if !matches {
 			invalid = true
 			if failedAttempts+1 >= maxConfirmationAttempts {
-				if _, err := tx.Exec(ctx, `UPDATE account_confirmations SET token_hash = NULL WHERE user_id = $1`, userID); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE account_confirmations SET token_hash = NULL, delivery_id = NULL WHERE user_id = $1`, userID); err != nil {
 					return fmt.Errorf("invalidate account confirmation: %w", err)
 				}
 				return nil
@@ -150,14 +180,6 @@ func ConfirmAccount(ctx context.Context, pool *pgxpool.Pool, email, code, passwo
 		return ErrInvalidConfirmation
 	}
 	return nil
-}
-
-func newConfirmationCode() (string, error) {
-	value, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%06d", value.Int64()), nil
 }
 
 func isConfirmationCode(code string) bool {
@@ -202,10 +224,16 @@ func verifyCredentials(ctx context.Context, pool *pgxpool.Pool, email, password 
 	}
 	if hash == nil {
 		// Match the cost of checking an existing password for an unknown account.
-		derivePasswordKey(password, make([]byte, 16))
+		if _, err := derivePasswordKey(ctx, password, make([]byte, 16)); err != nil {
+			return Account{}, err
+		}
 		return Account{}, ErrInvalidCredentials
 	}
-	if !passwordMatches(password, *hash) || confirmedAt == nil || disabledAt != nil {
+	validPassword, err := passwordMatches(ctx, password, *hash)
+	if err != nil {
+		return Account{}, err
+	}
+	if !validPassword || confirmedAt == nil || disabledAt != nil {
 		return Account{}, ErrInvalidCredentials
 	}
 	return account, nil
