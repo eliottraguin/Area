@@ -18,16 +18,28 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError 
  * when the caller aborted it. The types are not checked at run time: `isValid`
  * rejects a success that lacks what the caller reads.
  *
- * A 204 without a body is a success. Any other success without a body, such as
- * the 202 of the registration, is one only with `{ empty: true }`; otherwise it
- * is reported as invalid, because a wrong address often answers with nothing.
+ * By default a success must have a body. A request that has none (the 204 of a
+ * logout, the 202 of the registration) passes `expectsBody: false`; otherwise an
+ * empty answer is reported as invalid, because a wrong address often answers
+ * with nothing.
  *
- *   const result = await toResult(client.GET('/services', { signal }))
+ *   const result = await toResult(client.GET('/services', { signal }), {
+ *     isValid: (data) => Array.isArray(data.services),
+ *   })
+ *   const logout = await toResult(client.DELETE('/sessions/current'), {
+ *     expectsBody: false,
+ *   })
  */
+export type ToResultOptions<T> = {
+  /** False when the success has no body. Default: true. */
+  expectsBody?: boolean
+  /** Rejects a success that lacks what the caller reads. */
+  isValid?: (data: T) => boolean
+}
+
 export async function toResult<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
-  isValid: (data: T) => boolean = () => true,
-  options: { empty?: boolean } = {},
+  { expectsBody = true, isValid = () => true }: ToResultOptions<T> = {},
 ): Promise<ApiResult<T>> {
   try {
     const { data, error, response } = await request
@@ -35,8 +47,8 @@ export async function toResult<T>(
       const problem = isProblem(error) ? error : undefined
       return { ok: false, error: { kind: 'http', status: response.status, problem } }
     }
-    if (data === undefined && (response.status === 204 || options.empty)) {
-      // The answer has no body by design: there is nothing to read or check.
+    if (data === undefined && !expectsBody) {
+      // Nothing to read or check, whatever the status (204, 202...).
       return { ok: true, data: undefined as T }
     }
     if (data === undefined || data === null || !isValid(data)) {

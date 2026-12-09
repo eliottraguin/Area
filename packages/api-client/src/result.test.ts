@@ -34,9 +34,18 @@ test('reports a null success', async () => {
   expect(result).toEqual({ ok: false, error: { kind: 'invalid' } })
 })
 
-test('accepts a 204 answer, which has no body', async () => {
-  const result = await services(respond(new Response(null, { status: 204 })))
+test('accepts a 204 answer when the caller expects no body', async () => {
+  const request = createApiClient(
+    'http://api.test',
+    respond(new Response(null, { status: 204 })),
+  ).GET('/services')
+  const result = await toResult(request, { expectsBody: false })
   expect(result).toEqual({ ok: true, data: undefined })
+})
+
+test('reports a 204 answer that the caller did not expect', async () => {
+  const result = await services(respond(new Response(null, { status: 204 })))
+  expect(result).toEqual({ ok: false, error: { kind: 'invalid' } })
 })
 
 test('accepts a success without a body when the caller expects none', async () => {
@@ -44,7 +53,7 @@ test('accepts a success without a body when the caller expects none', async () =
     'http://api.test',
     respond(new Response(null, { status: 202 })),
   ).GET('/services')
-  const result = await toResult(request, undefined, { empty: true })
+  const result = await toResult(request, { expectsBody: false })
   expect(result).toEqual({ ok: true, data: undefined })
 })
 
@@ -55,7 +64,7 @@ test('reports a success without a body that the caller did not expect', async ()
 
 test('reports a success that the caller rejects', async () => {
   const request = createApiClient('http://api.test', respond(Response.json({}))).GET('/services')
-  const result = await toResult(request, (data) => Array.isArray(data.services))
+  const result = await toResult(request, { isValid: (data) => Array.isArray(data.services) })
   expect(result).toEqual({ ok: false, error: { kind: 'invalid' } })
 })
 

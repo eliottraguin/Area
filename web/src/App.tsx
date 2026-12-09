@@ -12,7 +12,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
       (signal: AbortSignal) =>
         toResult(
           createApiClient(apiBaseUrl).GET('/version', { signal }),
-          (data) => typeof data.commit === 'string',
+          { isValid: (data) => typeof data.commit === 'string' },
         ),
       [apiBaseUrl],
     ),

@@ -48,7 +48,7 @@ function Home({ serverUrl }: { serverUrl: string }) {
       (signal: AbortSignal) =>
         toResult(
           createApiClient(serverUrl).GET('/version', { signal }),
-          (data) => typeof data.version === 'string',
+          { isValid: (data) => typeof data.version === 'string' },
         ),
       [serverUrl],
     ),

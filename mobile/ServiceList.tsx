@@ -9,15 +9,16 @@ export default function ServiceList({ serverUrl }: { serverUrl: string }) {
   const { result, retry } = useApi(
     useCallback(
       (signal: AbortSignal) =>
-        toResult(createApiClient(serverUrl).GET('/services', { signal }), (data) =>
-          Array.isArray(data.services) &&
-          data.services.every(
-            (service) =>
-              service !== null &&
-              Array.isArray(service.actions) &&
-              Array.isArray(service.reactions),
-          ),
-        ),
+        toResult(createApiClient(serverUrl).GET('/services', { signal }), {
+          isValid: (data) =>
+            Array.isArray(data.services) &&
+            data.services.every(
+              (service) =>
+                service !== null &&
+                Array.isArray(service.actions) &&
+                Array.isArray(service.reactions),
+            ),
+        }),
       [serverUrl],
     ),
   )
