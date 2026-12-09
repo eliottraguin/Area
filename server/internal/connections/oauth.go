@@ -16,7 +16,11 @@ import (
 	"golang.org/x/oauth2"
 )
 
-const stateLifetime = 10 * time.Minute
+const (
+	stateLifetime              = 10 * time.Minute
+	oauthCompletionTimeout     = 10 * time.Second
+	oauthFinalizationAllowance = 2 * time.Second
+)
 
 // OAuthProvider describes how to start consent for one service.
 type OAuthProvider interface {
@@ -51,7 +55,8 @@ var ErrCodeExchange = errors.New("OAuth code exchange failed")
 func CompleteWebConsent(ctx context.Context, pool *pgxpool.Pool, key [32]byte, exchanger OAuthCodeExchanger, state, proof, service string, code *string) (Authorization, string, error) {
 	// A browser may close after the provider issues a grant. Finish the bounded
 	// exchange and persistence even if the HTTP request is cancelled.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	deadline := time.Now().Add(oauthCompletionTimeout)
+	ctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer cancel()
 	var authorization Authorization
 	var result string
@@ -77,7 +82,11 @@ func CompleteWebConsent(ctx context.Context, pool *pgxpool.Pool, key [32]byte, e
 			result = "denied"
 			return nil
 		}
-		token, err := exchanger.ExchangeCode(ctx, state, *code)
+		// Stop waiting for the provider before the transaction deadline so the
+		// consumed state can still be committed while its locks are held.
+		exchangeCtx, cancelExchange := context.WithDeadline(ctx, deadline.Add(-oauthFinalizationAllowance))
+		token, err := exchanger.ExchangeCode(exchangeCtx, state, *code)
+		cancelExchange()
 		if errors.Is(err, ErrRefreshTokenMissing) {
 			result = "reconnect_required"
 			return nil

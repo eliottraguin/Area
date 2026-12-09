@@ -147,6 +147,43 @@ func TestDisconnectWaitsForInFlightCodeExchange(t *testing.T) {
 	}
 }
 
+func TestOAuthExchangeTimeoutConsumesState(t *testing.T) {
+	_, _, pool := migrated(t)
+	ctx := t.Context()
+	key := [32]byte{8}
+	sessionToken := "timeout-exchange-session"
+	hash := sha256.Sum256([]byte(sessionToken))
+	if _, err := pool.Exec(ctx, `WITH u AS (INSERT INTO users (email) VALUES ('exchange-timeout@example.test') RETURNING id)
+		INSERT INTO sessions (user_id, token_hash, expires_at) SELECT id, $1, now() + interval '1 hour' FROM u`, hash[:]); err != nil {
+		t.Fatal(err)
+	}
+	state, proof, err := connections.CreateWebState(ctx, pool, sessionToken, "gmail", "http://localhost/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	exchanger := exchangeFunc(func(ctx context.Context, _, _ string) (*oauth2.Token, error) {
+		calls++
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	code := "authorization-code"
+	if _, _, err := connections.CompleteWebConsent(ctx, pool, key, exchanger, state, proof, "gmail", &code); !errors.Is(err, connections.ErrCodeExchange) {
+		t.Fatalf("timed-out exchange: %v", err)
+	}
+	stateHash := sha256.Sum256([]byte(state))
+	var consumed bool
+	if err := pool.QueryRow(ctx, `SELECT consumed_at IS NOT NULL FROM oauth_states WHERE state_hash = $1`, stateHash[:]).Scan(&consumed); err != nil || !consumed {
+		t.Fatalf("timed-out exchange did not consume state: consumed=%t, err=%v", consumed, err)
+	}
+	if _, _, err := connections.CompleteWebConsent(ctx, pool, key, exchanger, state, proof, "gmail", &code); !errors.Is(err, connections.ErrInvalidState) {
+		t.Fatalf("replayed callback: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("provider exchange calls = %d, want 1", calls)
+	}
+}
+
 func TestOAuthOperationsFinishAfterClientCancellation(t *testing.T) {
 	_, _, pool := migrated(t)
 	ctx := t.Context()
