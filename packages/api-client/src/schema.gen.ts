@@ -763,8 +763,18 @@ export interface components {
             };
         };
         /**
-         * @description The workflow is not saved or changed. An error about a node names it in
-         *     `node_id`; an error about the workflow itself has no `node_id`.
+         * @description The workflow is not saved or changed, and a saved workflow stays as it
+         *     was. Every problem is reported at once. An error about a node names it
+         *     in `node_id`; an error about the workflow itself has no `node_id`.
+         *
+         *     `code` is one of: `required`, `too_long`, `invalid_id`, `duplicate_id`,
+         *     `empty_workflow`, `empty_branches`, `unknown_service`,
+         *     `unknown_capability`, `wrong_capability_kind`, `unknown_parameter`,
+         *     `invalid_type`, `invalid_operator`, `invalid_reference` (not
+         *     `{{ node.output }}`), `unknown_reference` (no such node or output),
+         *     `forward_reference` (the node runs later, or is the field's own node),
+         *     `unreachable_output` (the node is on the other branch) and
+         *     `not_subscribed` (the user has not subscribed to the service).
          */
         WorkflowRejected: {
             headers: {
