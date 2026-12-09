@@ -131,7 +131,14 @@ func TestOAuthTokenRefresh(t *testing.T) {
 		_, err := connections.AccessToken(ctx, pool, key, userID, "gmail", blocked)
 		finished <- err
 	}()
-	<-started
+	select {
+	case <-started:
+	case err := <-finished:
+		t.Fatalf("token refresh finished before it started: %v", err)
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("timed out waiting for token refresh to start")
+	}
 	reconnected := make(chan error, 1)
 	go func() {
 		reconnected <- connections.StoreToken(ctx, pool, key, auth, "gmail", &oauth2.Token{AccessToken: "reconnected", RefreshToken: "new-grant", Expiry: time.Now().Add(time.Hour)})
