@@ -5,14 +5,16 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 
-	"github.com/eliottraguin/area/server/internal/connections"
 	"golang.org/x/oauth2"
+
+	"github.com/eliottraguin/area/server/internal/connections"
 )
 
 // OAuthProvider reads the Gmail configuration and returns its consent flow.
@@ -41,6 +43,7 @@ func OAuthProvider(getenv func(string) string) (connections.OAuthProvider, error
 		ClientSecret: clientSecret,
 		RedirectURL:  redirectURL,
 		Scopes:       []string{"https://www.googleapis.com/auth/gmail.readonly"},
+		// #nosec G101 -- These are public OAuth endpoint URLs, not credentials.
 		Endpoint: oauth2.Endpoint{
 			AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
 			TokenURL: "https://oauth2.googleapis.com/token",
@@ -70,7 +73,7 @@ func (p *oauthProvider) verifier(state string) string {
 // ExchangeCode exchanges the callback code using the original PKCE verifier.
 func (p *oauthProvider) ExchangeCode(ctx context.Context, state, code string) (*oauth2.Token, error) {
 	if p.config.ClientSecret == "" {
-		return nil, errors.New("Google OAuth client secret is not configured")
+		return nil, errors.New("google OAuth client secret is not configured")
 	}
 	token, err := p.config.Exchange(ctx, code, oauth2.VerifierOption(p.verifier(state)))
 	if err != nil {
@@ -104,12 +107,19 @@ func (p *oauthProvider) RevokeToken(ctx context.Context, token *oauth2.Token) er
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return errors.New("Google revocation request failed")
+		return errors.New("google revocation request failed")
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	if response.StatusCode == http.StatusBadRequest {
+		var body struct {
+			Error string `json:"error"`
+		}
+		if json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&body) == nil && body.Error == "invalid_token" {
+			return nil
+		}
+	}
 	if response.StatusCode != http.StatusOK {
-		return errors.New("Google rejected revocation")
+		return errors.New("google rejected revocation")
 	}
 	return nil
 }
