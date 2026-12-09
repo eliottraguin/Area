@@ -1,0 +1,70 @@
+package gmail
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/eliottraguin/area/server/internal/connections"
+	"golang.org/x/oauth2"
+)
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestExchangeUsesOriginalPKCEVerifier(t *testing.T) {
+	var received string
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseForm(); err != nil {
+			return nil, err
+		}
+		received = r.Form.Get("code_verifier")
+		if r.Form.Get("code") != "test-code" {
+			t.Error("incorrect code")
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","refresh_token":"refresh","token_type":"Bearer"}`))}, nil
+	})}
+	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", RedirectURL: "http://localhost/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://example.test/authorize", TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}, stateKey: [32]byte{1}}
+	state := "test-state"
+	authorizationURL, err := url.Parse(provider.AuthorizationURL(state))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+	token, err := provider.ExchangeCode(ctx, state, "test-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenge := sha256.Sum256([]byte(received))
+	if received == "" || authorizationURL.Query().Get("code_challenge") != base64.RawURLEncoding.EncodeToString(challenge[:]) {
+		t.Fatal("exchanged verifier does not match the authorization challenge")
+	}
+	if token.AccessToken != "access" || token.RefreshToken != "refresh" {
+		t.Fatal("tokens missing from provider response")
+	}
+}
+
+func TestExchangeRequiresClientSecret(t *testing.T) {
+	provider := &oauthProvider{config: oauth2.Config{ClientID: "client"}}
+	if _, err := provider.ExchangeCode(context.Background(), "state", "code"); err == nil {
+		t.Fatal("expected missing client secret to be rejected")
+	}
+}
+
+func TestExchangeRejectsMissingRefreshToken(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","token_type":"Bearer"}`))}, nil
+	})}
+	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", Endpoint: oauth2.Endpoint{TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+	if _, err := provider.ExchangeCode(ctx, "state", "code"); !errors.Is(err, connections.ErrRefreshTokenMissing) {
+		t.Fatalf("expected missing refresh token error, got %v", err)
+	}
+}
