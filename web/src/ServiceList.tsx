@@ -1,47 +1,51 @@
-import { useEffect, useState } from 'react'
-import { createApiClient, type Schemas } from '@area/api-client'
+import { useCallback } from 'react'
+import { createApiClient, toResult, type Schemas } from '@area/api-client'
+import { useTranslation } from '@area/i18n'
+import { useApi } from './useApi'
 
 export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
-  // Undefined while loading.
-  const [services, setServices] = useState<Schemas['Service'][] | 'error'>()
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    createApiClient(apiBaseUrl)
-      .GET('/services', { signal: controller.signal })
-      .then(({ data }) => setServices(data?.services ?? 'error'))
-      .catch(() => {
-        if (!controller.signal.aborted) setServices('error')
-      })
-    return () => controller.abort()
-  }, [apiBaseUrl, attempt])
-
-  const retry = () => {
-    setServices(undefined)
-    setAttempt((count) => count + 1)
-  }
+  const { t } = useTranslation()
+  const { result, retry } = useApi(
+    useCallback(
+      (signal: AbortSignal) =>
+        toResult(createApiClient(apiBaseUrl).GET('/services', { signal }), {
+          isValid: (data) =>
+            Array.isArray(data.services) &&
+            data.services.every(
+              (service) =>
+                service !== null &&
+                Array.isArray(service.actions) &&
+                Array.isArray(service.reactions),
+            ),
+        }),
+      [apiBaseUrl],
+    ),
+  )
+  const services = result?.ok ? result.data.services : undefined
 
   return (
     <section aria-labelledby="services-title">
-      <h2 id="services-title">Services</h2>
-      {!services && <p>Loading the services…</p>}
-      {services === 'error' && (
+      <h2 id="services-title">{t('services.title')}</h2>
+      {!result && <p role="status">{t('services.loading')}</p>}
+      {result && !result.ok && (
         <>
-          <p role="alert">The services cannot be loaded.</p>
+          <p role="alert">
+            {result.error.kind === 'http'
+              ? t('errors.http', { status: result.error.status })
+              : t(`errors.${result.error.kind}`)}
+          </p>
           <button type="button" onClick={retry}>
-            Retry
+            {t('services.retry')}
           </button>
         </>
       )}
-      {services?.length === 0 && <p>No service is available.</p>}
-      {Array.isArray(services) &&
-        services.map((service) => (
+      {services?.length === 0 && <p role="status">{t('services.empty')}</p>}
+      {services?.map((service) => (
           <article key={service.id}>
             <h3>{service.name}</h3>
             <p>{service.description}</p>
-            <Capabilities title="Actions" serviceId={service.id} items={service.actions} />
-            <Capabilities title="REActions" serviceId={service.id} items={service.reactions} />
+            <Capabilities title={t('services.actions')} serviceId={service.id} items={service.actions} />
+            <Capabilities title={t('services.reactions')} serviceId={service.id} items={service.reactions} />
           </article>
         ))}
     </section>

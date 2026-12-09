@@ -57,11 +57,13 @@ WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global "$(node -p "require('./package.json').packageManager")"
 COPY packages/api-client/package.json packages/api-client/
+COPY packages/i18n/package.json packages/i18n/
 COPY web/package.json web/
 COPY mobile/package.json mobile/
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --filter "@area/mobile..."
 COPY packages/api-client packages/api-client
+COPY packages/i18n packages/i18n
 COPY mobile mobile
 
 WORKDIR /src/mobile

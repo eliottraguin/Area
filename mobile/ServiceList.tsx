@@ -1,56 +1,56 @@
-import { useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { Button, StyleSheet, Text, View } from 'react-native'
-import { createApiClient, type Schemas } from '@area/api-client'
+import { createApiClient, toResult, type Schemas } from '@area/api-client'
+import { useTranslation } from '@area/i18n'
+import { useApi } from './useApi'
 
 export default function ServiceList({ serverUrl }: { serverUrl: string }) {
-  // Undefined while loading.
-  const [services, setServices] = useState<Schemas['Service'][] | 'error'>()
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    let active = true
-    createApiClient(serverUrl)
-      .GET('/services')
-      .then(({ data }) => {
-        if (active) setServices(data?.services ?? 'error')
-      })
-      .catch(() => {
-        if (active) setServices('error')
-      })
-    return () => {
-      active = false
-    }
-  }, [serverUrl, attempt])
-
-  const retry = () => {
-    setServices(undefined)
-    setAttempt((count) => count + 1)
-  }
+  const { t } = useTranslation()
+  const { result, retry } = useApi(
+    useCallback(
+      (signal: AbortSignal) =>
+        toResult(createApiClient(serverUrl).GET('/services', { signal }), {
+          isValid: (data) =>
+            Array.isArray(data.services) &&
+            data.services.every(
+              (service) =>
+                service !== null &&
+                Array.isArray(service.actions) &&
+                Array.isArray(service.reactions),
+            ),
+        }),
+      [serverUrl],
+    ),
+  )
+  const services = result?.ok ? result.data.services : undefined
 
   return (
     <View style={styles.list}>
       <Text accessibilityRole="header" style={styles.heading}>
-        Services
+        {t('services.title')}
       </Text>
-      {!services && <Text>Loading the services…</Text>}
-      {services === 'error' && (
+      {!result && <Text accessibilityLiveRegion="polite">{t('services.loading')}</Text>}
+      {result && !result.ok && (
         <>
-          <Text accessibilityRole="alert">The services cannot be loaded.</Text>
-          <Button title="Retry" onPress={retry} />
+          <Text accessibilityRole="alert" accessibilityLiveRegion="polite">
+            {result.error.kind === 'http'
+              ? t('errors.http', { status: result.error.status })
+              : t(`errors.${result.error.kind}`)}
+          </Text>
+          <Button title={t('services.retry')} onPress={retry} />
         </>
       )}
       {services?.length === 0 && (
-        <Text>No service is available.</Text>
+        <Text accessibilityLiveRegion="polite">{t('services.empty')}</Text>
       )}
-      {Array.isArray(services) &&
-        services.map((service) => (
+      {services?.map((service) => (
           <View key={service.id} style={styles.service}>
             <Text accessibilityRole="header" style={styles.name}>
               {service.name}
             </Text>
             <Text>{service.description}</Text>
-            <Capabilities title="Actions" serviceId={service.id} items={service.actions} />
-            <Capabilities title="REActions" serviceId={service.id} items={service.reactions} />
+            <Capabilities title={t('services.actions')} serviceId={service.id} items={service.actions} />
+            <Capabilities title={t('services.reactions')} serviceId={service.id} items={service.reactions} />
           </View>
         ))}
     </View>
