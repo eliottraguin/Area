@@ -17,11 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/eliottraguin/area/server/connectors/gmail"
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/platform/health"
-	"golang.org/x/oauth2"
 )
 
 type exampleOAuthProvider struct{}
@@ -98,6 +99,14 @@ func TestListSubscriptionsIsScopedToSignedInUser(t *testing.T) {
 	}
 	if len(result.Subscriptions) != 1 || result.Subscriptions[0].ServiceID != "gmail" || result.Subscriptions[0].Status != "active" || strings.Contains(res.Body.String(), "secret-grant") {
 		t.Fatalf("unexpected subscriptions: %s", res.Body.String())
+	}
+	if _, err := pool.Exec(ctx, `UPDATE connections SET reconnect_required = true, reconnect_reason = 'grant_expired' WHERE service = 'gmail'`); err != nil {
+		t.Fatal(err)
+	}
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"status":"reconnect_required"`) || !strings.Contains(res.Body.String(), `"reason":"grant_expired"`) {
+		t.Fatalf("unexpected reconnect response: %d %s", res.Code, res.Body.String())
 	}
 }
 
