@@ -51,6 +51,7 @@ const (
 	CodeRequired            = "required"
 	CodeTooLong             = "too_long"
 	CodeInvalidID           = "invalid_id"
+	CodeInvalidCharacter    = "invalid_character"
 	CodeDuplicateID         = "duplicate_id"
 	CodeEmptyWorkflow       = "empty_workflow"
 	CodeEmptyBranches       = "empty_branches"

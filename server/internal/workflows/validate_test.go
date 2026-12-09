@@ -177,6 +177,23 @@ func TestValidate(t *testing.T) {
 			return d
 		}(), want: []workflows.Problem{{Code: "required", NodeID: "bug", Field: "left"}}},
 
+		{name: "a NUL character in the name", def: func() workflows.Definition {
+			d := chain(post("n", "x"))
+			d.Name = "tri\x00age"
+			return d
+		}(), want: []workflows.Problem{{Code: "invalid_character", Field: "name"}}},
+		{name: "a NUL character in a text parameter", def: chain(post("n", "hello\x00")),
+			want: []workflows.Problem{{Code: "invalid_character", NodeID: "n", Field: "message"}}},
+		{name: "a NUL character in a condition operand", def: func() workflows.Definition {
+			d := branching([]workflows.Node{post("a", "x")}, nil)
+			d.Condition.Left = "{{ issue.title }}\x00"
+			d.Condition.Right = "bu\x00g"
+			return d
+		}(), want: []workflows.Problem{
+			{Code: "invalid_character", NodeID: "bug", Field: "left"},
+			{Code: "invalid_character", NodeID: "bug", Field: "right"},
+		}},
+
 		{name: "every problem is reported, in workflow order", def: func() workflows.Definition {
 			d := chain(post("a", "{{ nope.x }}"), workflows.Node{ID: "b", Service: "teams", Capability: "x"})
 			d.Name = ""

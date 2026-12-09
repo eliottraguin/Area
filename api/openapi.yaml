@@ -736,8 +736,9 @@ components:
         was. Every problem is reported at once. An error about a node names it
         in `node_id`; an error about the workflow itself has no `node_id`.
 
-        `code` is one of: `required`, `too_long`, `invalid_id`, `duplicate_id`,
-        `empty_workflow`, `empty_branches`, `unknown_service`,
+        `code` is one of: `required`, `too_long`, `invalid_id`,
+        `invalid_character` (a NUL character, which cannot be stored),
+        `duplicate_id`, `empty_workflow`, `empty_branches`, `unknown_service`,
         `unknown_capability`, `wrong_capability_kind`, `unknown_parameter`,
         `invalid_type`, `invalid_operator`, `invalid_reference` (not
         `{{ node.output }}`), `unknown_reference` (no such node or output),

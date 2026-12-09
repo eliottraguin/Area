@@ -248,6 +248,16 @@ func TestWorkflowsHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("a NUL character is refused, not answered with a server error", func(t *testing.T) {
+		body := strings.Replace(validWorkflow, `"{{ issue.url }}"`, `"hello\u0000"`, 1)
+		rejected := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusUnprocessableEntity))
+		got, _ := json.Marshal(rejected["errors"])
+		want := `[{"code":"invalid_character","field":"message","node_id":"notify"}]`
+		if string(got) != want {
+			t.Fatalf("errors = %s, want %s", got, want)
+		}
+	})
+
 	t.Run("an unknown workflow is not found", func(t *testing.T) {
 		request(http.MethodGet, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", "", ada, http.StatusNotFound)
 		request(http.MethodPut, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", validWorkflow, ada, http.StatusNotFound)

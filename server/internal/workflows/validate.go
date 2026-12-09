@@ -79,6 +79,8 @@ func (v *validator) checkName(name string) {
 	switch {
 	case strings.TrimSpace(name) == "":
 		v.add(CodeRequired, "", "name", "")
+	case hasNUL(name):
+		v.add(CodeInvalidCharacter, "", "name", "")
 	case utf8.RuneCountInString(name) > maxNameLength:
 		v.add(CodeTooLong, "", "name", "")
 	}
@@ -205,6 +207,10 @@ func blankValue(value any, present bool) bool {
 // reference to an output of that type.
 func (v *validator) checkValue(s step, p catalog.Parameter, value any) {
 	text, isText := value.(string)
+	if isText && hasNUL(text) {
+		v.add(CodeInvalidCharacter, s.ID, p.Name, "")
+		return
+	}
 	if p.Type == catalog.String {
 		if !isText {
 			v.add(CodeInvalidType, s.ID, p.Name, "")
@@ -321,6 +327,12 @@ func (v *validator) resolve(nodeID string, order int, b branch, field, reference
 	return output, true
 }
 
+// hasNUL reports whether text holds U+0000, which PostgreSQL cannot store in
+// text or in jsonb: saving it would fail with a 500 instead of a refusal.
+func hasNUL(text string) bool {
+	return strings.ContainsRune(text, 0)
+}
+
 func truncate(text string) string {
 	if utf8.RuneCountInString(text) <= maxReferenceEcho {
 		return text
@@ -337,6 +349,10 @@ func (v *validator) checkCondition(c Condition, order int) {
 	for _, side := range []struct{ field, text string }{{"left", c.Left}, {"right", c.Right}} {
 		if strings.TrimSpace(side.text) == "" && side.field == "left" {
 			v.add(CodeRequired, c.ID, side.field, "")
+			continue
+		}
+		if hasNUL(side.text) {
+			v.add(CodeInvalidCharacter, c.ID, side.field, "")
 			continue
 		}
 		v.checkReferences(c.ID, order, mainPath, side.field, side.text)
