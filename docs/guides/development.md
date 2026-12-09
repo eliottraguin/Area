@@ -199,12 +199,44 @@ grant. If Google cannot confirm revocation, the endpoint fails and retains it
 for a retry. Google revokes all scopes granted to the project for that Google
 account, which can also affect other Google services using the same project.
 
-With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
-run the two-account HTTP flow from `server/`:
+#### Verify the OAuth implementation
+
+Run the integration tests against a **disposable PostgreSQL 18 instance**. The
+test URL must allow creating and deleting databases and roles; never use a
+database containing real data. The tests skip database coverage when the
+variable is absent. From `server/`:
 
 ```sh
-go test -count=1 -run '^TestAccountHTTPFlow$' ./internal/api
+export AREA_TEST_DATABASE_URL='postgres://postgres:password@localhost:55432/postgres?sslmode=disable'
+go test -race -count=1 ./connectors/gmail ./internal/connections ./internal/api ./internal/platform/database
 ```
+
+The tests use fake provider responses. They cover browser proof, single-use and
+expired state, encrypted grants, refresh and reconnect status, concurrent
+callback/disconnect and two AREA users with separate stored Gmail grants. The
+two-user test verifies database isolation with a fake revoker; it does not
+verify Google's project-wide revocation behavior or worker isolation.
+
+For a real consent check, configure a Google web OAuth client, enable the Gmail
+API, add the Google account as a test user when required, and register the exact
+`AREA_GOOGLE_REDIRECT_URL`. Start Compose with the OAuth environment variables
+set and sign in to a confirmed AREA account. In a browser on the same host as
+the API, send an authenticated `PUT /api/subscriptions/gmail` with the exact
+configured `return_url`, then open the returned authorization URL in that
+browser. The client must preserve the browser proof cookie. After consent, the
+callback redirects with `oauth=connected`; `GET /api/subscriptions` should list
+Gmail without returning credentials. A consent denial returns `oauth=denied`.
+Do not share authorization URLs, codes, cookies or token values as test evidence.
+
+Use only a disposable Google account to test `DELETE /api/subscriptions/gmail`:
+Google's project-wide revocation can affect other grants for that account. The
+endpoint returns `204` on success; a subsequent list no longer contains Gmail.
+Do not assume `active` verifies the grant live at Google. A successful consent
+check does not verify a Gmail API call or automatic refresh: the worker is not
+wired to use the grant yet. Test these separately when implemented.
+
+On an external Google OAuth application in Testing status, refresh tokens for
+Gmail scopes expire after seven days. See [Google's token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration).
 
 ### Commands and endpoints
 
