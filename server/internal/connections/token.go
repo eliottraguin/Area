@@ -25,6 +25,7 @@ type TokenRefresher interface {
 var (
 	ErrConnectionNotFound = errors.New("service connection not found")
 	ErrTokenRefresh       = errors.New("OAuth token refresh failed")
+	ErrReconnectRequired  = errors.New("service reconnection required")
 )
 
 // AccessToken returns a usable token for a user's service connection. Refreshes
@@ -34,16 +35,21 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var result *oauth2.Token
+	var permanentError error
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var ciphertext []byte
-		err := tx.QueryRow(ctx, `SELECT c.token_ciphertext FROM connections c JOIN users u ON u.id = c.user_id
+		var reconnectRequired bool
+		err := tx.QueryRow(ctx, `SELECT c.token_ciphertext, c.reconnect_required FROM connections c JOIN users u ON u.id = c.user_id
 			WHERE c.user_id = $1 AND c.service = $2 AND u.disabled_at IS NULL
-			FOR UPDATE OF c FOR SHARE OF u`, userID, service).Scan(&ciphertext)
+			FOR UPDATE OF c FOR SHARE OF u`, userID, service).Scan(&ciphertext, &reconnectRequired)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && len(ciphertext) == 0) {
 			return ErrConnectionNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("load OAuth grant: %w", err)
+		}
+		if reconnectRequired {
+			return ErrReconnectRequired
 		}
 		token, err := DecryptToken(key, userID, service, ciphertext)
 		if err != nil {
@@ -53,12 +59,27 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 			result = token
 			return nil
 		}
-		if refresher == nil || token.RefreshToken == "" {
+		if token.RefreshToken == "" {
+			if _, err := tx.Exec(ctx, `UPDATE connections SET reconnect_required = true, reconnect_reason = 'grant_expired', updated_at = now() WHERE user_id = $1 AND service = $2`, userID, service); err != nil {
+				return fmt.Errorf("mark expired OAuth grant: %w", err)
+			}
+			permanentError = ErrReconnectRequired
+			return nil
+		}
+		if refresher == nil {
 			return ErrTokenRefresh
 		}
 		refreshed, err := refresher.RefreshToken(ctx, token)
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		var retrieveErr *oauth2.RetrieveError
+		if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_grant" {
+			if _, err := tx.Exec(ctx, `UPDATE connections SET reconnect_required = true, reconnect_reason = NULL, updated_at = now() WHERE user_id = $1 AND service = $2`, userID, service); err != nil {
+				return fmt.Errorf("mark invalid OAuth grant: %w", err)
+			}
+			permanentError = ErrReconnectRequired
+			return nil
 		}
 		if err != nil || refreshed == nil || !refreshed.Valid() {
 			return ErrTokenRefresh
@@ -84,6 +105,9 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 	if err != nil {
 		return nil, err
 	}
+	if permanentError != nil {
+		return nil, permanentError
+	}
 	return result, nil
 }
 
@@ -96,6 +120,7 @@ func encryptToken(key [32]byte, userID, service string, token *oauth2.Token) ([]
 	if err != nil {
 		return nil, err
 	}
+	// #nosec G117 -- The serialized grant stays in memory and is encrypted before persistence.
 	plain, err := json.Marshal(token)
 	if err != nil {
 		return nil, errors.New("encode OAuth grant")
@@ -184,7 +209,8 @@ func storeToken(ctx context.Context, tx pgx.Tx, key [32]byte, authorization Auth
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO connections (user_id, service, token_ciphertext, token_expires_at)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, service) DO UPDATE
-			SET token_ciphertext = EXCLUDED.token_ciphertext, token_expires_at = EXCLUDED.token_expires_at, updated_at = now()`,
+			SET token_ciphertext = EXCLUDED.token_ciphertext, token_expires_at = EXCLUDED.token_expires_at,
+			    reconnect_required = false, reconnect_reason = NULL, updated_at = now()`,
 		userID, service, ciphertext, expiresAt)
 	if err != nil {
 		return fmt.Errorf("store encrypted OAuth grant: %w", err)
