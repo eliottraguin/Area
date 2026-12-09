@@ -83,6 +83,10 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
+| `AREA_GOOGLE_CLIENT_ID` | server (`api`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
+| `AREA_GOOGLE_REDIRECT_URL` | server (`api`) | none | callback URL registered with Google |
+| `AREA_OAUTH_RETURN_URL` | server (`api`) | none | exact client return URL allowed for Gmail consent |
+| `AREA_OAUTH_STATE_KEY` | server (`api`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
 | `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
 | `AREA_SMTP_ADDR` | server (`worker`) | none | SMTP relay in `host:port` form, required to start the worker |
 | `AREA_SMTP_FROM` | server (`worker`) | none | sender address authorized by the relay |
