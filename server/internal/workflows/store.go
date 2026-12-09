@@ -241,3 +241,144 @@ func writeGraph(ctx context.Context, tx pgx.Tx, workflowID string, def Definitio
 	}
 	return nil
 }
+
+// Get returns a workflow of the user, or ErrNotFound.
+func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
+	// One snapshot, so an edit cannot slip between the reads.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return Workflow{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	w := Workflow{ID: id}
+	err = tx.QueryRow(ctx,
+		`SELECT name, enabled FROM workflows WHERE id = $1 AND user_id = $2`,
+		id, userID).Scan(&w.Name, &w.Enabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Workflow{}, ErrNotFound
+	}
+	if err != nil {
+		return Workflow{}, fmt.Errorf("read workflow: %w", err)
+	}
+
+	type stored struct {
+		Node
+		kind string
+	}
+	nodes := map[string]*stored{}
+	rows, err := tx.Query(ctx,
+		`SELECT id, key, kind, COALESCE(service, ''), type, params FROM nodes WHERE workflow_id = $1`, id)
+	if err != nil {
+		return Workflow{}, fmt.Errorf("read nodes: %w", err)
+	}
+	for rows.Next() {
+		var nodeID string
+		var n stored
+		var params []byte
+		if err := rows.Scan(&nodeID, &n.ID, &n.kind, &n.Service, &n.Capability, &params); err != nil {
+			rows.Close()
+			return Workflow{}, fmt.Errorf("scan node: %w", err)
+		}
+		if err := json.Unmarshal(params, &n.Parameters); err != nil {
+			rows.Close()
+			return Workflow{}, fmt.Errorf("decode parameters of %s: %w", n.ID, err)
+		}
+		nodes[nodeID] = &n
+	}
+	if err := rows.Err(); err != nil {
+		return Workflow{}, fmt.Errorf("read nodes: %w", err)
+	}
+
+	type edge struct{ to, branch string }
+	next := map[string][]edge{}
+	rows, err = tx.Query(ctx,
+		`SELECT from_node_id, to_node_id, COALESCE(branch, '') FROM edges WHERE workflow_id = $1`, id)
+	if err != nil {
+		return Workflow{}, fmt.Errorf("read edges: %w", err)
+	}
+	for rows.Next() {
+		var from string
+		var e edge
+		if err := rows.Scan(&from, &e.to, &e.branch); err != nil {
+			rows.Close()
+			return Workflow{}, fmt.Errorf("scan edge: %w", err)
+		}
+		next[from] = append(next[from], e)
+	}
+	if err := rows.Err(); err != nil {
+		return Workflow{}, fmt.Errorf("read edges: %w", err)
+	}
+
+	// walk follows the edges of one branch ('' for the main path) from node
+	// from, and stops at a condition. Each node has at most one successor per
+	// branch, and the graph is acyclic by construction.
+	var triggerID string
+	for nodeID, n := range nodes {
+		if n.kind == "trigger" {
+			triggerID = nodeID
+		}
+	}
+	if triggerID == "" {
+		return Workflow{}, fmt.Errorf("workflow %s has no trigger", id)
+	}
+	w.Trigger = nodes[triggerID].Node
+	w.Reactions = []Node{}
+	walk := func(from, branch string, into *[]Node) (conditionID string, err error) {
+		for steps := 0; steps <= len(nodes); steps++ {
+			var successor *edge
+			for _, e := range next[from] {
+				if e.branch == branch {
+					successor = &e
+					break
+				}
+			}
+			if successor == nil {
+				return "", nil
+			}
+			n := nodes[successor.to]
+			if n.kind == "condition" {
+				return successor.to, nil
+			}
+			*into = append(*into, n.Node)
+			from, branch = successor.to, ""
+		}
+		return "", fmt.Errorf("workflow %s has a cycle", id)
+	}
+	conditionID, err := walk(triggerID, "", &w.Reactions)
+	if err != nil {
+		return Workflow{}, err
+	}
+	if conditionID != "" {
+		n := nodes[conditionID]
+		w.Condition = &Condition{ID: n.ID, Operator: n.Capability, Then: []Node{}, Else: []Node{}}
+		w.Condition.Left, _ = n.Parameters["left"].(string)
+		w.Condition.Right, _ = n.Parameters["right"].(string)
+		if _, err := walk(conditionID, "true", &w.Condition.Then); err != nil {
+			return Workflow{}, err
+		}
+		if _, err := walk(conditionID, "false", &w.Condition.Else); err != nil {
+			return Workflow{}, err
+		}
+	}
+	return w, nil
+}
+
+// List returns the workflows of the user, newest first.
+func (s *Store) List(ctx context.Context, userID string) ([]Summary, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, name, enabled FROM workflows WHERE user_id = $1 ORDER BY id DESC`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list workflows: %w", err)
+	}
+	defer rows.Close()
+	out := []Summary{}
+	for rows.Next() {
+		var w Summary
+		if err := rows.Scan(&w.ID, &w.Name, &w.Enabled); err != nil {
+			return nil, fmt.Errorf("scan workflow: %w", err)
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
