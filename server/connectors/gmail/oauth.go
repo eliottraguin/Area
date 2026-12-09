@@ -45,8 +45,9 @@ func OAuthProvider(getenv func(string) string) (connections.OAuthProvider, error
 		Scopes:       []string{"https://www.googleapis.com/auth/gmail.readonly"},
 		// #nosec G101 -- These are public OAuth endpoint URLs, not credentials.
 		Endpoint: oauth2.Endpoint{
-			AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
-			TokenURL: "https://oauth2.googleapis.com/token",
+			AuthURL:   "https://accounts.google.com/o/oauth2/v2/auth",
+			TokenURL:  "https://oauth2.googleapis.com/token",
+			AuthStyle: oauth2.AuthStyleInParams,
 		},
 	}
 	return &oauthProvider{config: config, returnURL: returnURL, stateKey: stateKey}, nil
