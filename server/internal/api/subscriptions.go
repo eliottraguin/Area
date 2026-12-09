@@ -25,12 +25,21 @@ func oauthCookieName(state string) string {
 	return "area_oauth_" + hex.EncodeToString(hash[:16])
 }
 
-// The subscription operations are described by the contract but not
-// implemented yet.
-
-// ListSubscriptions is not implemented yet.
-func (s *Server) ListSubscriptions(context.Context, ListSubscriptionsRequestObject) (ListSubscriptionsResponseObject, error) {
-	return ListSubscriptionsdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+// ListSubscriptions lists the signed-in user's stored service grants.
+func (s *Server) ListSubscriptions(ctx context.Context, _ ListSubscriptionsRequestObject) (ListSubscriptionsResponseObject, error) {
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok || s.accounts == nil {
+		return ListSubscriptions401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	services, err := connections.ListServices(ctx, s.accounts.pool, session.userID)
+	if err != nil {
+		return nil, errors.New("list service connections failed")
+	}
+	subscriptions := make([]Subscription, 0, len(services))
+	for _, service := range services {
+		subscriptions = append(subscriptions, Subscription{ServiceId: service, Status: Active})
+	}
+	return ListSubscriptions200JSONResponse{Subscriptions: subscriptions}, nil
 }
 
 // SubscribeToService starts a configured service's authorization flow.
@@ -68,7 +77,26 @@ func (s *Server) SubscribeToService(ctx context.Context, req SubscribeToServiceR
 	}}, nil
 }
 
-// UnsubscribeFromService is not implemented yet.
-func (s *Server) UnsubscribeFromService(context.Context, UnsubscribeFromServiceRequestObject) (UnsubscribeFromServiceResponseObject, error) {
-	return UnsubscribeFromServicedefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+// UnsubscribeFromService revokes and removes the signed-in user's grant.
+func (s *Server) UnsubscribeFromService(ctx context.Context, req UnsubscribeFromServiceRequestObject) (UnsubscribeFromServiceResponseObject, error) {
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok || s.accounts == nil {
+		return UnsubscribeFromService401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	provider, configured := s.oauthProviders[req.ServiceId]
+	known := configured
+	for _, service := range s.catalogue {
+		known = known || service.ID == req.ServiceId
+	}
+	if !known {
+		return UnsubscribeFromService404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusNotFound), Status: http.StatusNotFound}}, nil
+	}
+	revoker, _ := provider.(connections.TokenRevoker)
+	if err := connections.Disconnect(ctx, s.accounts.pool, s.oauthTokenKey, session.userID, req.ServiceId, revoker); err != nil {
+		if errors.Is(err, connections.ErrRevocationFailed) {
+			return UnsubscribeFromServicedefaultApplicationProblemPlusJSONResponse{Body: Problem{Title: http.StatusText(http.StatusBadGateway), Status: http.StatusBadGateway}, StatusCode: http.StatusBadGateway}, nil
+		}
+		return nil, errors.New("disconnect service failed")
+	}
+	return UnsubscribeFromService204Response{}, nil
 }
