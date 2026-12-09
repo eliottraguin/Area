@@ -78,6 +78,34 @@ func TestExchangeRequiresClientSecret(t *testing.T) {
 	}
 }
 
+func TestExchangeDoesNotRetryAnAuthorizationCode(t *testing.T) {
+	config := map[string]string{
+		"AREA_GOOGLE_CLIENT_ID": "client", "AREA_GOOGLE_CLIENT_SECRET": "secret",
+		"AREA_OAUTH_STATE_KEY":     base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_GOOGLE_REDIRECT_URL": "http://localhost/callback", "AREA_OAUTH_RETURN_URL": "http://localhost/services",
+	}
+	provider, err := OAuthProvider(func(key string) string { return config[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Form.Get("client_id") != "client" || r.Form.Get("client_secret") != "secret" {
+			t.Error("Google client credentials missing from form")
+		}
+		return nil, errors.New("response lost")
+	})}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+	_, err = provider.(connections.OAuthCodeExchanger).ExchangeCode(ctx, "state", "code")
+	if err == nil || calls != 1 {
+		t.Fatalf("exchange error = %v, requests = %d, want one failed request", err, calls)
+	}
+}
+
 func TestExchangeRejectsMissingRefreshToken(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","token_type":"Bearer"}`))}, nil
