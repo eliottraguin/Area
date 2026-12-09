@@ -12,7 +12,7 @@ import (
 
 // OAuthProvider reads the Gmail configuration and returns its consent flow.
 // A nil provider means Gmail authorization has not been configured.
-func OAuthProvider(getenv func(string) string) (*connections.OAuthProvider, error) {
+func OAuthProvider(getenv func(string) string) (connections.OAuthProvider, error) {
 	clientID := getenv("AREA_GOOGLE_CLIENT_ID")
 	if clientID == "" {
 		return nil, nil
@@ -36,13 +36,20 @@ func OAuthProvider(getenv func(string) string) (*connections.OAuthProvider, erro
 			TokenURL: "https://oauth2.googleapis.com/token",
 		},
 	}
-	return &connections.OAuthProvider{
-		ReturnURL: returnURL,
-		AuthorizationURL: func(state string) string {
-			mac := hmac.New(sha256.New, stateKey[:])
-			_, _ = mac.Write([]byte("area:gmail:pkce:" + state))
-			verifier := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-			return config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(verifier))
-		},
-	}, nil
+	return &oauthProvider{config: config, returnURL: returnURL, stateKey: stateKey}, nil
+}
+
+type oauthProvider struct {
+	config    oauth2.Config
+	returnURL string
+	stateKey  [32]byte
+}
+
+func (p *oauthProvider) ReturnURL() string { return p.returnURL }
+
+func (p *oauthProvider) AuthorizationURL(state string) string {
+	mac := hmac.New(sha256.New, p.stateKey[:])
+	_, _ = mac.Write([]byte("area:gmail:pkce:" + state))
+	verifier := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return p.config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(verifier))
 }
