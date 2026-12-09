@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eliottraguin/area/server/internal/connections"
 	"golang.org/x/oauth2"
+
+	"github.com/eliottraguin/area/server/internal/connections"
 )
 
 type revokeFunc func(context.Context, *oauth2.Token) error
@@ -132,6 +133,41 @@ func TestDisconnectWaitsForInFlightCodeExchange(t *testing.T) {
 		}
 	default:
 		t.Fatal("disconnect did not revoke the new grant")
+	}
+	services, err := connections.ListServices(ctx, pool, userID)
+	if err != nil || len(services) != 0 {
+		t.Fatalf("connection remained after disconnect: %v", err)
+	}
+}
+
+func TestOAuthOperationsFinishAfterClientCancellation(t *testing.T) {
+	_, _, pool := migrated(t)
+	ctx := t.Context()
+	key := [32]byte{4}
+	sessionToken := "cancelled-client-session"
+	hash := sha256.Sum256([]byte(sessionToken))
+	var userID string
+	if err := pool.QueryRow(ctx, `WITH u AS (INSERT INTO users (email) VALUES ('cancelled-client@example.test') RETURNING id)
+		INSERT INTO sessions (user_id, token_hash, expires_at) SELECT id, $1, now() + interval '1 hour' FROM u RETURNING user_id::text`, hash[:]).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	state, proof, err := connections.CreateWebState(ctx, pool, sessionToken, "gmail", "http://localhost/services")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestCtx, cancel := context.WithCancel(ctx)
+	exchanger := exchangeFunc(func(context.Context, string, string) (*oauth2.Token, error) {
+		cancel()
+		return &oauth2.Token{AccessToken: "access", RefreshToken: "refresh", Expiry: time.Now().Add(time.Hour)}, nil
+	})
+	code := "code"
+	if _, result, err := connections.CompleteWebConsent(requestCtx, pool, key, exchanger, state, proof, "gmail", &code); err != nil || result != "connected" {
+		t.Fatalf("cancelled callback = %s, %v", result, err)
+	}
+	requestCtx, cancel = context.WithCancel(ctx)
+	revoker := revokeFunc(func(context.Context, *oauth2.Token) error { cancel(); return nil })
+	if err := connections.Disconnect(requestCtx, pool, &key, userID, "gmail", revoker); err != nil {
+		t.Fatalf("cancelled disconnect: %v", err)
 	}
 	services, err := connections.ListServices(ctx, pool, userID)
 	if err != nil || len(services) != 0 {
