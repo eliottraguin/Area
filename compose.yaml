@@ -79,9 +79,11 @@ services:
       AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
       AREA_TRUST_PROXY_HEADERS: "true"
       AREA_GOOGLE_CLIENT_ID: ${AREA_GOOGLE_CLIENT_ID:-}
+      AREA_GOOGLE_CLIENT_SECRET: ${AREA_GOOGLE_CLIENT_SECRET:-}
       AREA_GOOGLE_REDIRECT_URL: ${AREA_GOOGLE_REDIRECT_URL:-}
       AREA_OAUTH_RETURN_URL: ${AREA_OAUTH_RETURN_URL:-}
       AREA_OAUTH_STATE_KEY: ${AREA_OAUTH_STATE_KEY:-}
+      AREA_OAUTH_TOKEN_KEY: ${AREA_OAUTH_TOKEN_KEY:-}
     # Reaches the database on backend, and is reached by Caddy on edge.
     networks: [backend, edge]
     depends_on:
