@@ -27,10 +27,10 @@ func (s *Server) SubscribeToService(ctx context.Context, req SubscribeToServiceR
 		}
 		return SubscribeToService404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: NotFoundApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusNotFound), Status: http.StatusNotFound}}, nil
 	}
-	if s.accounts == nil || provider.AuthorizationURL == nil {
+	if s.accounts == nil || provider == nil {
 		return SubscribeToServicedefaultApplicationProblemPlusJSONResponse{Body: Problem{Title: http.StatusText(http.StatusServiceUnavailable), Status: http.StatusServiceUnavailable}, StatusCode: http.StatusServiceUnavailable}, nil
 	}
-	if req.Body == nil || req.Body.ReturnUrl == nil || *req.Body.ReturnUrl != provider.ReturnURL {
+	if req.Body == nil || req.Body.ReturnUrl == nil || *req.Body.ReturnUrl != provider.ReturnURL() {
 		return SubscribeToService422ApplicationProblemPlusJSONResponse{invalidField("return_url", "invalid_return_url")}, nil
 	}
 	session, ok := ctx.Value(principalKey{}).(principal)
