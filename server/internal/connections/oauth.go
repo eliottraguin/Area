@@ -18,9 +18,9 @@ import (
 const stateLifetime = 10 * time.Minute
 
 // OAuthProvider describes how to start consent for one service.
-type OAuthProvider struct {
-	ReturnURL        string
-	AuthorizationURL func(state string) string
+type OAuthProvider interface {
+	ReturnURL() string
+	AuthorizationURL(state string) string
 }
 
 // ErrInvalidState indicates that the authorization request cannot be used.
