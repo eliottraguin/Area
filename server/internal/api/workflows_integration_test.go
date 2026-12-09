@@ -1,0 +1,255 @@
+package api_test
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/getkin/kin-openapi/openapi3filter"
+
+	"github.com/eliottraguin/area/server/connectors"
+	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/platform/health"
+)
+
+// Needs AREA_TEST_DATABASE_URL (see package dbtest).
+
+const validWorkflow = `{
+  "name": "Bug mails to GitHub and Slack",
+  "trigger": {"id": "mail", "service_id": "gmail", "capability_id": "message.received", "parameters": {}},
+  "reactions": [
+    {"id": "issue", "service_id": "github", "capability_id": "issue.create",
+     "parameters": {"repository": "area/area", "title": "{{ mail.subject }}", "body": "{{ mail.body }}"}}
+  ],
+  "condition": {
+    "id": "urgent", "left": "{{ mail.subject }}", "operator": "contains", "right": "urgent",
+    "then": [{"id": "notify", "service_id": "slack", "capability_id": "message.post",
+              "parameters": {"channel": "#oncall", "message": "{{ issue.url }}"}}],
+    "else": []
+  }
+}`
+
+func TestWorkflowsHTTP(t *testing.T) {
+	pool := accountTestPool(t)
+	services, err := connectors.Catalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewServer(health.NewChecker(), services, slog.New(slog.DiscardHandler)).
+		WithAccounts(pool, nil).WithWorkflows(pool).Handler()
+	_, router := loadRouter(t)
+
+	// Two users, each with a session, and the subscriptions of the first.
+	signIn := func(email string, subscribed ...string) string {
+		t.Helper()
+		var userID string
+		if err := pool.QueryRow(t.Context(),
+			`INSERT INTO users (email) VALUES ($1) RETURNING id`, email).Scan(&userID); err != nil {
+			t.Fatal(err)
+		}
+		token := "token-of-" + email
+		hash := sha256.Sum256([]byte(token))
+		if _, err := pool.Exec(t.Context(),
+			`INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
+			userID, hash[:], time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		for _, service := range subscribed {
+			if _, err := pool.Exec(t.Context(),
+				`INSERT INTO connections (user_id, service) VALUES ($1, $2)`, userID, service); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return token
+	}
+	ada := signIn("ada@example.test", "gmail", "github", "slack")
+	grace := signIn("grace@example.test", "slack")
+
+	request := func(method, path, body, token string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Fatalf("%s %s: status %d, want %d (body %s)", method, path, rec.Code, want, rec.Body)
+		}
+		route, params, err := router.FindRoute(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := openapi3filter.ValidateResponse(t.Context(), &openapi3filter.ResponseValidationInput{
+			RequestValidationInput: &openapi3filter.RequestValidationInput{Request: req, Route: route, PathParams: params},
+			Status:                 rec.Code,
+			Header:                 rec.Header(),
+			Body:                   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
+			Options:                &openapi3filter.Options{IncludeResponseStatus: true},
+		}); err != nil {
+			t.Fatalf("%s %s breaks the contract: %v", method, path, err)
+		}
+		return rec
+	}
+	decode := func(rec *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// canonical makes two JSON documents comparable.
+	canonical := func(document string) string {
+		t.Helper()
+		var v any
+		if err := json.Unmarshal([]byte(document), &v); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := json.Marshal(v)
+		return string(out)
+	}
+	withoutIdentity := func(workflow map[string]any) string {
+		delete(workflow, "id")
+		delete(workflow, "enabled")
+		out, _ := json.Marshal(workflow)
+		return string(out)
+	}
+
+	t.Run("a valid definition is saved disabled and reloaded as it was sent", func(t *testing.T) {
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		id := created["id"].(string)
+		if created["enabled"] != false {
+			t.Fatalf("a new workflow is enabled: %v", created)
+		}
+		reloaded := decode(request(http.MethodGet, "/workflows/"+id, "", ada, http.StatusOK))
+		if got, want := withoutIdentity(reloaded), canonical(validWorkflow); got != want {
+			t.Fatalf("reloaded definition:\n got  %s\n want %s", got, want)
+		}
+		listed := decode(request(http.MethodGet, "/workflows", "", ada, http.StatusOK))
+		if workflows := listed["workflows"].([]any); len(workflows) != 1 {
+			t.Fatalf("list = %v", listed)
+		}
+	})
+
+	t.Run("a linear chain keeps its order", func(t *testing.T) {
+		body := `{"name":"chain",
+		  "trigger":{"id":"issue","service_id":"github","capability_id":"issue.opened","parameters":{"repository":"area/area"}},
+		  "reactions":[
+		    {"id":"a","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#a","message":"{{ issue.title }}"}},
+		    {"id":"b","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#b","message":"{{ a.message_id }}"}},
+		    {"id":"c","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#c","message":"{{ b.message_id }}"}}
+		  ]}`
+		created := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusCreated))
+		reloaded := decode(request(http.MethodGet, "/workflows/"+created["id"].(string), "", ada, http.StatusOK))
+		if got, want := withoutIdentity(reloaded), canonical(body); got != want {
+			t.Fatalf("reloaded definition:\n got  %s\n want %s", got, want)
+		}
+	})
+
+	t.Run("five reactions are saved: four is not a maximum", func(t *testing.T) {
+		var reactions []string
+		for i := range 5 {
+			message := "{{ issue.title }}"
+			if i > 0 {
+				message = fmt.Sprintf("{{ step%d.message_id }}", i-1)
+			}
+			reactions = append(reactions, fmt.Sprintf(
+				`{"id":"step%d","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#c","message":%q}}`, i, message))
+		}
+		body := `{"name":"five","trigger":{"id":"issue","service_id":"github","capability_id":"issue.opened","parameters":{"repository":"area/area"}},"reactions":[` +
+			strings.Join(reactions, ",") + `]}`
+		created := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusCreated))
+		reloaded := decode(request(http.MethodGet, "/workflows/"+created["id"].(string), "", ada, http.StatusOK))
+		if n := len(reloaded["reactions"].([]any)); n != 5 {
+			t.Fatalf("reactions = %d, want 5", n)
+		}
+	})
+
+	t.Run("a reference to the other branch is refused with the node and the field", func(t *testing.T) {
+		body := `{"name":"crossed",
+		  "trigger":{"id":"mail","service_id":"gmail","capability_id":"message.received","parameters":{}},
+		  "reactions":[],
+		  "condition":{"id":"urgent","left":"{{ mail.subject }}","operator":"contains","right":"urgent",
+		    "then":[{"id":"upload","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#a","message":"x"}}],
+		    "else":[{"id":"notify","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#b","message":"{{ upload.message_id }}"}}]}}`
+		rejected := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusUnprocessableEntity))
+		want := `[{"code":"unreachable_output","field":"message","node_id":"notify","reference":"{{ upload.message_id }}"}]`
+		got, _ := json.Marshal(rejected["errors"])
+		if string(got) != want {
+			t.Fatalf("errors = %s, want %s", got, want)
+		}
+		listed := decode(request(http.MethodGet, "/workflows", "", ada, http.StatusOK))
+		if n := len(listed["workflows"].([]any)); n != 3 {
+			t.Fatalf("a refused workflow was saved: %d workflows", n)
+		}
+	})
+
+	t.Run("a service the user has not subscribed to is refused", func(t *testing.T) {
+		rejected := decode(request(http.MethodPost, "/workflows", validWorkflow, grace, http.StatusUnprocessableEntity))
+		got, _ := json.Marshal(rejected["errors"])
+		want := `[{"code":"not_subscribed","field":"service_id","node_id":"mail"},` +
+			`{"code":"not_subscribed","field":"service_id","node_id":"issue"}]`
+		if string(got) != want {
+			t.Fatalf("errors = %s, want %s", got, want)
+		}
+	})
+
+	t.Run("an edit keeps the enabled state, and a refused edit keeps the workflow usable", func(t *testing.T) {
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		id := created["id"].(string)
+		if _, err := pool.Exec(t.Context(), `UPDATE workflows SET enabled = true WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+
+		renamed := strings.Replace(validWorkflow, "Bug mails to GitHub and Slack", "Renamed", 1)
+		replaced := decode(request(http.MethodPut, "/workflows/"+id, renamed, ada, http.StatusOK))
+		if replaced["name"] != "Renamed" || replaced["enabled"] != true {
+			t.Fatalf("replaced = %v", replaced)
+		}
+
+		broken := strings.Replace(validWorkflow, "{{ issue.url }}", "{{ nowhere.url }}", 1)
+		broken = strings.Replace(broken, "Bug mails to GitHub and Slack", "Broken", 1)
+		request(http.MethodPut, "/workflows/"+id, broken, ada, http.StatusUnprocessableEntity)
+
+		reloaded := decode(request(http.MethodGet, "/workflows/"+id, "", ada, http.StatusOK))
+		if reloaded["name"] != "Renamed" || reloaded["enabled"] != true {
+			t.Fatalf("a refused edit changed the workflow: %v", reloaded)
+		}
+		reloaded["name"] = "Bug mails to GitHub and Slack"
+		if got, want := withoutIdentity(reloaded), canonical(validWorkflow); got != want {
+			t.Fatalf("reloaded definition:\n got  %s\n want %s", got, want)
+		}
+	})
+
+	t.Run("another user cannot read or edit the workflow", func(t *testing.T) {
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		path := "/workflows/" + created["id"].(string)
+		request(http.MethodGet, path, "", grace, http.StatusNotFound)
+		request(http.MethodPut, path, validWorkflow, grace, http.StatusNotFound)
+		mine := decode(request(http.MethodGet, path, "", ada, http.StatusOK))
+		if mine["name"] != "Bug mails to GitHub and Slack" {
+			t.Fatalf("the workflow was changed: %v", mine)
+		}
+		listed := decode(request(http.MethodGet, "/workflows", "", grace, http.StatusOK))
+		if n := len(listed["workflows"].([]any)); n != 0 {
+			t.Fatalf("grace sees %d workflows of ada", n)
+		}
+	})
+
+	t.Run("an unknown workflow is not found", func(t *testing.T) {
+		request(http.MethodGet, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", "", ada, http.StatusNotFound)
+		request(http.MethodPut, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", validWorkflow, ada, http.StatusNotFound)
+	})
+}
