@@ -13,6 +13,7 @@ import (
 	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
+	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
 //go:embed docs.html
@@ -24,6 +25,7 @@ type Server struct {
 	catalogue         []catalog.Service
 	logger            *slog.Logger
 	accounts          *accountAccess
+	workflows         *workflows.Store
 	trustProxyHeaders bool
 }
 
@@ -60,7 +62,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	return HandlerWithOptions(strict, ChiServerOptions{
 		BaseRouter:       r,
-		Middlewares:      []MiddlewareFunc{withClientHost},
+		Middlewares:      []MiddlewareFunc{withClientHost, s.checkWorkflowBody},
 		ErrorHandlerFunc: s.invalidParameter,
 	})
 }
