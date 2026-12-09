@@ -75,6 +75,7 @@ set -a && . ./.env && set +a    # export it into the current shell
 | Variable | Read by | Default | Meaning |
 | --- | --- | --- | --- |
 | `AREA_HTTP_ADDR` | server | `:8080` | address the API listens on (the worker serves only `/health` there) |
+| `AREA_API_PORT` | Compose and local configuration | `8080` | API listen port used by the API and Caddy upstream; separate from the public web port |
 | `SITE_ADDRESS` | web image (Caddy) | `:80` | site address; a domain name enables automatic HTTPS |
 | `API_UPSTREAM` | web image (Caddy) | `api:8080` | where `/api` is forwarded |
 | `AREA_API_URL` | web dev server | `http://localhost:8080` | where the Vite dev server forwards `/api` |
@@ -182,7 +183,10 @@ allows the original page to keep its in-memory AREA session. The callback
 redirects to the allowed return URL with `oauth=connected`, `oauth=denied`, or
 `oauth=reconnect_required` if Google did not provide a refresh token. Gmail
 requests consent for each connection so Google can issue a fresh refresh token.
-Android callback handling and token refresh are not implemented yet.
+Android callback handling is not implemented yet. The connections module can
+load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
+Gmail supplies the refresh implementation. Connector polling and worker wiring
+are still needed before the application uses the grant automatically.
 
 With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
 run the two-account HTTP flow from `server/`:
