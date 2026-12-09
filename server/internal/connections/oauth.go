@@ -34,6 +34,7 @@ type Authorization struct {
 	UserID    string
 	SessionID string
 	ReturnURL string
+	stateHash []byte
 }
 
 // ErrInvalidState indicates that the authorization request cannot be used.
@@ -41,6 +42,59 @@ var ErrInvalidState = errors.New("invalid or expired OAuth state")
 
 // ErrRefreshTokenMissing asks the user to repeat provider consent.
 var ErrRefreshTokenMissing = errors.New("OAuth provider did not return a refresh token")
+
+// ErrCodeExchange means the provider could not exchange an authorization code.
+var ErrCodeExchange = errors.New("OAuth code exchange failed")
+
+// CompleteWebConsent keeps the single-use state locked until code exchange and
+// grant storage finish, so a concurrent disconnect cannot miss the new grant.
+func CompleteWebConsent(ctx context.Context, pool *pgxpool.Pool, key [32]byte, exchanger OAuthCodeExchanger, state, proof, service string, code *string) (Authorization, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var authorization Authorization
+	var result string
+	var exchangeErr error
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var err error
+		authorization, err = consumeWebAuthorization(ctx, tx, state, proof, service)
+		if err != nil {
+			return err
+		}
+		var sessionID string
+		err = tx.QueryRow(ctx, `SELECT s.id::text FROM sessions s JOIN users u ON u.id = s.user_id
+			WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL
+			AND s.expires_at > clock_timestamp() AND u.disabled_at IS NULL FOR SHARE OF s, u`,
+			authorization.SessionID, authorization.UserID).Scan(&sessionID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidState
+		}
+		if err != nil {
+			return err
+		}
+		if code == nil {
+			result = "denied"
+			return nil
+		}
+		token, err := exchanger.ExchangeCode(ctx, state, *code)
+		if errors.Is(err, ErrRefreshTokenMissing) {
+			result = "reconnect_required"
+			return nil
+		}
+		if err != nil {
+			exchangeErr = ErrCodeExchange
+			return nil // Commit the consumed state even when the exchange fails.
+		}
+		if err := storeToken(ctx, tx, key, authorization, service, token, true); err != nil {
+			return err
+		}
+		result = "connected"
+		return nil
+	})
+	if err != nil {
+		return Authorization{}, "", err
+	}
+	return authorization, result, exchangeErr
+}
 
 // CreateState binds a new authorization request to an active AREA session.
 // The session token and state are never stored in clear text.
@@ -100,6 +154,14 @@ func createState(ctx context.Context, pool *pgxpool.Pool, sessionToken, service,
 
 // ConsumeWebAuthorization binds a callback to the browser that started it.
 func ConsumeWebAuthorization(ctx context.Context, pool *pgxpool.Pool, state, browserProof, service string) (Authorization, error) {
+	return consumeWebAuthorization(ctx, pool, state, browserProof, service)
+}
+
+type rowQueryer interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+func consumeWebAuthorization(ctx context.Context, db rowQueryer, state, browserProof, service string) (Authorization, error) {
 	stateBytes, err := base64.RawURLEncoding.DecodeString(state)
 	if err != nil || len(stateBytes) != 32 || base64.RawURLEncoding.EncodeToString(stateBytes) != state {
 		return Authorization{}, ErrInvalidState
@@ -111,12 +173,12 @@ func ConsumeWebAuthorization(ctx context.Context, pool *pgxpool.Pool, state, bro
 	stateHash := sha256.Sum256([]byte(state))
 	proofHash := sha256.Sum256([]byte(browserProof))
 	var authorization Authorization
-	err = pool.QueryRow(ctx, `
-		DELETE FROM oauth_states o USING sessions s, users u
+	err = db.QueryRow(ctx, `
+		UPDATE oauth_states o SET consumed_at = clock_timestamp() FROM sessions s, users u
 		WHERE o.state_hash = $1 AND o.browser_proof_hash = $2 AND o.service = $3
 		  AND o.session_id = s.id AND s.user_id = u.id AND u.disabled_at IS NULL
 		  AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
-		  AND o.expires_at > clock_timestamp()
+		  AND o.expires_at > clock_timestamp() AND o.consumed_at IS NULL
 		RETURNING s.user_id::text, s.id::text, o.return_url
 	`, stateHash[:], proofHash[:], service).Scan(&authorization.UserID, &authorization.SessionID, &authorization.ReturnURL)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -125,6 +187,7 @@ func ConsumeWebAuthorization(ctx context.Context, pool *pgxpool.Pool, state, bro
 	if err != nil {
 		return Authorization{}, fmt.Errorf("consume web OAuth state: %w", err)
 	}
+	authorization.stateHash = stateHash[:]
 	return authorization, nil
 }
 
@@ -145,11 +208,11 @@ func ConsumeAuthorization(ctx context.Context, pool *pgxpool.Pool, state, sessio
 	sessionHash := sha256.Sum256([]byte(sessionToken))
 	var authorization Authorization
 	err = pool.QueryRow(ctx, `
-		DELETE FROM oauth_states o USING sessions s, users u
+		UPDATE oauth_states o SET consumed_at = clock_timestamp() FROM sessions s, users u
 		WHERE o.state_hash = $1 AND o.service = $2 AND o.session_id = s.id
 		  AND s.token_hash = $3 AND s.user_id = u.id AND u.disabled_at IS NULL
 		  AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
-		  AND o.expires_at > clock_timestamp()
+		  AND o.expires_at > clock_timestamp() AND o.consumed_at IS NULL
 		RETURNING s.user_id::text, s.id::text, o.return_url
 	`, stateHash[:], service, sessionHash[:]).Scan(&authorization.UserID, &authorization.SessionID, &authorization.ReturnURL)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -158,5 +221,6 @@ func ConsumeAuthorization(ctx context.Context, pool *pgxpool.Pool, state, sessio
 	if err != nil {
 		return Authorization{}, fmt.Errorf("consume OAuth state: %w", err)
 	}
+	authorization.stateHash = stateHash[:]
 	return authorization, nil
 }
