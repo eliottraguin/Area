@@ -27,6 +27,13 @@ type Server struct {
 	accounts          *accountAccess
 	trustProxyHeaders bool
 	oauthProviders    map[string]connections.OAuthProvider
+	oauthTokenKey     *[32]byte
+}
+
+// WithOAuthTokenKey enables encrypted storage of service grants.
+func (s *Server) WithOAuthTokenKey(key [32]byte) *Server {
+	s.oauthTokenKey = &key
+	return s
 }
 
 // WithOAuthProvider registers an authorization flow for a service.
@@ -57,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	// HEAD falls back to the GET route, as with the standard library router.
 	r.Use(middleware.GetHead)
 	r.Use(s.requireSession(r, protected))
+	r.Use(oauthBrowserProof)
 	r.NotFound(s.notFound)
 	r.MethodNotAllowed(s.methodNotAllowed(r))
 	r.Get("/openapi.json", s.serveSpec)
