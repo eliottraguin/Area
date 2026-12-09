@@ -127,6 +127,10 @@ func rejected(problems []workflows.Problem) WorkflowRejectedApplicationProblemPl
 		}
 		errs = append(errs, e)
 	}
+	return rejectedFields(errs)
+}
+
+func rejectedFields(errs []FieldError) WorkflowRejectedApplicationProblemPlusJSONResponse {
 	return WorkflowRejectedApplicationProblemPlusJSONResponse{
 		Title: "Workflow validation failed", Status: http.StatusUnprocessableEntity, Errors: errs,
 	}

@@ -256,6 +256,40 @@ func TestWorkflowsHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("a property the contract does not describe is refused, not dropped", func(t *testing.T) {
+		// A nested condition has no field in a node: decoding would discard
+		// it and save a different graph than the one the builder sent.
+		nested := strings.Replace(validWorkflow,
+			`"parameters": {"channel": "#oncall", "message": "{{ issue.url }}"}}`,
+			`"parameters": {"channel": "#oncall", "message": "x"},
+              "condition": {"id": "inner", "left": "a", "operator": "equals", "right": "b", "then": [], "else": []}}`, 1)
+		if nested == validWorkflow {
+			t.Fatal("the fixture was not changed")
+		}
+		want := `[{"code":"unknown_field","field":"condition"}]`
+
+		before := countWorkflows(ada)
+		rejected := decode(request(http.MethodPost, "/workflows", nested, ada, http.StatusUnprocessableEntity))
+		if got, _ := json.Marshal(rejected["errors"]); string(got) != want {
+			t.Fatalf("errors = %s, want %s", got, want)
+		}
+		if after := countWorkflows(ada); after != before {
+			t.Fatalf("a refused workflow was saved: %d workflows before, %d after", before, after)
+		}
+
+		// A refused replacement leaves the saved graph as it was.
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		path := "/workflows/" + created["id"].(string)
+		rejected = decode(request(http.MethodPut, path, nested, ada, http.StatusUnprocessableEntity))
+		if got, _ := json.Marshal(rejected["errors"]); string(got) != want {
+			t.Fatalf("errors = %s, want %s", got, want)
+		}
+		reloaded := decode(request(http.MethodGet, path, "", ada, http.StatusOK))
+		if got, want := withoutIdentity(reloaded), canonical(validWorkflow); got != want {
+			t.Fatalf("the workflow was changed:\n got  %s\n want %s", got, want)
+		}
+	})
+
 	t.Run("a NUL character is refused, not answered with a server error", func(t *testing.T) {
 		body := strings.Replace(validWorkflow, `"{{ issue.url }}"`, `"hello\u0000"`, 1)
 		rejected := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusUnprocessableEntity))

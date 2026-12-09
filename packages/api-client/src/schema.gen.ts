@@ -771,11 +771,13 @@ export interface components {
          *     `invalid_character` (a NUL character, which cannot be stored),
          *     `duplicate_id`, `empty_workflow`, `empty_branches`, `unknown_service`,
          *     `unknown_capability`, `wrong_capability_kind`, `unknown_parameter`,
-         *     `invalid_type`, `invalid_operator`, `invalid_reference` (not
-         *     `{{ node.output }}`), `unknown_reference` (no such node or output),
-         *     `forward_reference` (the node runs later, or is the field's own node),
-         *     `unreachable_output` (the node is on the other branch) and
-         *     `not_subscribed` (the user has not subscribed to the service).
+         *     `unknown_field` (a property the contract does not describe, such as a
+         *     condition inside a branch), `invalid_type`, `invalid_operator`,
+         *     `invalid_reference` (not `{{ node.output }}`), `unknown_reference` (no
+         *     such node or output), `forward_reference` (the node runs later, or is
+         *     the field's own node), `unreachable_output` (the node is on the other
+         *     branch) and `not_subscribed` (the user has not subscribed to the
+         *     service).
          */
         WorkflowRejected: {
             headers: {
