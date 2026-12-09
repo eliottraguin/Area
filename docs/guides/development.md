@@ -188,6 +188,14 @@ load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
 Gmail supplies the refresh implementation. Connector polling and worker wiring
 are still needed before the application uses the grant automatically.
 
+`GET /subscriptions` lists the signed-in user's stored service grants without
+returning tokens. An `active` result only confirms that AREA has a grant; it
+does not check live with the provider whether access has since been revoked.
+`DELETE /subscriptions/gmail` revokes the grant at Google and erases the stored
+grant. If Google cannot confirm revocation, the endpoint fails and retains it
+for a retry. Google revokes all scopes granted to the project for that Google
+account, which can also affect other Google services using the same project.
+
 With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
 run the two-account HTTP flow from `server/`:
 
