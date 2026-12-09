@@ -6,6 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/eliottraguin/area/server/internal/connections"
 	"golang.org/x/oauth2"
@@ -81,4 +85,31 @@ func (p *oauthProvider) ExchangeCode(ctx context.Context, state, code string) (*
 // RefreshToken renews an expired grant with Google's token endpoint.
 func (p *oauthProvider) RefreshToken(ctx context.Context, token *oauth2.Token) (*oauth2.Token, error) {
 	return p.config.TokenSource(ctx, token).Token()
+}
+
+// RevokeToken removes the Google project's grant for this account.
+func (p *oauthProvider) RevokeToken(ctx context.Context, token *oauth2.Token) error {
+	value := token.RefreshToken
+	if value == "" {
+		value = token.AccessToken
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://oauth2.googleapis.com/revoke", strings.NewReader(url.Values{"token": {value}}.Encode()))
+	if err != nil {
+		return errors.New("create Google revocation request")
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := http.DefaultClient
+	if configured, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && configured != nil {
+		client = configured
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return errors.New("Google revocation request failed")
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+	if response.StatusCode != http.StatusOK {
+		return errors.New("Google rejected revocation")
+	}
+	return nil
 }
