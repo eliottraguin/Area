@@ -10,7 +10,13 @@ export default function ServiceList({ serverUrl }: { serverUrl: string }) {
     useCallback(
       (signal: AbortSignal) =>
         toResult(createApiClient(serverUrl).GET('/services', { signal }), (data) =>
-          Array.isArray(data.services),
+          Array.isArray(data.services) &&
+          data.services.every(
+            (service) =>
+              service !== null &&
+              Array.isArray(service.actions) &&
+              Array.isArray(service.reactions),
+          ),
         ),
       [serverUrl],
     ),
