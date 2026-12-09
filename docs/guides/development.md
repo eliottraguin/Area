@@ -84,9 +84,11 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
 | `AREA_GOOGLE_CLIENT_ID` | server (`api`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
+| `AREA_GOOGLE_CLIENT_SECRET` | server (`api`) | none | Google OAuth client secret used to exchange authorization codes |
 | `AREA_GOOGLE_REDIRECT_URL` | server (`api`) | none | callback URL registered with Google |
 | `AREA_OAUTH_RETURN_URL` | server (`api`) | none | exact client return URL allowed for Gmail consent |
 | `AREA_OAUTH_STATE_KEY` | server (`api`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
+| `AREA_OAUTH_TOKEN_KEY` | server (`api`) | none | separate stable base64-encoded 32-byte key for encrypting service grants |
 | `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
 | `AREA_SMTP_ADDR` | server (`worker`) | none | SMTP relay in `host:port` form, required to start the worker |
 | `AREA_SMTP_FROM` | server (`worker`) | none | sender address authorized by the relay |
@@ -162,6 +164,25 @@ logs. Use `DELETE /sessions/current` to revoke the current session on logout.
 - **Android** keeps the token in Expo SecureStore, isolated by server address and
   account. Clear it on logout or when the server rejects the session. On a server
   switch, use only the session stored for the selected server and account.
+
+### Gmail consent on the web
+
+Configure the Google OAuth web client and register `AREA_GOOGLE_REDIRECT_URL`
+as its callback. Set the client ID and secret, the exact allowed client return
+URL, and two different stable keys generated with `openssl rand -base64 32`.
+The API uses the state key for PKCE and the token key to encrypt grants. Keep
+the token key stable across API instances and deployments. Key rotation is not
+implemented yet, so changing it prevents access to previously stored grants.
+
+The web client sends `PUT /subscriptions/gmail` with its Bearer session and
+the configured `return_url`, then opens the returned authorization URL in a
+browser on the same host as the API. The response sets an HttpOnly, Secure,
+SameSite=Lax cookie for the callback. Opening consent in a separate window
+allows the original page to keep its in-memory AREA session. The callback
+redirects to the allowed return URL with `oauth=connected`, `oauth=denied`, or
+`oauth=reconnect_required` if Google did not provide a refresh token. Gmail
+requests consent for each connection so Google can issue a fresh refresh token.
+Android callback handling and token refresh are not implemented yet.
 
 With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
 run the two-account HTTP flow from `server/`:
