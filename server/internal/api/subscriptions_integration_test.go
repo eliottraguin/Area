@@ -26,6 +26,81 @@ import (
 
 type exampleOAuthProvider struct{}
 
+func (exampleOAuthProvider) RevokeToken(context.Context, *oauth2.Token) error { return nil }
+
+func TestDisconnectSubscriptionHTTP(t *testing.T) {
+	pool := accountTestPool(t)
+	ctx := t.Context()
+	hash := sha256.Sum256([]byte("disconnect-session"))
+	var userID, sessionID string
+	if err := pool.QueryRow(ctx, `WITH u AS (
+		INSERT INTO users (email, confirmed_at) VALUES ('disconnect-http@example.test', now()) RETURNING id
+	) INSERT INTO sessions (user_id, token_hash, expires_at)
+	SELECT id, $1, now() + interval '1 hour' FROM u RETURNING user_id::text, id::text`, hash[:]).Scan(&userID, &sessionID); err != nil {
+		t.Fatal(err)
+	}
+	key := [32]byte{3}
+	if err := connections.StoreToken(ctx, pool, key, connections.Authorization{UserID: userID, SessionID: sessionID}, "example", &oauth2.Token{AccessToken: "access", RefreshToken: "refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithAccounts(pool, nil).WithOAuthTokenKey(key).WithOAuthProvider("example", exampleOAuthProvider{}).Handler()
+	for _, expected := range []int{http.StatusNoContent, http.StatusNoContent} {
+		req := httptest.NewRequest(http.MethodDelete, "/subscriptions/example", nil)
+		req.Header.Set("Authorization", "Bearer disconnect-session")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		if res.Code != expected {
+			t.Fatalf("disconnect status = %d, body = %s", res.Code, res.Body.String())
+		}
+	}
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM connections WHERE user_id = $1`, userID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("connection was not deleted: count=%d, err=%v", count, err)
+	}
+}
+
+func TestListSubscriptionsIsScopedToSignedInUser(t *testing.T) {
+	pool := accountTestPool(t)
+	ctx := t.Context()
+	for _, account := range []struct{ email, session, service string }{
+		{"first@example.test", "first-session", "gmail"},
+		{"second@example.test", "second-session", "github"},
+	} {
+		hash := sha256.Sum256([]byte(account.session))
+		_, err := pool.Exec(ctx, `WITH u AS (
+			INSERT INTO users (email, confirmed_at) VALUES ($1, now()) RETURNING id
+		), s AS (
+			INSERT INTO sessions (user_id, token_hash, expires_at)
+			SELECT id, $2, now() + interval '1 hour' FROM u
+		)
+		INSERT INTO connections (user_id, service, token_ciphertext)
+		SELECT id, $3, $4 FROM u`, account.email, hash[:], account.service, []byte("secret-grant"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := api.NewServer(health.NewChecker(), nil, slog.New(slog.NewTextHandler(io.Discard, nil))).WithAccounts(pool, nil).Handler()
+	req := httptest.NewRequest(http.MethodGet, "/subscriptions", nil)
+	req.Header.Set("Authorization", "Bearer first-session")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body = %s", res.Code, res.Body.String())
+	}
+	var result struct {
+		Subscriptions []struct {
+			ServiceID string `json:"service_id"`
+			Status    string `json:"status"`
+		} `json:"subscriptions"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Subscriptions) != 1 || result.Subscriptions[0].ServiceID != "gmail" || result.Subscriptions[0].Status != "active" || strings.Contains(res.Body.String(), "secret-grant") {
+		t.Fatalf("unexpected subscriptions: %s", res.Body.String())
+	}
+}
+
 func (exampleOAuthProvider) ReturnURL() string { return "http://localhost/services" }
 func (exampleOAuthProvider) AuthorizationURL(state string) string {
 	return "https://example.test/authorize?state=" + state
