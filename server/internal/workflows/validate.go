@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"math"
 	"regexp"
@@ -15,12 +16,23 @@ import (
 const (
 	maxNameLength   = 100
 	maxNodeIDLength = 50
+	// maxReferenceEcho bounds the text of a malformed template sent back.
+	maxReferenceEcho = 100
 )
 
 var (
 	nodeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	// template finds {{ node.key }}; the inner text is checked separately so
+	// that a malformed reference is reported instead of ignored.
+	template     = regexp.MustCompile(`\{\{(.*?)\}\}`)
+	referencePat = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.([a-z][a-z0-9_]*)$`)
+	operators    = []string{"equals", "not_equals", "contains", "contains_word", "greater_than", "less_than"}
 )
 
+// Validate checks a definition against the catalogue and returns every
+// problem it finds, in the order of the workflow, or nil when the definition
+// can be saved. It does not look at the user: see Store for ownership and
+// subscriptions.
 func Validate(def Definition, services []catalog.Service) []Problem {
 	v := &validator{services: services}
 	v.checkName(def.Name)
@@ -38,6 +50,9 @@ func Validate(def Definition, services []catalog.Service) []Problem {
 	}
 	for _, s := range steps {
 		v.checkNode(s)
+	}
+	if c := def.Condition; c != nil {
+		v.checkCondition(*c, len(def.Reactions)+1)
 	}
 	return v.problems
 }
@@ -69,6 +84,8 @@ func (v *validator) checkName(name string) {
 	}
 }
 
+// index records where each identifier sits and rejects the invalid and the
+// repeated ones: a reference must name one node.
 func (v *validator) index(def Definition, steps []step) {
 	v.nodes = map[string]position{}
 	record := func(id string, p position) {
@@ -108,6 +125,7 @@ func (v *validator) outputsOf(s step) map[string]catalog.ValueType {
 	return nil
 }
 
+// capability finds the Action of a trigger or the REAction of a reaction.
 func (v *validator) capability(s step) (catalog.Capability, bool) {
 	for _, service := range v.services {
 		if service.ID != s.Service {
@@ -182,19 +200,34 @@ func blankValue(value any, present bool) bool {
 	return isText && strings.TrimSpace(text) == ""
 }
 
-// checkValue checks the type of a parameter.
+// checkValue checks the type of a parameter. A text parameter takes any text
+// with references. The other types take a value of that type, or one
+// reference to an output of that type.
 func (v *validator) checkValue(s step, p catalog.Parameter, value any) {
 	text, isText := value.(string)
 	if p.Type == catalog.String {
 		if !isText {
 			v.add(CodeInvalidType, s.ID, p.Name, "")
+			return
+		}
+		v.checkReferences(s.ID, s.order, s.branch, p.Name, text)
+		return
+	}
+	if !isText {
+		if !holds(p.Type, value) {
+			v.add(CodeInvalidType, s.ID, p.Name, "")
 		}
 		return
 	}
-	if isText || !holds(p.Type, value) {
+	// A text can only be one reference, which must produce the right type.
+	whole := template.FindStringSubmatchIndex(text)
+	if whole == nil || whole[0] != 0 || whole[1] != len(text) {
 		v.add(CodeInvalidType, s.ID, p.Name, "")
+		return
 	}
-	_ = text
+	if output, ok := v.checkReferences(s.ID, s.order, s.branch, p.Name, text); ok && !compatible(p.Type, output) {
+		v.add(CodeInvalidType, s.ID, p.Name, text)
+	}
 }
 
 func holds(t catalog.ValueType, value any) bool {
@@ -225,4 +258,92 @@ func number(value any) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// compatible reports whether an output can feed a parameter. An integer is a
+// number.
+func compatible(parameter, output catalog.ValueType) bool {
+	return parameter == output || (parameter == catalog.Number && output == catalog.Integer)
+}
+
+// checkReferences checks every {{ node.key }} of text, found in the field of
+// node nodeID that sits at order on branch. When the text holds exactly one
+// valid reference, it returns the type of that output.
+func (v *validator) checkReferences(nodeID string, order int, b branch, field, text string) (catalog.ValueType, bool) {
+	matches := template.FindAllStringSubmatch(text, -1)
+	var last catalog.ValueType
+	valid := 0
+	for _, m := range matches {
+		reference := m[0]
+		parts := referencePat.FindStringSubmatch(strings.TrimSpace(m[1]))
+		if parts == nil {
+			v.add(CodeInvalidReference, nodeID, field, reference)
+			continue
+		}
+		if output, ok := v.resolve(nodeID, order, b, field, reference, parts[1], parts[2]); ok {
+			last = output
+			valid++
+		}
+	}
+	// What is left once the references are removed must not look like one.
+	if rest := template.ReplaceAllString(text, ""); strings.Contains(rest, "{{") || strings.Contains(rest, "}}") {
+		v.add(CodeInvalidReference, nodeID, field, truncate(text))
+	}
+	return last, valid == 1 && len(matches) == 1
+}
+
+// resolve finds the output a reference names, if a node that runs before on
+// the same path declares it.
+func (v *validator) resolve(nodeID string, order int, b branch, field, reference, target, key string) (catalog.ValueType, bool) {
+	at, exists := v.nodes[target]
+	if !exists {
+		v.add(CodeUnknownReference, nodeID, field, reference)
+		return "", false
+	}
+	switch {
+	case at.branch != mainPath && b != mainPath && at.branch != b:
+		// The other branch of the condition never ran on this path.
+		v.add(CodeUnreachableOutput, nodeID, field, reference)
+		return "", false
+	case at.order >= order:
+		// The node itself, or one that runs later.
+		v.add(CodeForwardReference, nodeID, field, reference)
+		return "", false
+	case at.branch != mainPath && b == mainPath:
+		v.add(CodeUnreachableOutput, nodeID, field, reference)
+		return "", false
+	}
+	output, declared := at.outputs[key]
+	if !declared {
+		v.add(CodeUnknownReference, nodeID, field, reference)
+		return "", false
+	}
+	return output, true
+}
+
+func truncate(text string) string {
+	if utf8.RuneCountInString(text) <= maxReferenceEcho {
+		return text
+	}
+	return string([]rune(text)[:maxReferenceEcho])
+}
+
+// checkCondition checks the condition, which sits at order: after the main
+// path, before the branches.
+func (v *validator) checkCondition(c Condition, order int) {
+	if !slices.Contains(operators, c.Operator) {
+		v.add(CodeInvalidOperator, c.ID, "operator", "")
+	}
+	for _, side := range []struct{ field, text string }{{"left", c.Left}, {"right", c.Right}} {
+		if strings.TrimSpace(side.text) == "" && side.field == "left" {
+			v.add(CodeRequired, c.ID, side.field, "")
+			continue
+		}
+		v.checkReferences(c.ID, order, mainPath, side.field, side.text)
+	}
+}
+
+// String describes a problem for logs and test failures.
+func (p Problem) String() string {
+	return fmt.Sprintf("%s node=%q field=%q reference=%q", p.Code, p.NodeID, p.Field, p.Reference)
 }
