@@ -105,7 +105,14 @@ func TestDisconnectWaitsForInFlightCodeExchange(t *testing.T) {
 		_, _, err := connections.CompleteWebConsent(ctx, pool, key, exchanger, state, proof, "gmail", &code)
 		completed <- err
 	}()
-	<-started
+	select {
+	case <-started:
+	case err := <-completed:
+		t.Fatalf("callback finished before exchange started: %v", err)
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("timed out waiting for exchange to start")
+	}
 	finished := make(chan error, 1)
 	revoked := make(chan string, 1)
 	go func() {
