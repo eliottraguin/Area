@@ -127,6 +127,14 @@ func TestWorkflowsHTTP(t *testing.T) {
 		return string(out)
 	}
 
+	// countWorkflows is how many workflows the user has, so that a test does
+	// not depend on the subtests that ran before it.
+	countWorkflows := func(token string) int {
+		t.Helper()
+		listed := decode(request(http.MethodGet, "/workflows", "", token, http.StatusOK))
+		return len(listed["workflows"].([]any))
+	}
+
 	t.Run("a valid definition is saved disabled and reloaded as it was sent", func(t *testing.T) {
 		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
 		id := created["id"].(string)
@@ -184,15 +192,15 @@ func TestWorkflowsHTTP(t *testing.T) {
 		  "condition":{"id":"urgent","left":"{{ mail.subject }}","operator":"contains","right":"urgent",
 		    "then":[{"id":"upload","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#a","message":"x"}}],
 		    "else":[{"id":"notify","service_id":"slack","capability_id":"message.post","parameters":{"channel":"#b","message":"{{ upload.message_id }}"}}]}}`
+		before := countWorkflows(ada)
 		rejected := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusUnprocessableEntity))
 		want := `[{"code":"unreachable_output","field":"message","node_id":"notify","reference":"{{ upload.message_id }}"}]`
 		got, _ := json.Marshal(rejected["errors"])
 		if string(got) != want {
 			t.Fatalf("errors = %s, want %s", got, want)
 		}
-		listed := decode(request(http.MethodGet, "/workflows", "", ada, http.StatusOK))
-		if n := len(listed["workflows"].([]any)); n != 3 {
-			t.Fatalf("a refused workflow was saved: %d workflows", n)
+		if after := countWorkflows(ada); after != before {
+			t.Fatalf("a refused workflow was saved: %d workflows before, %d after", before, after)
 		}
 	})
 
