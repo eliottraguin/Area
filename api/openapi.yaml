@@ -165,6 +165,47 @@ paths:
                           url: string
         default:
           $ref: "#/components/responses/Problem"
+  /oauth/{service_id}/callback:
+    get:
+      operationId: completeServiceAuthorization
+      summary: Complete a service authorization in the browser
+      description: |
+        The provider redirects the browser here after consent. The request is
+        bound to the browser and the AREA session that started authorization.
+      security: []
+      tags: [subscriptions]
+      parameters:
+        - $ref: "#/components/parameters/ServiceId"
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: error
+          in: query
+          schema:
+            type: string
+      responses:
+        "303":
+          description: The browser is redirected to the configured client URL
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+        "400":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /subscriptions:
     get:
       operationId: listSubscriptions
