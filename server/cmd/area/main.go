@@ -107,6 +107,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		}
 		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
 		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
+			WithWorkflows(pool).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 	}
 	return serve(ctx, logger, "api", server.Handler())

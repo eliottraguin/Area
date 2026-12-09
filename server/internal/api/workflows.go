@@ -2,30 +2,187 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
-// The workflow operations are described by the contract but not implemented
-// yet.
-
-// ListWorkflows is not implemented yet.
-func (s *Server) ListWorkflows(context.Context, ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error) {
-	return ListWorkflowsdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+// WithWorkflows enables saving workflows before constructing the handler.
+func (s *Server) WithWorkflows(pool *pgxpool.Pool) *Server {
+	s.workflows = workflows.NewStore(pool, s.catalogue)
+	return s
 }
 
-// CreateWorkflow is not implemented yet.
-func (s *Server) CreateWorkflow(context.Context, CreateWorkflowRequestObject) (CreateWorkflowResponseObject, error) {
-	return CreateWorkflowdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+// ListWorkflows lists the workflows of the signed-in user.
+func (s *Server) ListWorkflows(ctx context.Context, _ ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error) {
+	if s.workflows == nil {
+		return ListWorkflowsdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+	}
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return ListWorkflows401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	summaries, err := s.workflows.List(ctx, session.userID)
+	if err != nil {
+		return nil, err
+	}
+	list := WorkflowList{Workflows: make([]WorkflowSummary, 0, len(summaries))}
+	for _, w := range summaries {
+		list.Workflows = append(list.Workflows, WorkflowSummary{Id: uuidOf(w.ID), Name: w.Name, Enabled: w.Enabled})
+	}
+	return ListWorkflows200JSONResponse(list), nil
 }
 
-// GetWorkflow is not implemented yet.
-func (s *Server) GetWorkflow(context.Context, GetWorkflowRequestObject) (GetWorkflowResponseObject, error) {
-	return GetWorkflowdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+// CreateWorkflow validates and saves a new workflow.
+func (s *Server) CreateWorkflow(ctx context.Context, request CreateWorkflowRequestObject) (CreateWorkflowResponseObject, error) {
+	if s.workflows == nil {
+		return CreateWorkflowdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+	}
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return CreateWorkflow401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	if request.Body == nil {
+		return CreateWorkflow422ApplicationProblemPlusJSONResponse{rejected([]workflows.Problem{{Code: workflows.CodeRequired, Field: "name"}})}, nil
+	}
+	saved, problems, err := s.workflows.Create(ctx, session.userID, definitionOf(*request.Body))
+	if err != nil {
+		return nil, err
+	}
+	if len(problems) > 0 {
+		return CreateWorkflow422ApplicationProblemPlusJSONResponse{rejected(problems)}, nil
+	}
+	return CreateWorkflow201JSONResponse(workflowOf(saved)), nil
 }
 
-// ReplaceWorkflow is not implemented yet.
-func (s *Server) ReplaceWorkflow(context.Context, ReplaceWorkflowRequestObject) (ReplaceWorkflowResponseObject, error) {
-	return ReplaceWorkflowdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+// GetWorkflow returns a workflow of the signed-in user with its steps.
+func (s *Server) GetWorkflow(ctx context.Context, request GetWorkflowRequestObject) (GetWorkflowResponseObject, error) {
+	if s.workflows == nil {
+		return GetWorkflowdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+	}
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return GetWorkflow401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	saved, err := s.workflows.Get(ctx, session.userID, request.WorkflowId.String())
+	if errors.Is(err, workflows.ErrNotFound) {
+		return GetWorkflow404ApplicationProblemPlusJSONResponse{notFoundProblem()}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return GetWorkflow200JSONResponse(workflowOf(saved)), nil
+}
+
+// ReplaceWorkflow validates a new version of a workflow and saves it. A
+// rejected version leaves the saved one as it was.
+func (s *Server) ReplaceWorkflow(ctx context.Context, request ReplaceWorkflowRequestObject) (ReplaceWorkflowResponseObject, error) {
+	if s.workflows == nil {
+		return ReplaceWorkflowdefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+	}
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return ReplaceWorkflow401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	if request.Body == nil {
+		return ReplaceWorkflow422ApplicationProblemPlusJSONResponse{rejected([]workflows.Problem{{Code: workflows.CodeRequired, Field: "name"}})}, nil
+	}
+	saved, problems, err := s.workflows.Replace(ctx, session.userID, request.WorkflowId.String(), definitionOf(*request.Body))
+	if errors.Is(err, workflows.ErrNotFound) {
+		return ReplaceWorkflow404ApplicationProblemPlusJSONResponse{notFoundProblem()}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(problems) > 0 {
+		return ReplaceWorkflow422ApplicationProblemPlusJSONResponse{rejected(problems)}, nil
+	}
+	return ReplaceWorkflow200JSONResponse(workflowOf(saved)), nil
+}
+
+// uuidOf converts an identifier that the database generated.
+func uuidOf(id string) uuid.UUID {
+	parsed, _ := uuid.Parse(id)
+	return parsed
+}
+
+func notFoundProblem() NotFoundApplicationProblemPlusJSONResponse {
+	return NotFoundApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusNotFound), Status: http.StatusNotFound}
+}
+
+// rejected is the structured answer the builder shows next to the nodes.
+func rejected(problems []workflows.Problem) WorkflowRejectedApplicationProblemPlusJSONResponse {
+	errs := make([]FieldError, 0, len(problems))
+	for _, p := range problems {
+		e := FieldError{Code: p.Code, Field: p.Field}
+		if p.NodeID != "" {
+			e.NodeId = &p.NodeID
+		}
+		if p.Reference != "" {
+			e.Reference = &p.Reference
+		}
+		errs = append(errs, e)
+	}
+	return WorkflowRejectedApplicationProblemPlusJSONResponse{
+		Title: "Workflow validation failed", Status: http.StatusUnprocessableEntity, Errors: errs,
+	}
+}
+
+func definitionOf(d WorkflowDraft) workflows.Definition {
+	def := workflows.Definition{Name: d.Name, Trigger: nodeOf(d.Trigger), Reactions: nodesOf(d.Reactions)}
+	if c := d.Condition; c != nil {
+		def.Condition = &workflows.Condition{
+			ID: c.Id, Left: c.Left, Operator: string(c.Operator), Right: c.Right,
+			Then: nodesOf(c.Then), Else: nodesOf(c.Else),
+		}
+	}
+	return def
+}
+
+func nodeOf(n Node) workflows.Node {
+	return workflows.Node{ID: n.Id, Service: n.ServiceId, Capability: n.CapabilityId, Parameters: n.Parameters}
+}
+
+func nodesOf(nodes []Node) []workflows.Node {
+	out := make([]workflows.Node, len(nodes))
+	for i, n := range nodes {
+		out[i] = nodeOf(n)
+	}
+	return out
+}
+
+func workflowOf(w workflows.Workflow) Workflow {
+	out := Workflow{
+		Id: uuidOf(w.ID), Name: w.Name, Enabled: w.Enabled,
+		Trigger: apiNode(w.Trigger), Reactions: apiNodes(w.Reactions),
+	}
+	if c := w.Condition; c != nil {
+		out.Condition = &Condition{
+			Id: c.ID, Left: c.Left, Operator: ConditionOperator(c.Operator), Right: c.Right,
+			Then: apiNodes(c.Then), Else: apiNodes(c.Else),
+		}
+	}
+	return out
+}
+
+func apiNode(n workflows.Node) Node {
+	parameters := n.Parameters
+	if parameters == nil {
+		parameters = map[string]any{}
+	}
+	return Node{Id: n.ID, ServiceId: n.Service, CapabilityId: n.Capability, Parameters: parameters}
+}
+
+func apiNodes(nodes []workflows.Node) []Node {
+	out := make([]Node, len(nodes))
+	for i, n := range nodes {
+		out[i] = apiNode(n)
+	}
+	return out
 }
 
 // SetWorkflowEnabled is not implemented yet.
