@@ -37,7 +37,15 @@ func (s *Server) ListSubscriptions(ctx context.Context, _ ListSubscriptionsReque
 	}
 	subscriptions := make([]Subscription, 0, len(services))
 	for _, service := range services {
-		subscriptions = append(subscriptions, Subscription{ServiceId: service, Status: Active})
+		subscription := Subscription{ServiceId: service.Service, Status: Active}
+		if service.ReconnectRequired {
+			subscription.Status = ReconnectRequired
+			if service.ReconnectReason != nil {
+				reason := SubscriptionReason(*service.ReconnectReason)
+				subscription.Reason = &reason
+			}
+		}
+		subscriptions = append(subscriptions, subscription)
 	}
 	return ListSubscriptions200JSONResponse{Subscriptions: subscriptions}, nil
 }
