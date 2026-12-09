@@ -77,3 +77,8 @@ func (p *oauthProvider) ExchangeCode(ctx context.Context, state, code string) (*
 	}
 	return token, nil
 }
+
+// RefreshToken renews an expired grant with Google's token endpoint.
+func (p *oauthProvider) RefreshToken(ctx context.Context, token *oauth2.Token) (*oauth2.Token, error) {
+	return p.config.TokenSource(ctx, token).Token()
+}
