@@ -1,0 +1,27 @@
+{
+  "name": "@area/i18n",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "English and French catalogs shared by the web and Android clients",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "react": "19.3.1",
+    "typescript": "~6.0.3",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "i18next": "^27.2.11",
+    "react-i18next": "^18.0.3"
+  },
+  "peerDependencies": {
+    "react": "^19.3.1"
+  }
+}

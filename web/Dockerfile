@@ -1,17 +1,19 @@
 # syntax=docker/dockerfile:1
 # area-web: the static build served by Caddy, which also reverse-proxies /api.
-# Build context: repository root (the web client depends on packages/api-client).
+# Build context: repository root (the web client depends on packages/).
 
 FROM node:26-trixie-slim AS build
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN npm install --global "$(node -p "require('./package.json').packageManager")"
 COPY packages/api-client/package.json packages/api-client/
+COPY packages/i18n/package.json packages/i18n/
 COPY web/package.json web/
 COPY mobile/package.json mobile/
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --filter "@area/web..."
 COPY packages/api-client packages/api-client
+COPY packages/i18n packages/i18n
 COPY web web
 # The web tests are type-checked with the build and import these responses.
 COPY api/fixtures api/fixtures

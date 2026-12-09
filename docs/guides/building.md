@@ -48,7 +48,7 @@ docker build -t area-server:local \
   --build-arg COMMIT="$(git rev-parse HEAD)" \
   server/
 
-# Web: context is the repository root (the web client uses packages/api-client)
+# Web: context is the repository root (the web client uses packages/)
 docker build -t area-web:local -f web/Dockerfile .
 ```
 

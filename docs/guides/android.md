@@ -89,7 +89,7 @@ if needed.
 | Release `vX.Y.Z` | the GitHub release's assets: `area-X.Y.Z.apk`, `SHA256SUMS` and `SIGNER.txt` | release keystore, always: a release fails without it |
 | Development build | **Actions**, **CI**, **Run workflow**: artifact `area-apk-dev-<commit sha>`; on `main`, also `area-latest-dev.apk` in `android-latest` | debug key |
 
-The APK job only runs when `mobile/`, `packages/api-client/`, `package.json`,
+The APK job only runs when `mobile/`, `packages/api-client/`, `packages/i18n/`, `package.json`,
 `pnpm-lock.yaml`, `pnpm-workspace.yaml` or the Android workflow changed. To
 build it anyway, start the CI workflow by hand (**Run workflow**).
 

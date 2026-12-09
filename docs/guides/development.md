@@ -78,6 +78,7 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `SITE_ADDRESS` | web image (Caddy) | `:80` | site address; a domain name enables automatic HTTPS |
 | `API_UPSTREAM` | web image (Caddy) | `api:8080` | where `/api` is forwarded |
 | `AREA_API_URL` | web dev server | `http://localhost:8080` | where the Vite dev server forwards `/api` |
+| `VITE_API_URL` | web (at build time) | `/api` | API address built into the web client; not the proxy target, which is `AREA_API_URL` |
 | `AREA_DATABASE_URL` | server (`api`, `worker`) | none | PostgreSQL connection string of the runtime role |
 | `AREA_DATABASE_MIGRATE_URL` | server (`migrate`) | none | PostgreSQL connection string of the migrate role, which owns the schema |
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
@@ -219,7 +220,13 @@ pnpm --filter @area/web dev         # http://localhost:5173
 
 The dev server forwards `/api/*` to the server with the `/api` prefix
 removed, exactly like Caddy in production, so start the server first (or set
-`AREA_API_URL`). The page shows the server version when the API answers.
+`AREA_API_URL`). The page shows the server version and the list of services,
+in English or French. The language follows the browser until the user picks one,
+which the browser then remembers.
+
+The built client calls the API at `/api`. `VITE_API_URL` changes that address
+at build time; another origin only works if it allows cross-origin requests,
+which the server does not yet.
 
 Production build and local preview:
 
@@ -242,6 +249,10 @@ pnpm --filter @area/mobile start    # Metro bundler + QR code
 
 The phone and the computer must be on the same network, and the server must
 listen on all interfaces (the default `:8080` does).
+
+The app shows the server version and the list of services, in English or
+French. The language follows the device until the user picks one, which the
+app then remembers.
 
 Expo Go is enough for the current screens. Login with OAuth/OIDC will need a
 development build, because Expo Go cannot use our custom redirect scheme.
@@ -277,7 +288,7 @@ one fails.
 
 ```sh
 pnpm lint          # OpenAPI lint (Spectral) + web (oxlint) + mobile (ESLint)
-pnpm typecheck     # api-client, web, mobile
+pnpm typecheck     # api-client, i18n, web, mobile
 pnpm test          # web (Vitest) + mobile (Jest)
 pnpm build         # web (Vite) + mobile (expo export)
 ```
@@ -336,6 +347,19 @@ a status makes it fail.
 
 Keep `-count=1`: the fixtures are outside the Go module, so without it Go can
 report a cached success after a fixture changed.
+
+To run a client against the fixtures instead of the server, start them and
+change the API address of the client:
+
+```sh
+pnpm fixtures                                             # terminal 1, port 4010
+AREA_API_URL=http://localhost:4010 pnpm --filter @area/web dev            # web
+EXPO_PUBLIC_API_URL=http://10.0.2.2:4010 pnpm --filter @area/mobile start # Android emulator
+```
+
+`FIXTURES_DELAY_MS=3000` delays every answer and `FIXTURES_FAIL=1` makes every
+request fail with a `503`, to see the loading and error states. On a phone,
+also set `HOST=0.0.0.0` and use the computer's address on the local network.
 
 ### Service catalogue
 

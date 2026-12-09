@@ -1,6 +1,7 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema.gen'
 
+export { toResult, type ApiError, type ApiResult, type Problem, type ToResultOptions } from './result'
 export type { components, paths }
 export type Schemas = components['schemas']
 
