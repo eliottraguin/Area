@@ -62,7 +62,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	return HandlerWithOptions(strict, ChiServerOptions{
 		BaseRouter:       r,
-		Middlewares:      []MiddlewareFunc{withClientHost, s.rejectUnknownWorkflowFields},
+		Middlewares:      []MiddlewareFunc{withClientHost, s.checkWorkflowBody},
 		ErrorHandlerFunc: s.invalidParameter,
 	})
 }

@@ -290,6 +290,48 @@ func TestWorkflowsHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("a required property left out is refused, not saved as an empty text", func(t *testing.T) {
+		const right = `"right": "urgent",`
+		if !strings.Contains(validWorkflow, right) {
+			t.Fatal("the fixture has no right to remove")
+		}
+		for _, c := range []struct{ name, body, want string }{
+			{"right left out", strings.Replace(validWorkflow, right, "", 1),
+				`[{"code":"required","field":"right","node_id":"urgent"}]`},
+			{"right null", strings.Replace(validWorkflow, right, `"right": null,`, 1),
+				`[{"code":"required","field":"right","node_id":"urgent"}]`},
+			{"parameters of the trigger left out", strings.Replace(validWorkflow,
+				`"capability_id": "message.received", "parameters": {}`, `"capability_id": "message.received"`, 1),
+				`[{"code":"required","field":"parameters","node_id":"mail"}]`},
+			{"name left out", strings.Replace(validWorkflow, `"name": "Bug mails to GitHub and Slack",`, "", 1),
+				`[{"code":"required","field":"name"}]`},
+		} {
+			if c.body == validWorkflow {
+				t.Fatalf("%s: the fixture was not changed", c.name)
+			}
+			before := countWorkflows(ada)
+			rejected := decode(request(http.MethodPost, "/workflows", c.body, ada, http.StatusUnprocessableEntity))
+			if got, _ := json.Marshal(rejected["errors"]); string(got) != c.want {
+				t.Fatalf("POST, %s: errors = %s, want %s", c.name, got, c.want)
+			}
+			if after := countWorkflows(ada); after != before {
+				t.Fatalf("POST, %s: a refused workflow was saved: %d workflows before, %d after", c.name, before, after)
+			}
+
+			// A refused replacement leaves the saved workflow as it was.
+			created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+			path := "/workflows/" + created["id"].(string)
+			rejected = decode(request(http.MethodPut, path, c.body, ada, http.StatusUnprocessableEntity))
+			if got, _ := json.Marshal(rejected["errors"]); string(got) != c.want {
+				t.Fatalf("PUT, %s: errors = %s, want %s", c.name, got, c.want)
+			}
+			reloaded := decode(request(http.MethodGet, path, "", ada, http.StatusOK))
+			if got, want := withoutIdentity(reloaded), canonical(validWorkflow); got != want {
+				t.Fatalf("PUT, %s: the workflow was changed:\n got  %s\n want %s", c.name, got, want)
+			}
+		}
+	})
+
 	t.Run("a NUL character is refused, not answered with a server error", func(t *testing.T) {
 		body := strings.Replace(validWorkflow, `"{{ issue.url }}"`, `"hello\u0000"`, 1)
 		rejected := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusUnprocessableEntity))
