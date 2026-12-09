@@ -112,6 +112,15 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		if len(providers) > 0 {
+			rawKey, err := base64.StdEncoding.DecodeString(os.Getenv("AREA_OAUTH_TOKEN_KEY"))
+			if err != nil || len(rawKey) != 32 {
+				return errors.New("AREA_OAUTH_TOKEN_KEY must be 32 bytes encoded in base64")
+			}
+			var tokenKey [32]byte
+			copy(tokenKey[:], rawKey)
+			server.WithOAuthTokenKey(tokenKey)
+		}
 		for serviceID, provider := range providers {
 			server.WithOAuthProvider(serviceID, provider)
 		}
