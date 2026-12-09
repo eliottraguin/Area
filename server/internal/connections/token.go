@@ -75,7 +75,7 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 		}
 		var retrieveErr *oauth2.RetrieveError
 		if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_grant" {
-			if _, err := tx.Exec(ctx, `UPDATE connections SET reconnect_required = true, reconnect_reason = NULL, updated_at = now() WHERE user_id = $1 AND service = $2`, userID, service); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE connections SET reconnect_required = true, reconnect_reason = 'grant_invalid', updated_at = now() WHERE user_id = $1 AND service = $2`, userID, service); err != nil {
 				return fmt.Errorf("mark invalid OAuth grant: %w", err)
 			}
 			permanentError = ErrReconnectRequired

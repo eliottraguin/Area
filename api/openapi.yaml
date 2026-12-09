@@ -1111,8 +1111,8 @@ components:
             the user subscribes again.
         reason:
           type: string
-          enum: [grant_expired, grant_revoked]
-          description: Why a reconnection is required, absent when active
+          enum: [grant_expired, grant_revoked, grant_invalid]
+          description: Why a reconnection is required, absent when active or the reason is unknown
     SubscriptionRequest:
       type: object
       additionalProperties: false

@@ -110,6 +110,14 @@ func TestListSubscriptionsIsScopedToSignedInUser(t *testing.T) {
 	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"status":"reconnect_required"`) || !strings.Contains(res.Body.String(), `"reason":"grant_expired"`) {
 		t.Fatalf("unexpected reconnect response: %d %s", res.Code, res.Body.String())
 	}
+	if _, err := pool.Exec(ctx, `UPDATE connections SET reconnect_reason = 'grant_invalid' WHERE service = 'gmail'`); err != nil {
+		t.Fatal(err)
+	}
+	res = httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"status":"reconnect_required"`) || !strings.Contains(res.Body.String(), `"reason":"grant_invalid"`) {
+		t.Fatalf("unexpected invalid grant response: %d %s", res.Code, res.Body.String())
+	}
 }
 
 func (exampleOAuthProvider) ReturnURL() string { return "http://localhost/services" }

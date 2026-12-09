@@ -547,10 +547,10 @@ export interface components {
              */
             status: "active" | "reconnect_required";
             /**
-             * @description Why a reconnection is required, absent when active
+             * @description Why a reconnection is required, absent when active or the reason is unknown
              * @enum {string}
              */
-            reason?: "grant_expired" | "grant_revoked";
+            reason?: "grant_expired" | "grant_revoked" | "grant_invalid";
         };
         SubscriptionRequest: {
             /**

@@ -89,7 +89,7 @@ func TestOAuthTokenRefresh(t *testing.T) {
 		t.Fatalf("invalid grant: %v", err)
 	}
 	statuses, err = connections.ListServices(ctx, pool, userID)
-	if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired {
+	if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired || statuses[0].ReconnectReason == nil || *statuses[0].ReconnectReason != "grant_invalid" {
 		t.Fatalf("invalid grant did not require reconnection: %v", err)
 	}
 	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", refresh); !errors.Is(err, connections.ErrReconnectRequired) {
@@ -97,7 +97,7 @@ func TestOAuthTokenRefresh(t *testing.T) {
 	}
 	store(&oauth2.Token{AccessToken: "expired", RefreshToken: "retained", Expiry: time.Now().Add(-time.Hour)})
 	statuses, err = connections.ListServices(ctx, pool, userID)
-	if err != nil || len(statuses) != 1 || statuses[0].ReconnectRequired {
+	if err != nil || len(statuses) != 1 || statuses[0].ReconnectRequired || statuses[0].ReconnectReason != nil {
 		t.Fatalf("reconnection did not clear invalid status: %v", err)
 	}
 	store(&oauth2.Token{AccessToken: "expired-without-refresh", Expiry: time.Now().Add(-time.Hour)})
