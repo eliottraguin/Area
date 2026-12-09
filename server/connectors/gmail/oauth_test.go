@@ -87,3 +87,19 @@ func TestExchangeRejectsMissingRefreshToken(t *testing.T) {
 		t.Fatalf("expected missing refresh token error, got %v", err)
 	}
 }
+
+func TestRevokeToken(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost || r.URL.String() != "https://oauth2.googleapis.com/revoke" {
+			t.Error("incorrect revocation endpoint")
+		}
+		if err := r.ParseForm(); err != nil || r.Form.Get("token") != "refresh-secret" {
+			t.Error("refresh token missing from revocation form")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+	if err := (&oauthProvider{}).RevokeToken(ctx, &oauth2.Token{AccessToken: "access-secret", RefreshToken: "refresh-secret"}); err != nil {
+		t.Fatal(err)
+	}
+}
