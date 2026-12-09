@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/eliottraguin/area/server/internal/connections"
 	"golang.org/x/oauth2"
@@ -48,6 +49,24 @@ func TestExchangeUsesOriginalPKCEVerifier(t *testing.T) {
 	}
 	if token.AccessToken != "access" || token.RefreshToken != "refresh" {
 		t.Fatal("tokens missing from provider response")
+	}
+}
+
+func TestRefreshTokenUsesGoogleGrant(t *testing.T) {
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
+		}
+		if r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "saved-refresh" {
+			t.Error("incorrect refresh request")
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"renewed","expires_in":3600}`))}, nil
+	})}
+	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", Endpoint: oauth2.Endpoint{TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}}
+	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+	token, err := provider.RefreshToken(ctx, &oauth2.Token{AccessToken: "expired", RefreshToken: "saved-refresh", Expiry: time.Now().Add(-time.Hour)})
+	if err != nil || token.AccessToken != "renewed" || token.RefreshToken != "saved-refresh" {
+		t.Fatalf("refresh failed: %v", err)
 	}
 }
 
