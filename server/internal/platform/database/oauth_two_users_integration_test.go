@@ -53,8 +53,16 @@ func TestOAuthTwoUsersSameService(t *testing.T) {
 	if err != nil || second.AccessToken != accounts[1].access || second.RefreshToken != accounts[1].refresh {
 		t.Fatalf("second user's grant changed: %v", err)
 	}
-	if err := connections.Disconnect(ctx, pool, &key, accounts[0].userID, "gmail", revokeFunc(func(context.Context, *oauth2.Token) error { return nil })); err != nil {
+	var revokedTokens []string
+	revoke := revokeFunc(func(_ context.Context, token *oauth2.Token) error {
+		revokedTokens = append(revokedTokens, token.RefreshToken)
+		return nil
+	})
+	if err := connections.Disconnect(ctx, pool, &key, accounts[0].userID, "gmail", revoke); err != nil {
 		t.Fatal(err)
+	}
+	if len(revokedTokens) != 1 || revokedTokens[0] != "first-rotated" {
+		t.Fatal("disconnect did not revoke exactly the first user's refreshed grant")
 	}
 	second, err = connections.AccessToken(ctx, pool, key, accounts[1].userID, "gmail", refresh)
 	if err != nil || second.AccessToken != accounts[1].access {
