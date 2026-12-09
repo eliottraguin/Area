@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/eliottraguin/area/server/internal/catalog"
+	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
@@ -25,6 +26,16 @@ type Server struct {
 	logger            *slog.Logger
 	accounts          *accountAccess
 	trustProxyHeaders bool
+	oauthProviders    map[string]connections.OAuthProvider
+}
+
+// WithOAuthProvider registers an authorization flow for a service.
+func (s *Server) WithOAuthProvider(serviceID string, provider connections.OAuthProvider) *Server {
+	if s.oauthProviders == nil {
+		s.oauthProviders = make(map[string]connections.OAuthProvider)
+	}
+	s.oauthProviders[serviceID] = provider
+	return s
 }
 
 var _ StrictServerInterface = (*Server)(nil)
