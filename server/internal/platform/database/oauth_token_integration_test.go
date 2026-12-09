@@ -10,8 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eliottraguin/area/server/internal/connections"
 	"golang.org/x/oauth2"
+
+	"github.com/eliottraguin/area/server/internal/connections"
 )
 
 type refreshFunc func(context.Context, *oauth2.Token) (*oauth2.Token, error)
@@ -77,6 +78,37 @@ func TestOAuthTokenRefresh(t *testing.T) {
 	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", failed); !errors.Is(err, connections.ErrTokenRefresh) || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("refresh failure: %v", err)
 	}
+	statuses, err := connections.ListServices(ctx, pool, userID)
+	if err != nil || len(statuses) != 1 || statuses[0].ReconnectRequired {
+		t.Fatalf("transient error changed connection status: %v", err)
+	}
+	invalid := refreshFunc(func(context.Context, *oauth2.Token) (*oauth2.Token, error) {
+		return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant"}
+	})
+	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", invalid); !errors.Is(err, connections.ErrReconnectRequired) {
+		t.Fatalf("invalid grant: %v", err)
+	}
+	statuses, err = connections.ListServices(ctx, pool, userID)
+	if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired {
+		t.Fatalf("invalid grant did not require reconnection: %v", err)
+	}
+	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", refresh); !errors.Is(err, connections.ErrReconnectRequired) {
+		t.Fatalf("invalid grant was reused: %v", err)
+	}
+	store(&oauth2.Token{AccessToken: "expired", RefreshToken: "retained", Expiry: time.Now().Add(-time.Hour)})
+	statuses, err = connections.ListServices(ctx, pool, userID)
+	if err != nil || len(statuses) != 1 || statuses[0].ReconnectRequired {
+		t.Fatalf("reconnection did not clear invalid status: %v", err)
+	}
+	store(&oauth2.Token{AccessToken: "expired-without-refresh", Expiry: time.Now().Add(-time.Hour)})
+	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", refresh); !errors.Is(err, connections.ErrReconnectRequired) {
+		t.Fatalf("expired grant without refresh token: %v", err)
+	}
+	statuses, err = connections.ListServices(ctx, pool, userID)
+	if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired || statuses[0].ReconnectReason == nil || *statuses[0].ReconnectReason != "grant_expired" {
+		t.Fatalf("missing expired grant reason: %v", err)
+	}
+	store(&oauth2.Token{AccessToken: "expired", RefreshToken: "retained", Expiry: time.Now().Add(-time.Hour)})
 	retain := refreshFunc(func(context.Context, *oauth2.Token) (*oauth2.Token, error) {
 		return &oauth2.Token{AccessToken: "renewed", Expiry: time.Now().Add(time.Hour)}, nil
 	})
