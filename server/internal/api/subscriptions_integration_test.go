@@ -14,9 +14,15 @@ import (
 
 	"github.com/eliottraguin/area/server/connectors/gmail"
 	"github.com/eliottraguin/area/server/internal/api"
-	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
+
+type exampleOAuthProvider struct{}
+
+func (exampleOAuthProvider) ReturnURL() string { return "http://localhost/services" }
+func (exampleOAuthProvider) AuthorizationURL(state string) string {
+	return "https://example.test/authorize?state=" + state
+}
 
 func TestStartGmailAuthorization(t *testing.T) {
 	pool := accountTestPool(t)
@@ -36,10 +42,8 @@ func TestStartGmailAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server.WithOAuthProvider("gmail", *provider)
-	server.WithOAuthProvider("example", connections.OAuthProvider{ReturnURL: returnURL, AuthorizationURL: func(state string) string {
-		return "https://example.test/authorize?state=" + state
-	}})
+	server.WithOAuthProvider("gmail", provider)
+	server.WithOAuthProvider("example", exampleOAuthProvider{})
 	handler := server.Handler()
 	send := func(service, bearer, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPut, "/subscriptions/"+service, strings.NewReader(body))
