@@ -1,6 +1,7 @@
 package workflows_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -192,6 +193,29 @@ func TestValidate(t *testing.T) {
 			got := workflows.Validate(tc.def, services)
 			if !slices.Equal(got, tc.want) {
 				t.Fatalf("problems:\n got  %v\n want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Four reactions are not a structural maximum.
+func TestValidateAcceptsLongChains(t *testing.T) {
+	services, err := connectors.Catalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, count := range []int{4, 5, 6, 50} {
+		t.Run(fmt.Sprint(count, " reactions"), func(t *testing.T) {
+			reactions := make([]workflows.Node, count)
+			for i := range reactions {
+				message := "{{ issue.title }}"
+				if i > 0 {
+					message = fmt.Sprintf("{{ step%d.message_id }}", i-1)
+				}
+				reactions[i] = post(fmt.Sprintf("step%d", i), message)
+			}
+			if problems := workflows.Validate(chain(reactions...), services); len(problems) > 0 {
+				t.Fatalf("problems: %v", problems)
 			}
 		})
 	}
