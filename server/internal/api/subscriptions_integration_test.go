@@ -157,6 +157,10 @@ func TestStartGmailAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	tokenKey := [32]byte{3}
+	decoded, err := connections.DecryptToken(tokenKey, userID, "example", ciphertext)
+	if err != nil || decoded.AccessToken != "private-access" || decoded.RefreshToken != "private-refresh" {
+		t.Fatalf("connections module could not decrypt stored grant: %v", err)
+	}
 	block, err := aes.NewCipher(tokenKey[:])
 	if err != nil {
 		t.Fatal(err)
