@@ -8,27 +8,138 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 )
 
+const tokenFormatVersion byte = 1
+
+// TokenRefresher is implemented by services supporting OAuth token renewal.
+type TokenRefresher interface {
+	RefreshToken(context.Context, *oauth2.Token) (*oauth2.Token, error)
+}
+
+var (
+	ErrConnectionNotFound = errors.New("service connection not found")
+	ErrTokenRefresh       = errors.New("OAuth token refresh failed")
+)
+
+// AccessToken returns a usable token for a user's service connection. Refreshes
+// are serialized with reconnections and other refreshes using a database row
+// lock. Provider errors are not returned because they may contain secrets.
+func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service string, refresher TokenRefresher) (*oauth2.Token, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	var result *oauth2.Token
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var ciphertext []byte
+		err := tx.QueryRow(ctx, `SELECT c.token_ciphertext FROM connections c JOIN users u ON u.id = c.user_id
+			WHERE c.user_id = $1 AND c.service = $2 AND u.disabled_at IS NULL
+			FOR UPDATE OF c FOR SHARE OF u`, userID, service).Scan(&ciphertext)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && len(ciphertext) == 0) {
+			return ErrConnectionNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load OAuth grant: %w", err)
+		}
+		token, err := DecryptToken(key, userID, service, ciphertext)
+		if err != nil {
+			return err
+		}
+		if token.Valid() {
+			result = token
+			return nil
+		}
+		if refresher == nil || token.RefreshToken == "" {
+			return ErrTokenRefresh
+		}
+		refreshed, err := refresher.RefreshToken(ctx, token)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil || refreshed == nil || !refreshed.Valid() {
+			return ErrTokenRefresh
+		}
+		// Some providers omit the unchanged refresh token in a refresh response.
+		if refreshed.RefreshToken == "" {
+			refreshed.RefreshToken = token.RefreshToken
+		}
+		ciphertext, err = encryptToken(key, userID, service, refreshed)
+		if err != nil {
+			return err
+		}
+		var expiresAt any
+		if !refreshed.Expiry.IsZero() {
+			expiresAt = refreshed.Expiry
+		}
+		if _, err := tx.Exec(ctx, `UPDATE connections SET token_ciphertext = $3, token_expires_at = $4, updated_at = now() WHERE user_id = $1 AND service = $2`, userID, service, ciphertext, expiresAt); err != nil {
+			return fmt.Errorf("store refreshed OAuth grant: %w", err)
+		}
+		result = refreshed
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func encryptToken(key [32]byte, userID, service string, token *oauth2.Token) ([]byte, error) {
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := json.Marshal(token)
+	if err != nil {
+		return nil, errors.New("encode OAuth grant")
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, errors.New("generate OAuth grant nonce")
+	}
+	ciphertext := append([]byte{tokenFormatVersion}, nonce...)
+	return gcm.Seal(ciphertext, nonce, plain, []byte(userID+":"+service)), nil
+}
+
+// DecryptToken opens a stored grant for its owner and service. The key must be
+// the same stable key used when the grant was stored.
+func DecryptToken(key [32]byte, userID, service string, ciphertext []byte) (*oauth2.Token, error) {
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	if len(ciphertext) < 1+gcm.NonceSize()+gcm.Overhead() || ciphertext[0] != tokenFormatVersion {
+		return nil, errors.New("invalid encrypted OAuth grant")
+	}
+	nonce := ciphertext[1 : 1+gcm.NonceSize()]
+	plain, err := gcm.Open(nil, nonce, ciphertext[1+gcm.NonceSize():], []byte(userID+":"+service))
+	if err != nil {
+		return nil, errors.New("decrypt OAuth grant")
+	}
+	var token oauth2.Token
+	if err := json.Unmarshal(plain, &token); err != nil || token.AccessToken == "" {
+		return nil, errors.New("decode OAuth grant")
+	}
+	return &token, nil
+}
+
 // StoreToken encrypts the provider grant before writing it to PostgreSQL.
 func StoreToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, authorization Authorization, service string, token *oauth2.Token) error {
 	if token == nil || token.AccessToken == "" {
 		return errors.New("missing OAuth access token")
 	}
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return err
-	}
 	userID := authorization.UserID
-	aad := []byte(userID + ":" + service)
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var sessionID string
 		err := tx.QueryRow(ctx, `SELECT s.id::text FROM sessions s JOIN users u ON u.id = s.user_id
@@ -40,20 +151,13 @@ func StoreToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, authoriza
 		if err != nil {
 			return err
 		}
-		stored := *token
-		plain, err := json.Marshal(stored)
+		ciphertext, err := encryptToken(key, userID, service, token)
 		if err != nil {
-			return errors.New("encode OAuth grant")
+			return err
 		}
-		nonce := make([]byte, gcm.NonceSize())
-		if _, err := rand.Read(nonce); err != nil {
-			return errors.New("generate OAuth grant nonce")
-		}
-		ciphertext := append([]byte{1}, nonce...)
-		ciphertext = gcm.Seal(ciphertext, nonce, plain, aad)
 		var expiresAt any
-		if !stored.Expiry.IsZero() {
-			expiresAt = stored.Expiry
+		if !token.Expiry.IsZero() {
+			expiresAt = token.Expiry
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO connections (user_id, service, token_ciphertext, token_expires_at)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, service) DO UPDATE
