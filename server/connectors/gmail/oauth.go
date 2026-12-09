@@ -1,6 +1,7 @@
 package gmail
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -17,6 +18,10 @@ func OAuthProvider(getenv func(string) string) (connections.OAuthProvider, error
 	if clientID == "" {
 		return nil, nil
 	}
+	clientSecret := getenv("AREA_GOOGLE_CLIENT_SECRET")
+	if clientSecret == "" {
+		return nil, errors.New("AREA_GOOGLE_CLIENT_SECRET is required")
+	}
 	key, err := base64.StdEncoding.DecodeString(getenv("AREA_OAUTH_STATE_KEY"))
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("AREA_OAUTH_STATE_KEY must be 32 bytes encoded in base64")
@@ -28,9 +33,10 @@ func OAuthProvider(getenv func(string) string) (connections.OAuthProvider, error
 	var stateKey [32]byte
 	copy(stateKey[:], key)
 	config := oauth2.Config{
-		ClientID:    clientID,
-		RedirectURL: redirectURL,
-		Scopes:      []string{"https://www.googleapis.com/auth/gmail.readonly"},
+		ClientID:     clientID,
+		ClientSecret: clientSecret,
+		RedirectURL:  redirectURL,
+		Scopes:       []string{"https://www.googleapis.com/auth/gmail.readonly"},
 		Endpoint: oauth2.Endpoint{
 			AuthURL:  "https://accounts.google.com/o/oauth2/v2/auth",
 			TokenURL: "https://oauth2.googleapis.com/token",
@@ -48,8 +54,26 @@ type oauthProvider struct {
 func (p *oauthProvider) ReturnURL() string { return p.returnURL }
 
 func (p *oauthProvider) AuthorizationURL(state string) string {
+	return p.config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"), oauth2.S256ChallengeOption(p.verifier(state)))
+}
+
+func (p *oauthProvider) verifier(state string) string {
 	mac := hmac.New(sha256.New, p.stateKey[:])
 	_, _ = mac.Write([]byte("area:gmail:pkce:" + state))
-	verifier := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return p.config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(verifier))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// ExchangeCode exchanges the callback code using the original PKCE verifier.
+func (p *oauthProvider) ExchangeCode(ctx context.Context, state, code string) (*oauth2.Token, error) {
+	if p.config.ClientSecret == "" {
+		return nil, errors.New("Google OAuth client secret is not configured")
+	}
+	token, err := p.config.Exchange(ctx, code, oauth2.VerifierOption(p.verifier(state)))
+	if err != nil {
+		return nil, err
+	}
+	if token.RefreshToken == "" {
+		return nil, connections.ErrRefreshTokenMissing
+	}
+	return token, nil
 }
