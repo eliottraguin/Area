@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/eliottraguin/area/server/internal/connections"
 )
@@ -53,28 +52,15 @@ func (s *Server) CompleteServiceAuthorization(ctx context.Context, req CompleteS
 		return CompleteServiceAuthorization400ApplicationProblemPlusJSONResponse{ProblemApplicationProblemPlusJSONResponse: ProblemApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusBadRequest), Status: http.StatusBadRequest}}, nil
 	}
 	proof, _ := ctx.Value(oauthProofKey{}).(string)
-	authorization, err := connections.ConsumeWebAuthorization(ctx, s.accounts.pool, req.Params.State, proof, req.ServiceId)
+	authorization, result, err := connections.CompleteWebConsent(ctx, s.accounts.pool, *s.oauthTokenKey, exchanger, req.Params.State, proof, req.ServiceId, req.Params.Code)
 	if errors.Is(err, connections.ErrInvalidState) {
 		return CompleteServiceAuthorization400ApplicationProblemPlusJSONResponse{ProblemApplicationProblemPlusJSONResponse: ProblemApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusBadRequest), Status: http.StatusBadRequest}}, nil
 	}
-	if err != nil {
-		return nil, errors.New("consume OAuth request failed")
+	if errors.Is(err, connections.ErrCodeExchange) {
+		return CompleteServiceAuthorization502ApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusBadGateway), Status: http.StatusBadGateway}, nil
 	}
-	result := "denied"
-	if req.Params.Code != nil {
-		exchangeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		token, err := exchanger.ExchangeCode(exchangeCtx, req.Params.State, *req.Params.Code)
-		if errors.Is(err, connections.ErrRefreshTokenMissing) {
-			result = "reconnect_required"
-		} else if err != nil {
-			return CompleteServiceAuthorization502ApplicationProblemPlusJSONResponse{Title: http.StatusText(http.StatusBadGateway), Status: http.StatusBadGateway}, nil
-		} else {
-			if err := connections.StoreToken(ctx, s.accounts.pool, *s.oauthTokenKey, authorization, req.ServiceId, token); err != nil {
-				return nil, errors.New("store OAuth grant failed")
-			}
-			result = "connected"
-		}
+	if err != nil {
+		return nil, errors.New("complete OAuth request failed")
 	}
 	destination, err := url.Parse(authorization.ReturnURL)
 	if err != nil {
