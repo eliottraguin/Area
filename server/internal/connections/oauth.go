@@ -49,7 +49,9 @@ var ErrCodeExchange = errors.New("OAuth code exchange failed")
 // CompleteWebConsent keeps the single-use state locked until code exchange and
 // grant storage finish, so a concurrent disconnect cannot miss the new grant.
 func CompleteWebConsent(ctx context.Context, pool *pgxpool.Pool, key [32]byte, exchanger OAuthCodeExchanger, state, proof, service string, code *string) (Authorization, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// A browser may close after the provider issues a grant. Finish the bounded
+	// exchange and persistence even if the HTTP request is cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var authorization Authorization
 	var result string
