@@ -18,17 +18,26 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiError 
  * when the caller aborted it. The types are not checked at run time: `isValid`
  * rejects a success that lacks what the caller reads.
  *
+ * A 204 without a body is a success. Any other success without a body, such as
+ * the 202 of the registration, is one only with `{ empty: true }`; otherwise it
+ * is reported as invalid, because a wrong address often answers with nothing.
+ *
  *   const result = await toResult(client.GET('/services', { signal }))
  */
 export async function toResult<T>(
   request: Promise<{ data?: T; error?: unknown; response: Response }>,
   isValid: (data: T) => boolean = () => true,
+  options: { empty?: boolean } = {},
 ): Promise<ApiResult<T>> {
   try {
     const { data, error, response } = await request
     if (!response.ok) {
       const problem = isProblem(error) ? error : undefined
       return { ok: false, error: { kind: 'http', status: response.status, problem } }
+    }
+    if (data === undefined && (response.status === 204 || options.empty)) {
+      // The answer has no body by design: there is nothing to read or check.
+      return { ok: true, data: undefined as T }
     }
     if (data === undefined || data === null || !isValid(data)) {
       return { ok: false, error: { kind: 'invalid' } }
