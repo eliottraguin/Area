@@ -139,10 +139,20 @@ func StoreToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, authoriza
 	if token == nil || token.AccessToken == "" {
 		return errors.New("missing OAuth access token")
 	}
-	userID := authorization.UserID
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		return storeToken(ctx, tx, key, authorization, service, token, false)
+	})
+}
+
+func storeToken(ctx context.Context, tx pgx.Tx, key [32]byte, authorization Authorization, service string, token *oauth2.Token, sessionLocked bool) error {
+	if token == nil || token.AccessToken == "" {
+		return errors.New("missing OAuth access token")
+	}
+	userID := authorization.UserID
+	var err error
+	if !sessionLocked {
 		var sessionID string
-		err := tx.QueryRow(ctx, `SELECT s.id::text FROM sessions s JOIN users u ON u.id = s.user_id
+		err = tx.QueryRow(ctx, `SELECT s.id::text FROM sessions s JOIN users u ON u.id = s.user_id
 			WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
 			AND u.disabled_at IS NULL FOR SHARE OF s, u`, authorization.SessionID, userID).Scan(&sessionID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -151,21 +161,33 @@ func StoreToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, authoriza
 		if err != nil {
 			return err
 		}
-		ciphertext, err := encryptToken(key, userID, service, token)
+	}
+	if authorization.stateHash != nil {
+		var state []byte
+		err = tx.QueryRow(ctx, `DELETE FROM oauth_states WHERE state_hash = $1 AND session_id = $2
+				AND service = $3 AND consumed_at IS NOT NULL RETURNING state_hash`,
+			authorization.stateHash, authorization.SessionID, service).Scan(&state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidState
+		}
 		if err != nil {
-			return err
+			return fmt.Errorf("finalize OAuth state: %w", err)
 		}
-		var expiresAt any
-		if !token.Expiry.IsZero() {
-			expiresAt = token.Expiry
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO connections (user_id, service, token_ciphertext, token_expires_at)
+	}
+	ciphertext, err := encryptToken(key, userID, service, token)
+	if err != nil {
+		return err
+	}
+	var expiresAt any
+	if !token.Expiry.IsZero() {
+		expiresAt = token.Expiry
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO connections (user_id, service, token_ciphertext, token_expires_at)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, service) DO UPDATE
 			SET token_ciphertext = EXCLUDED.token_ciphertext, token_expires_at = EXCLUDED.token_expires_at, updated_at = now()`,
-			userID, service, ciphertext, expiresAt)
-		if err != nil {
-			return fmt.Errorf("store encrypted OAuth grant: %w", err)
-		}
-		return nil
-	})
+		userID, service, ciphertext, expiresAt)
+	if err != nil {
+		return fmt.Errorf("store encrypted OAuth grant: %w", err)
+	}
+	return nil
 }
