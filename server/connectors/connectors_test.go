@@ -18,6 +18,7 @@ func TestOAuthProviders(t *testing.T) {
 	if _, err := connectors.OAuthProviders(getenv); err == nil {
 		t.Fatal("expected incomplete configuration to fail")
 	}
+	values["AREA_GOOGLE_CLIENT_SECRET"] = "test-secret"
 	values["AREA_OAUTH_STATE_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 32))
 	values["AREA_GOOGLE_REDIRECT_URL"] = "http://localhost/callback"
 	values["AREA_OAUTH_RETURN_URL"] = "http://localhost/services"
