@@ -189,8 +189,11 @@ Gmail supplies the refresh implementation. Connector polling and worker wiring
 are still needed before the application uses the grant automatically.
 
 `GET /subscriptions` lists the signed-in user's stored service grants without
-returning tokens. An `active` result only confirms that AREA has a grant; it
-does not check live with the provider whether access has since been revoked.
+returning tokens. An `active` result means AREA has not detected a permanent
+grant failure; it does not check live with the provider whether access has
+since been revoked. A detected `invalid_grant` or an expired grant without a
+refresh token is marked `reconnect_required`. Transient provider failures do
+not change this status.
 `DELETE /subscriptions/gmail` revokes the grant at Google and erases the stored
 grant. If Google cannot confirm revocation, the endpoint fails and retains it
 for a retry. Google revokes all scopes granted to the project for that Google
