@@ -12,8 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/eliottraguin/area/server/internal/connections"
 	"golang.org/x/oauth2"
+
+	"github.com/eliottraguin/area/server/internal/connections"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -30,7 +31,7 @@ func TestExchangeUsesOriginalPKCEVerifier(t *testing.T) {
 		if r.Form.Get("code") != "test-code" {
 			t.Error("incorrect code")
 		}
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","refresh_token":"refresh","token_type":"Bearer"}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","refresh_token":"refresh","token_type":"Bearer"}`))}, nil
 	})}
 	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", RedirectURL: "http://localhost/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://example.test/authorize", TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}, stateKey: [32]byte{1}}
 	state := "test-state"
@@ -60,7 +61,7 @@ func TestRefreshTokenUsesGoogleGrant(t *testing.T) {
 		if r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("refresh_token") != "saved-refresh" {
 			t.Error("incorrect refresh request")
 		}
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"renewed","expires_in":3600}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"renewed","expires_in":3600}`))}, nil
 	})}
 	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", Endpoint: oauth2.Endpoint{TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}}
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
@@ -79,7 +80,7 @@ func TestExchangeRequiresClientSecret(t *testing.T) {
 
 func TestExchangeRejectsMissingRefreshToken(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","token_type":"Bearer"}`))}, nil
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","token_type":"Bearer"}`))}, nil
 	})}
 	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", Endpoint: oauth2.Endpoint{TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}}
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
@@ -101,5 +102,30 @@ func TestRevokeToken(t *testing.T) {
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
 	if err := (&oauthProvider{}).RevokeToken(ctx, &oauth2.Token{AccessToken: "access-secret", RefreshToken: "refresh-secret"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRevokeTokenErrorResponses(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    int
+		body      string
+		wantError bool
+	}{
+		{"already invalid", http.StatusBadRequest, `{"error":"invalid_token"}`, false},
+		{"other bad request", http.StatusBadRequest, `{"error":"invalid_client"}`, true},
+		{"unreadable bad request", http.StatusBadRequest, `invalid`, true},
+		{"provider unavailable", http.StatusServiceUnavailable, `{"error":"invalid_token"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}
+			ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
+			err := (&oauthProvider{}).RevokeToken(ctx, &oauth2.Token{RefreshToken: "secret"})
+			if (err != nil) != tc.wantError {
+				t.Fatalf("got error %v, wantError %t", err, tc.wantError)
+			}
+		})
 	}
 }
