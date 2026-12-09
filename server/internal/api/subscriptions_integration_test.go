@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3filter"
 	"golang.org/x/oauth2"
 
 	"github.com/eliottraguin/area/server/connectors/gmail"
@@ -225,6 +227,21 @@ func TestStartGmailAuthorization(t *testing.T) {
 	completed := callback(true)
 	if completed.Code != 303 || completed.Header().Get("Location") != returnURL+"?oauth=connected" {
 		t.Fatalf("callback status = %d, location = %s", completed.Code, completed.Header().Get("Location"))
+	}
+	_, router := loadRouter(t)
+	callbackRequest := httptest.NewRequest(http.MethodGet, "/oauth/example/callback?state="+url.QueryEscape(state)+"&code=sample", nil)
+	route, pathParams, err := router.FindRoute(callbackRequest)
+	if err != nil {
+		t.Fatalf("callback is not described by the contract: %v", err)
+	}
+	if err := openapi3filter.ValidateResponse(t.Context(), &openapi3filter.ResponseValidationInput{
+		RequestValidationInput: &openapi3filter.RequestValidationInput{Request: callbackRequest, Route: route, PathParams: pathParams},
+		Status:                 completed.Code,
+		Header:                 completed.Header(),
+		Body:                   io.NopCloser(bytes.NewReader(completed.Body.Bytes())),
+		Options:                &openapi3filter.Options{IncludeResponseStatus: true},
+	}); err != nil {
+		t.Fatalf("callback response does not match the contract: %v", err)
 	}
 	if got := callback(true).Code; got != 400 {
 		t.Fatalf("replayed callback = %d", got)
