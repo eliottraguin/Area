@@ -3,6 +3,8 @@
 package connectors
 
 import (
+	"fmt"
+
 	"github.com/eliottraguin/area/server/connectors/github"
 	"github.com/eliottraguin/area/server/connectors/gmail"
 	"github.com/eliottraguin/area/server/connectors/slack"
@@ -19,12 +21,20 @@ func Catalogue() ([]catalog.Service, error) {
 // OAuthProviders loads the configured authorization flows for connectors.
 func OAuthProviders(getenv func(string) string) (map[string]connections.OAuthProvider, error) {
 	providers := make(map[string]connections.OAuthProvider)
-	provider, err := gmail.OAuthProvider(getenv)
-	if err != nil {
-		return nil, err
+	factories := []struct {
+		serviceID string
+		create    func(func(string) string) (connections.OAuthProvider, error)
+	}{
+		{serviceID: gmail.Descriptor().ID, create: gmail.OAuthProvider},
 	}
-	if provider != nil {
-		providers[gmail.Descriptor().ID] = *provider
+	for _, factory := range factories {
+		provider, err := factory.create(getenv)
+		if err != nil {
+			return nil, fmt.Errorf("configure %s OAuth: %w", factory.serviceID, err)
+		}
+		if provider != nil {
+			providers[factory.serviceID] = provider
+		}
 	}
 	return providers, nil
 }
