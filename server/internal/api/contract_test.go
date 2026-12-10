@@ -61,6 +61,7 @@ var cases = []contractCase{
 	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
 	{name: "about", method: http.MethodGet, path: "/about.json", wantStatus: http.StatusOK},
 	{name: "services", method: http.MethodGet, path: "/services", wantStatus: http.StatusOK},
+	{name: "oauth callback without provider", method: http.MethodGet, path: "/oauth/gmail/callback?state=test&code=test", wantStatus: http.StatusServiceUnavailable},
 	{name: "subscriptions without a session", method: http.MethodGet, path: "/subscriptions", wantStatus: http.StatusUnauthorized},
 	{name: "subscribe without a session", method: http.MethodPut, path: "/subscriptions/github", body: `{}`, wantStatus: http.StatusUnauthorized},
 	{name: "unsubscribe without a session", method: http.MethodDelete, path: "/subscriptions/github", wantStatus: http.StatusUnauthorized},

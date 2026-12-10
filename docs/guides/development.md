@@ -75,6 +75,7 @@ set -a && . ./.env && set +a    # export it into the current shell
 | Variable | Read by | Default | Meaning |
 | --- | --- | --- | --- |
 | `AREA_HTTP_ADDR` | server | `:8080` | address the API listens on (the worker serves only `/health` there) |
+| `AREA_API_PORT` | Compose and local configuration | `8080` | API listen port used by the API and Caddy upstream; separate from the public web port |
 | `SITE_ADDRESS` | web image (Caddy) | `:80` | site address; a domain name enables automatic HTTPS |
 | `API_UPSTREAM` | web image (Caddy) | `api:8080` | where `/api` is forwarded |
 | `AREA_API_URL` | web dev server | `http://localhost:8080` | where the Vite dev server forwards `/api` |
@@ -84,6 +85,12 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
+| `AREA_GOOGLE_CLIENT_ID` | server (`api`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
+| `AREA_GOOGLE_CLIENT_SECRET` | server (`api`) | none | Google OAuth client secret used to exchange authorization codes |
+| `AREA_GOOGLE_REDIRECT_URL` | server (`api`) | none | callback URL registered with Google |
+| `AREA_OAUTH_RETURN_URL` | server (`api`) | none | exact client return URL allowed for Gmail consent |
+| `AREA_OAUTH_STATE_KEY` | server (`api`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
+| `AREA_OAUTH_TOKEN_KEY` | server (`api`) | none | separate stable base64-encoded 32-byte key for encrypting service grants |
 | `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
 | `AREA_SMTP_ADDR` | server (`worker`) | none | SMTP relay in `host:port` form, required to start the worker |
 | `AREA_SMTP_FROM` | server (`worker`) | none | sender address authorized by the relay |
@@ -160,12 +167,77 @@ logs. Use `DELETE /sessions/current` to revoke the current session on logout.
   account. Clear it on logout or when the server rejects the session. On a server
   switch, use only the session stored for the selected server and account.
 
-With a PostgreSQL 18 test database configured through `AREA_TEST_DATABASE_URL`,
-run the two-account HTTP flow from `server/`:
+### Gmail consent on the web
+
+Configure the Google OAuth web client and register `AREA_GOOGLE_REDIRECT_URL`
+as its callback. Set the client ID and secret, the exact allowed client return
+URL, and two different stable keys generated with `openssl rand -base64 32`.
+The API uses the state key for PKCE and the token key to encrypt grants. Keep
+the token key stable across API instances and deployments. Key rotation is not
+implemented yet, so changing it prevents access to previously stored grants.
+
+The web client sends `PUT /subscriptions/gmail` with its Bearer session and
+the configured `return_url`, then opens the returned authorization URL in a
+browser on the same host as the API. The response sets an HttpOnly, Secure,
+SameSite=Lax cookie for the callback. Opening consent in a separate window
+allows the original page to keep its in-memory AREA session. The callback
+redirects to the allowed return URL with `oauth=connected`, `oauth=denied`, or
+`oauth=reconnect_required` if Google did not provide a refresh token. Gmail
+requests consent for each connection so Google can issue a fresh refresh token.
+Android callback handling is not implemented yet. The connections module can
+load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
+Gmail supplies the refresh implementation. Connector polling and worker wiring
+are still needed before the application uses the grant automatically.
+
+`GET /subscriptions` lists the signed-in user's stored service grants without
+returning tokens. An `active` result means AREA has not detected a permanent
+grant failure; it does not check live with the provider whether access has
+since been revoked. A detected `invalid_grant` or an expired grant without a
+refresh token is marked `reconnect_required`. Transient provider failures do
+not change this status.
+`DELETE /subscriptions/gmail` revokes the grant at Google and erases the stored
+grant. If Google cannot confirm revocation, the endpoint fails and retains it
+for a retry. Google revokes all scopes granted to the project for that Google
+account, which can also affect other Google services using the same project.
+
+#### Verify the OAuth implementation
+
+Run the integration tests against a **disposable PostgreSQL 18 instance**. The
+test URL must allow creating and deleting databases and roles; never use a
+database containing real data. The tests skip database coverage when the
+variable is absent. From `server/`:
 
 ```sh
-go test -count=1 -run '^TestAccountHTTPFlow$' ./internal/api
+export AREA_TEST_DATABASE_URL='postgres://postgres:password@localhost:55432/postgres?sslmode=disable'
+go test -race -count=1 ./connectors/gmail ./internal/connections ./internal/api ./internal/platform/database
 ```
+
+The tests use fake provider responses. They cover browser proof, single-use and
+expired state, encrypted grants, refresh and reconnect status, concurrent
+callback/disconnect and two AREA users with separate stored Gmail grants. The
+two-user test verifies database isolation with a fake revoker; it does not
+verify Google's project-wide revocation behavior or worker isolation.
+
+For a real consent check, configure a Google web OAuth client, enable the Gmail
+API, add the Google account as a test user when required, and register the exact
+`AREA_GOOGLE_REDIRECT_URL`. Start Compose with the OAuth environment variables
+set and sign in to a confirmed AREA account. In a browser on the same host as
+the API, send an authenticated `PUT /api/subscriptions/gmail` with the exact
+configured `return_url`, then open the returned authorization URL in that
+browser. The client must preserve the browser proof cookie. After consent, the
+callback redirects with `oauth=connected`; `GET /api/subscriptions` should list
+Gmail without returning credentials. A consent denial returns `oauth=denied`.
+Do not share authorization URLs, codes, cookies or token values as test evidence.
+
+Use only a disposable Google account to test `DELETE /api/subscriptions/gmail`:
+Google's project-wide revocation can affect other grants for that account. The
+endpoint returns `204` on success; a subsequent list no longer contains Gmail.
+Do not assume `active` verifies the grant live at Google. A successful consent
+check does not verify a Gmail API call or automatic refresh: the worker is not
+wired to use the grant yet. Test these separately when implemented.
+
+On an external Google OAuth application in Testing status, refresh tokens for
+Gmail scopes expire after seven days. See [Google's token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration).
 
 ### Commands and endpoints
 
@@ -191,8 +263,10 @@ curl localhost:8080/openapi.json    # the API description served by the server
 
 With accounts enabled, `POST /accounts`, `POST /accounts/confirm`,
 `POST /sessions`, `GET /account`, and `DELETE /sessions/current` are also
-available. Protected routes return `401` without a valid session. The remaining
-workflow and subscription operations return `501` after authentication.
+available. Protected routes return `401` without a valid session. With Gmail
+OAuth configured, users can list their connections, start Gmail authorization,
+and disconnect a service. Workflow operations remain unimplemented and return
+`501` after authentication.
 
 ### API reference
 

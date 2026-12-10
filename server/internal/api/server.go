@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/eliottraguin/area/server/internal/catalog"
+	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 	"github.com/eliottraguin/area/server/internal/workflows"
@@ -27,6 +28,23 @@ type Server struct {
 	accounts          *accountAccess
 	workflows         *workflows.Store
 	trustProxyHeaders bool
+	oauthProviders    map[string]connections.OAuthProvider
+	oauthTokenKey     *[32]byte
+}
+
+// WithOAuthTokenKey enables encrypted storage of service grants.
+func (s *Server) WithOAuthTokenKey(key [32]byte) *Server {
+	s.oauthTokenKey = &key
+	return s
+}
+
+// WithOAuthProvider registers an authorization flow for a service.
+func (s *Server) WithOAuthProvider(serviceID string, provider connections.OAuthProvider) *Server {
+	if s.oauthProviders == nil {
+		s.oauthProviders = make(map[string]connections.OAuthProvider)
+	}
+	s.oauthProviders[serviceID] = provider
+	return s
 }
 
 var _ StrictServerInterface = (*Server)(nil)
@@ -48,6 +66,7 @@ func (s *Server) Handler() http.Handler {
 	// HEAD falls back to the GET route, as with the standard library router.
 	r.Use(middleware.GetHead)
 	r.Use(s.requireSession(r, protected))
+	r.Use(oauthBrowserProof)
 	r.NotFound(s.notFound)
 	r.MethodNotAllowed(s.methodNotAllowed(r))
 	r.Get("/openapi.json", s.serveSpec)
