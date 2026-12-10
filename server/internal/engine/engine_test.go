@@ -38,6 +38,10 @@ func TestRedeliveredJobs(t *testing.T) {
 	}
 	userID := scalar(`INSERT INTO users (email) VALUES ('ada@example.test') RETURNING id`)
 	workflowID := scalar(`INSERT INTO workflows (user_id, name) VALUES ($1, 'w') RETURNING id`, userID)
+	if _, err := pool.Exec(ctx, `INSERT INTO nodes (workflow_id, key, kind, service, type)
+		VALUES ($1, 'opened', 'trigger', 'github', 'issue.opened')`, workflowID); err != nil {
+		t.Fatal(err)
+	}
 	run := func(externalID, status string) string {
 		t.Helper()
 		eventID := scalar(`INSERT INTO hook_events (workflow_id, external_id, payload)
@@ -56,7 +60,7 @@ func TestRedeliveredJobs(t *testing.T) {
 			FROM runs WHERE id = $1`, runID)
 	}
 
-	client, err := worker.NewClient(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil })
+	client, err := worker.NewClient(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

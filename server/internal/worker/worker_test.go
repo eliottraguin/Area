@@ -9,6 +9,7 @@ import (
 
 	"github.com/riverqueue/river"
 
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
 	"github.com/eliottraguin/area/server/internal/worker"
@@ -35,7 +36,7 @@ func TestWorkerRunsAJobAsTheRuntimeRole(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	client, err := worker.NewClient(pool, quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil })
+	client, err := worker.NewClient(pool, quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

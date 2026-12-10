@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
@@ -73,8 +74,12 @@ func enabledWorkflow(t *testing.T, pool *pgxpool.Pool) string {
 	t.Helper()
 	userID := scalar[string](t, pool,
 		`INSERT INTO users (email) VALUES (uuidv7()::text || '@example.test') RETURNING id`)
-	return scalar[string](t, pool,
+	workflowID := scalar[string](t, pool,
 		`INSERT INTO workflows (user_id, name, enabled) VALUES ($1, 'w', true) RETURNING id`, userID)
+	// A trigger alone: the runs have no effect to perform.
+	mustExec(t, pool, `INSERT INTO nodes (workflow_id, key, kind, service, type)
+		VALUES ($1, 'opened', 'trigger', 'github', 'issue.opened')`, workflowID)
+	return workflowID
 }
 
 func occurrence(id string) hooks.Occurrence {
@@ -329,7 +334,7 @@ func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
 
 	startWorker := func() (<-chan *river.Event, func()) {
 		t.Helper()
-		client, err := worker.NewClient(open(t, e.runtimeURL), quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil })
+		client, err := worker.NewClient(open(t, e.runtimeURL), quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
