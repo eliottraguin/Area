@@ -12,6 +12,7 @@ import (
 
 	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/connections"
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 	"github.com/eliottraguin/area/server/internal/workflows"
@@ -27,6 +28,7 @@ type Server struct {
 	logger            *slog.Logger
 	accounts          *accountAccess
 	workflows         *workflows.Store
+	runs              *engine.History
 	trustProxyHeaders bool
 	oauthProviders    map[string]connections.OAuthProvider
 	oauthTokenKey     *[32]byte

@@ -8,12 +8,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
-// WithWorkflows enables saving workflows before constructing the handler.
+// WithWorkflows enables saving workflows and reading their runs, before
+// constructing the handler.
 func (s *Server) WithWorkflows(pool *pgxpool.Pool) *Server {
 	s.workflows = workflows.NewStore(pool, s.catalogue)
+	s.runs = engine.NewHistory(pool)
 	return s
 }
 

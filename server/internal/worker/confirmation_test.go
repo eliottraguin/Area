@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/worker"
@@ -80,7 +81,7 @@ func TestConfirmationDeliveryThroughRiver(t *testing.T) {
 		default:
 			return errors.New("duplicate confirmation send")
 		}
-	})
+	}, engine.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
