@@ -254,7 +254,7 @@ The `area` binary has one command per role:
 Endpoints implemented today:
 
 ```sh
-curl localhost:8080/health          # {"checks":[],"status":"ok"}  (503 when a check fails)
+curl localhost:8080/health          # database, worker, providers; 503 when a required one fails (see health.md)
 curl localhost:8080/version         # {"commit":"…","version":"dev"}
 curl localhost:8080/about.json      # caller address, server time, services
 curl localhost:8080/services        # services, parameters and output keys

@@ -152,6 +152,8 @@ Container health, reported by `area healthcheck`:
 docker inspect --format '{{.State.Health.Status}}' api    # healthy
 ```
 
+`/api/health` names the failing dependency. See [health checks](health.md).
+
 Stop and clean up:
 
 ```sh
