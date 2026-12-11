@@ -130,3 +130,21 @@ func TestHTTPReachable(t *testing.T) {
 		t.Fatal("closed server: err = nil")
 	}
 }
+
+func TestHTTPReachableFailsOnAStalledBody(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{"))
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := health.HTTPReachable(srv.Client(), srv.URL)(ctx); err == nil {
+		t.Fatal("a body that stalls past the deadline passed the check")
+	}
+}

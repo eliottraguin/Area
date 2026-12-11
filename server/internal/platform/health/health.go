@@ -148,10 +148,12 @@ func HTTPReachable(client *http.Client, url string) func(context.Context) error 
 			return err
 		}
 		defer func() { _ = resp.Body.Close() }()
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
 			return fmt.Errorf("status %d", resp.StatusCode)
 		}
-		return nil
+		// A body that stalls after the headers is a failed probe, not a
+		// success to cache.
+		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		return err
 	}
 }
