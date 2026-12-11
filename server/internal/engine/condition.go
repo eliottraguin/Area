@@ -46,8 +46,13 @@ func containsWord(text, word string) bool {
 	return err == nil && matched
 }
 
-// parseNumber keeps large identifiers exact, which a float64 would not.
-func parseNumber(text string) (*big.Float, bool) {
-	n, _, err := big.ParseFloat(strings.TrimSpace(text), 10, 200, big.ToNearestEven)
-	return n, err == nil && !n.IsInf()
+// parseNumber reads a number without rounding it: large identifiers and long
+// decimals compare exactly.
+func parseNumber(text string) (*big.Rat, bool) {
+	text = strings.TrimSpace(text)
+	// ParseFloat says what a number is: Rat also reads fractions such as 1/3.
+	if f, _, err := big.ParseFloat(text, 10, 53, big.ToNearestEven); err != nil || f.IsInf() {
+		return nil, false
+	}
+	return new(big.Rat).SetString(text)
 }

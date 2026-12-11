@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestEvaluate(t *testing.T) {
 	for _, tc := range []struct {
@@ -24,6 +27,9 @@ func TestEvaluate(t *testing.T) {
 		{"greater_than", "9", "10", false},
 		{"less_than", " 2.5 ", "3", true},
 		{"greater_than", "9007199254740993", "9007199254740992", true},
+		{"less_than", "1", "1." + strings.Repeat("0", 60) + "1", true},
+		{"greater_than", "010", "9", true},
+		{"less_than", "1e3", "1001", true},
 	} {
 		got, err := evaluate(tc.operator, tc.left, tc.right)
 		if err != nil || got != tc.want {
@@ -37,6 +43,7 @@ func TestEvaluateRefuses(t *testing.T) {
 		{"greater_than", "ten", "9"},
 		{"less_than", "1", ""},
 		{"greater_than", "Inf", "1"},
+		{"less_than", "1/3", "1"},
 		{"matches", "a", "a"},
 	} {
 		if _, err := evaluate(tc.operator, tc.left, tc.right); err == nil || err.Code != CodeInvalidValue || !err.Permanent {
