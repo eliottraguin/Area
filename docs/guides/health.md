@@ -30,9 +30,16 @@ Each check runs in parallel with its own 800 ms timeout
   flood a third party. Concurrent requests share one probe. A probe outlives
   the request that started it, so a client that gives up early does not record
   a false timeout.
-- The API container health check (`area healthcheck`) calls this endpoint. A
-  stopped worker or database therefore turns the `api` container unhealthy,
-  and a post-deployment check sees it.
+- The `api` container health check (`area healthcheck`) calls this endpoint
+  but only fails with the database: a 503 whose `database` check is `ok`
+  still counts as healthy. A stopped worker does not hold back `web`, which
+  waits for a healthy `api`, and restarting `api` would not fix it anyway.
+  The post-deployment check reads `/api/health` itself, so a stopped worker
+  still fails a deployment.
+- Without `AREA_DATABASE_URL` (the image run on its own, or `area api` in
+  development without a database), the server has no dependency to check:
+  `/health` answers 200 with an empty `checks` list and cannot name a
+  failure.
 
 The worker serves its own `/health` on `:8081` (never published). It only pings
 PostgreSQL, for its container health check.
@@ -45,8 +52,8 @@ Code: [`health`](../../server/internal/platform/health/health.go),
 
 [`scripts/health-faults.sh`](../../scripts/health-faults.sh) injects each
 failure into the Compose stack and checks the answer: the HTTP status, the
-state of each check, and a time under one second. It then prints the
-results as a table. CI runs it in the `Compose stack` job and adds the table
+state of each check, a time under one second, and whether the `api`
+container health check passes. It then prints the results as a table. CI runs it in the `Compose stack` job and adds the table
 to the job summary.
 
 ```sh
@@ -55,7 +62,9 @@ scripts/health-faults.sh
 ```
 
 It runs its own Compose project (`area-health-faults`) and deletes it,
-volume included, when it ends, so a stack you started yourself is left alone.
+volume included, when it ends. That project publishes `web` on a random
+local port and does not publish Mailpit, so a stack you started yourself
+keeps running alongside it.
 The script tests the identity provider only when one is configured in `.env`.
 It makes the provider unreachable by giving `api` a proxy that drops packets
 (`HTTPS_PROXY: http://10.255.255.1:3128`).

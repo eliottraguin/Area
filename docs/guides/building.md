@@ -152,7 +152,10 @@ Container health, reported by `area healthcheck`:
 docker inspect --format '{{.State.Health.Status}}' api    # healthy
 ```
 
-`/api/health` names the failing dependency. See [health checks](health.md).
+Without a database, `AREA_DATABASE_URL` is unset and the server has no
+dependency to check: `/api/health` answers 200 with an empty `checks` list.
+With Compose, it names the failing dependency. See
+[health checks](health.md).
 
 Stop and clean up:
 

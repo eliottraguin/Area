@@ -248,13 +248,13 @@ The `area` binary has one command per role:
 | `area api` | serve the HTTP API |
 | `area worker` | process River jobs and serve the worker health endpoint |
 | `area migrate up` | apply the database schema as the migrate role (see [database](database.md)) |
-| `area healthcheck` | call `/health` of a running API on `AREA_HTTP_ADDR`; exit 0 when healthy (used by the container health check) |
+| `area healthcheck` | call `/health` of the API or worker on `AREA_HTTP_ADDR`; exit 0 when it answers 200, or 503 with the `database` check `ok` (used by the container health check) |
 | `area version` | print the version and commit |
 
 Endpoints implemented today:
 
 ```sh
-curl localhost:8080/health          # database, worker, providers; 503 when a required one fails (see health.md)
+curl localhost:8080/health          # database, worker, providers; 503 when a required one fails (see health.md); empty without AREA_DATABASE_URL
 curl localhost:8080/version         # {"commit":"…","version":"dev"}
 curl localhost:8080/about.json      # caller address, server time, services
 curl localhost:8080/services        # services, parameters and output keys
