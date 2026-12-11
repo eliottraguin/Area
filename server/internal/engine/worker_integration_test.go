@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -291,6 +292,21 @@ ignored skipped 0`
 		t.Errorf("trace:\n%s\nwant:\n%s", got, want)
 	}
 	if got := messages(provider.effects); !slices.Equal(got, []string{"New bug: https://example.test/issues/12"}) {
+		t.Errorf("messages = %q", got)
+	}
+}
+
+// The database writes 1e3 as 1000: the next node must read it that way on the
+// first attempt too, as a resumed run would.
+func TestWorkerReadsOutputsAsStored(t *testing.T) {
+	connector := newProvider()
+	connector.outputs["issue.create"] = map[string]any{"url": json.Number("1e3")}
+	h := newHarness(t, connector)
+	h.accept(t, "Bug")
+
+	h.wait(t, river.EventKindJobCompleted)
+
+	if got := messages(connector.effects); !slices.Equal(got, []string{"New bug: 1000"}) {
 		t.Errorf("messages = %q", got)
 	}
 }

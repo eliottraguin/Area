@@ -169,7 +169,13 @@ func (r *run) reaction(ctx context.Context, node workflows.Node, position int) e
 	if err := r.save(ctx, cp); err != nil {
 		return err
 	}
-	r.outputs[node.ID] = cp.Output
+	// Read back, because the database rewrites some numbers (1e3 becomes
+	// 1000): the next nodes must get the same text as on a resumed run.
+	saved, err := r.Store.Checkpoints(ctx, r.RunID)
+	if err != nil {
+		return fmt.Errorf("read checkpoint of node %s: %w", node.ID, err)
+	}
+	r.outputs[node.ID] = saved[node.ID].Output
 	return nil
 }
 
