@@ -326,3 +326,22 @@ func TestWorkerDoesNotCopyTheEvent(t *testing.T) {
 		t.Errorf("subject in the history = %v", got)
 	}
 }
+
+// A connector that panics on the last attempt must not leave the run running.
+func TestWorkerFailsTheRunOnAPanic(t *testing.T) {
+	h := newHarness(t, connectorFunc(func(context.Context, engine.Reaction) (map[string]any, error) {
+		panic("broken connector")
+	}))
+	eventID := h.scalar(t, `INSERT INTO hook_events (workflow_id, external_id, payload)
+		VALUES ($1, 'panic', '{"subject":"Bug","body":"b"}') RETURNING id`, h.workflowID)
+	runID := h.scalar(t, `INSERT INTO runs (workflow_id, event_id) VALUES ($1, $2) RETURNING id`, h.workflowID, eventID)
+
+	if _, err := h.client.Insert(context.Background(), engine.RunArgs{RunID: runID}, &river.InsertOpts{MaxAttempts: 1}); err != nil {
+		t.Fatal(err)
+	}
+	h.wait(t, river.EventKindJobFailed)
+
+	if run := h.run(t, runID); run.Status != "failed" {
+		t.Errorf("status = %s, want failed", run.Status)
+	}
+}

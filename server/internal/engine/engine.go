@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -145,7 +146,8 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 
 	var node *NodeError
 	permanent := errors.As(failure, &node) && node.Permanent
-	if !permanent && job.Attempt < job.MaxAttempts {
+	// A job queued by an earlier release carries a higher limit than ours.
+	if !permanent && job.Attempt < min(job.MaxAttempts, maxAttempts) {
 		log.WarnContext(ctx, "run attempt failed", "error", failure)
 		return fmt.Errorf("run %s: %w", runID, failure)
 	}
@@ -164,8 +166,18 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 	return fmt.Errorf("run %s: %w", runID, failure)
 }
 
-// execute loads what is left of x and runs it.
-func (w *RunWorker) execute(ctx context.Context, x Execution, workflowID, eventID string, definition []byte) error {
+// execute loads what is left of x and runs it. A panic becomes an error, so
+// that the last attempt marks the run failed instead of leaving it running.
+func (w *RunWorker) execute(ctx context.Context, x Execution, workflowID, eventID string, definition []byte) (err error) {
+	defer func() {
+		// The value of a panic can hold a secret: only its type is logged.
+		if p := recover(); p != nil {
+			w.logger.ErrorContext(ctx, "run panicked",
+				"run_id", x.RunID, "panic_type", fmt.Sprintf("%T", p), "stack", string(debug.Stack()))
+			err = errors.New("run panicked")
+		}
+	}()
+
 	// A run created by an earlier release has no definition: it takes the
 	// current one, and keeps it for its next attempts.
 	if definition == nil {
