@@ -1,10 +1,12 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -277,6 +279,35 @@ type connectorFunc func(context.Context, engine.Reaction) (map[string]any, error
 
 func (f connectorFunc) React(ctx context.Context, r engine.Reaction) (map[string]any, error) {
 	return f(ctx, r)
+}
+
+// Each call has its own time limit, and a failure leaves a log that names the
+// node without the text of the error.
+func TestReactionIsBoundedAndItsFailureLogged(t *testing.T) {
+	var logs bytes.Buffer
+	var left time.Duration
+	e := newEngine(t, memory{}, connectorFunc(func(ctx context.Context, _ engine.Reaction) (map[string]any, error) {
+		if deadline, ok := ctx.Deadline(); ok {
+			left = time.Until(deadline)
+		}
+		return nil, fmt.Errorf("token=secret: %w", context.DeadlineExceeded)
+	}))
+	e.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	if err := e.Execute(t.Context(), execution(bugWorkflow(), "Bug")); err == nil {
+		t.Fatal("want a failure")
+	}
+	if left <= 0 || left > 30*time.Second {
+		t.Errorf("time left for the call = %s, want at most 30s", left)
+	}
+	for _, want := range []string{"run_id=run-1", "node_id=issue", "timed_out=true"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("log misses %s: %s", want, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), "secret") {
+		t.Errorf("the error of the connector leaked: %s", logs.String())
+	}
 }
 
 func TestParametersKeepTheirType(t *testing.T) {

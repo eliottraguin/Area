@@ -22,8 +22,8 @@ type Connector interface {
 	// they must never hold credentials.
 	//
 	// An error that the user can understand is a *NodeError. Any other error
-	// is recorded as CodeReactionFailed, without its text, which could hold a
-	// secret.
+	// is recorded as CodeReactionFailed, and only its type is logged: its text
+	// could hold a secret.
 	React(ctx context.Context, reaction Reaction) (map[string]any, error)
 }
 

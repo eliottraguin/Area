@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -65,6 +66,8 @@ type Engine struct {
 	Services  []catalog.Service
 	Connector Connector
 	Store     Store
+	// Logger records why a connector failed, nowhere when nil.
+	Logger *slog.Logger
 	// Now is the clock of the checkpoints, time.Now when nil.
 	Now func() time.Time
 }
@@ -162,6 +165,7 @@ func (r *run) reaction(ctx context.Context, node workflows.Node, position int) e
 		})
 		if err != nil {
 			failure = nodeError(err)
+			r.logFailure(ctx, node, err)
 		}
 	}
 	cp.CompletedAt = r.now()
@@ -186,6 +190,24 @@ func (r *run) react(ctx context.Context, reaction Reaction) (map[string]any, err
 	ctx, cancel := context.WithTimeout(ctx, reactionTimeout)
 	defer cancel()
 	return r.Connector.React(ctx, reaction)
+}
+
+// logFailure leaves a trace of an error that the history does not keep. Its
+// text could hold a secret, so only its types are logged. A *NodeError is not
+// logged here: it is recorded with the run.
+func (r *run) logFailure(ctx context.Context, node workflows.Node, err error) {
+	var known *NodeError
+	if r.Logger == nil || errors.As(err, &known) {
+		return
+	}
+	cause := err
+	for next := errors.Unwrap(cause); next != nil; next = errors.Unwrap(cause) {
+		cause = next
+	}
+	r.Logger.WarnContext(ctx, "reaction failed",
+		"run_id", r.RunID, "node_id", node.ID, "service", node.Service, "capability", node.Capability,
+		"error_type", fmt.Sprintf("%T", err), "cause_type", fmt.Sprintf("%T", cause),
+		"timed_out", errors.Is(err, context.DeadlineExceeded))
 }
 
 // condition returns the branch taken. The nodes of the other one are recorded

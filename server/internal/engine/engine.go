@@ -99,7 +99,7 @@ type RunWorker struct {
 // NewRunWorker returns the worker of RunArgs jobs.
 func NewRunWorker(pool *pgxpool.Pool, logger *slog.Logger, config Config) *RunWorker {
 	return &RunWorker{pool: pool, logger: logger, engine: Engine{
-		Services: config.Services, Connector: config.Connector, Store: checkpointStore{pool},
+		Services: config.Services, Connector: config.Connector, Store: checkpointStore{pool}, Logger: logger,
 	}}
 }
 
