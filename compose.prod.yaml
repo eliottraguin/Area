@@ -1,0 +1,64 @@
+# Production override: runs the images CI published to GHCR, never builds.
+#
+#   export AREA_IMAGE_TAG=<full commit SHA or vX.Y.Z>
+#   docker compose -f compose.yaml -f compose.prod.yaml pull
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d --no-build --wait --wait-timeout 180
+#   scripts/deploy-check.sh "https://$AREA_SITE_ADDRESS" "<expected commit SHA>"
+#
+# Differences from compose.yaml:
+#   - api, worker, migrate and web run ghcr.io/eliottraguin/area-*:$AREA_IMAGE_TAG;
+#   - Caddy serves $AREA_SITE_ADDRESS on 80 and 443 and obtains its TLS
+#     certificate automatically (certificates kept in the caddy-data volume);
+#   - mail goes through a real SMTP relay: Mailpit only starts with
+#     `--profile local-mail`, and the worker refuses to start without one.
+#
+# See docs/guides/deployment.md.
+
+x-server-image: &server-image
+  build: !reset null
+  image: ghcr.io/eliottraguin/area-server:${AREA_IMAGE_TAG:?set AREA_IMAGE_TAG to the commit SHA or tag to deploy}
+  pull_policy: missing
+
+services:
+  mailpit:
+    profiles: [local-mail]
+
+  migrate:
+    <<: *server-image
+
+  api:
+    <<: *server-image
+
+  worker:
+    <<: *server-image
+    environment:
+      AREA_CONFIRMATION_KEY: ${AREA_CONFIRMATION_KEY:?set AREA_CONFIRMATION_KEY in .env}
+      AREA_SMTP_ADDR: ${AREA_SMTP_ADDR:?set AREA_SMTP_ADDR in .env}
+      AREA_SMTP_FROM: ${AREA_SMTP_FROM:?set AREA_SMTP_FROM in .env}
+      AREA_SMTP_USERNAME: ${AREA_SMTP_USERNAME:-}
+      AREA_SMTP_PASSWORD: ${AREA_SMTP_PASSWORD:-}
+      # true only with --profile local-mail (Mailpit has no STARTTLS).
+      AREA_SMTP_ALLOW_PLAINTEXT: ${AREA_SMTP_ALLOW_PLAINTEXT:-false}
+
+  web:
+    build: !reset null
+    image: ghcr.io/eliottraguin/area-web:${AREA_IMAGE_TAG:?set AREA_IMAGE_TAG to the commit SHA or tag to deploy}
+    pull_policy: missing
+    environment:
+      SITE_ADDRESS: ${AREA_SITE_ADDRESS:?set AREA_SITE_ADDRESS to the public domain name}
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # With a domain name, plain HTTP on 127.0.0.1 no longer reaches the site
+    # (Caddy redirects its own host to HTTPS): ask Caddy's local admin API
+    # instead. deploy-check.sh checks the public site from outside.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

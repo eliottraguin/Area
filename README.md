@@ -103,6 +103,7 @@ If startup fails, `docker compose logs migrate` shows why. Details are in
 | [Building and running the images](docs/guides/building.md) | build the server binary and the images, run them, use the published ones |
 | [Android guide](docs/guides/android.md) | build, sign, install and check the APK |
 | [CI/CD guide](docs/guides/ci-cd.md) | understand the pipeline, publish a release, fix a failing job |
+| [Deployment guide](docs/guides/deployment.md) | prepare the VPS, deploy a published version, check it |
 | [Contributing](CONTRIBUTING.md) | branches, commits, hooks, API changes, dependencies |
 | [Dependency scanning](docs/security/dependency-scanning.md) | thresholds, reports, accepted findings |
 | [Architecture choice](docs/technical_choices/architecture-choice.md) | the overall design and why |
