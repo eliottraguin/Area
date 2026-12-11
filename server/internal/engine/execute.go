@@ -128,22 +128,16 @@ func (r *run) now() time.Time {
 	return time.Now()
 }
 
+// trigger records that the run received its event. The checkpoint has no
+// output: the event is already stored, and personal data is not copied.
 func (r *run) trigger(ctx context.Context) error {
 	id := r.Definition.Trigger.ID
-	if cp, ok := r.done[id]; ok && cp.Status == StatusSucceeded {
-		r.outputs[id] = cp.Output
+	r.outputs[id] = storable(r.Event)
+	if r.done[id].Status == StatusSucceeded {
 		return nil
 	}
 	now := r.now()
-	cp := Checkpoint{
-		NodeID: id, Status: StatusSucceeded, Output: storable(r.Event),
-		Attempts: 1, StartedAt: now, CompletedAt: now,
-	}
-	if err := r.save(ctx, cp); err != nil {
-		return err
-	}
-	r.outputs[id] = cp.Output
-	return nil
+	return r.save(ctx, Checkpoint{NodeID: id, Status: StatusSucceeded, Attempts: 1, StartedAt: now, CompletedAt: now})
 }
 
 func (r *run) reaction(ctx context.Context, node workflows.Node, position int) error {

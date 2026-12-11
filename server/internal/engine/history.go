@@ -140,11 +140,13 @@ func (h *History) Get(ctx context.Context, userID, runID string) (Run, error) {
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	var definition []byte
+	var definition, payload []byte
 	summary, err := scanSummary(tx.QueryRow(ctx, `
-		SELECT `+summaryColumns+`, r.definition
-		FROM runs r JOIN workflows w ON w.id = r.workflow_id
-		WHERE r.id = $1 AND w.user_id = $2`, runID, userID), &definition)
+		SELECT `+summaryColumns+`, r.definition, e.payload
+		FROM runs r
+		JOIN workflows w ON w.id = r.workflow_id
+		JOIN hook_events e ON e.id = r.event_id
+		WHERE r.id = $1 AND w.user_id = $2`, runID, userID), &definition, &payload)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrRunNotFound
 	}
@@ -163,6 +165,17 @@ func (h *History) Get(ctx context.Context, userID, runID string) (Run, error) {
 	var def workflows.Definition
 	if err := decode(definition, &def); err != nil {
 		return Run{}, fmt.Errorf("decode the definition: %w", err)
+	}
+	var event map[string]any
+	if err := decode(payload, &event); err != nil {
+		return Run{}, fmt.Errorf("decode event: %w", err)
+	}
+	// The outputs of the trigger are the event, which its checkpoint does not
+	// copy.
+	for i := range checkpoints {
+		if checkpoints[i].NodeID == def.Trigger.ID {
+			checkpoints[i].Output = storable(event)
+		}
 	}
 	run.Nodes = withUnreached(checkpoints, def, summary.Status)
 	return run, nil

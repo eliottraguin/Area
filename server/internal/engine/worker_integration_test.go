@@ -294,3 +294,19 @@ ignored skipped 0`
 		t.Errorf("messages = %q", got)
 	}
 }
+
+// The event is stored once, and the history still shows it as the outputs of
+// the trigger.
+func TestWorkerDoesNotCopyTheEvent(t *testing.T) {
+	h := newHarness(t, newProvider())
+	runID := h.accept(t, "Bug")
+
+	h.wait(t, river.EventKindJobCompleted)
+
+	if got := h.scalar(t, `SELECT output::text FROM run_checkpoints WHERE run_id = $1 AND node_key = 'mail'`, runID); got != "{}" {
+		t.Errorf("stored output of the trigger = %s", got)
+	}
+	if got := h.run(t, runID).Nodes[0].Output["subject"]; got != "Bug" {
+		t.Errorf("subject in the history = %v", got)
+	}
+}

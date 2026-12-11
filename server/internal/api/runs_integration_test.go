@@ -69,7 +69,7 @@ func TestRunsHTTP(t *testing.T) {
 	newRun := func(status, createdAt string) string {
 		t.Helper()
 		eventID := scalar(`INSERT INTO hook_events (workflow_id, external_id, payload)
-			VALUES ($1, uuidv7()::text, '{}') RETURNING id`, workflowID)
+			VALUES ($1, uuidv7()::text, '{"subject":"Bug"}') RETURNING id`, workflowID)
 		return scalar(`INSERT INTO runs (workflow_id, event_id, status, created_at, definition)
 			VALUES ($1, $2, $3, $4, $5) RETURNING id`, workflowID, eventID, status, createdAt, definition)
 	}
@@ -78,7 +78,7 @@ func TestRunsHTTP(t *testing.T) {
 	failed := newRun("failed", "2027-01-06T13:00:00Z")
 	queued := newRun("queued", "2027-01-06T13:00:00Z")
 	exec(`INSERT INTO run_checkpoints (run_id, node_key, position, status, branch, output, attempts, started_at) VALUES
-		($1, 'mail', 0, 'succeeded', NULL, '{"subject":"Bug"}', 1, now()),
+		($1, 'mail', 0, 'succeeded', NULL, '{}', 1, now()),
 		($1, 'issue', 1, 'succeeded', NULL, '{"url":"https://example.test/1"}', 1, now()),
 		($1, 'urgent', 2, 'succeeded', 'then', '{"branch":"then"}', 1, now()),
 		($1, 'yes', 3, 'succeeded', NULL, '{}', 2, now()),
@@ -154,7 +154,7 @@ func TestRunsHTTP(t *testing.T) {
 
 	t.Run("the nodes a failed run never reached are skipped", func(t *testing.T) {
 		want := []string{
-			`["mail","succeeded",1]`,
+			`["mail","succeeded",1] {"subject":"Bug"}`,
 			`["issue","failed",3] reconnect_required`,
 			`["urgent","skipped",0]`,
 			`["yes","skipped",0]`,
