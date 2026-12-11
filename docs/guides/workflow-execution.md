@@ -6,9 +6,11 @@ reasons are in [ADR-0005](../adr/0005-workflow-engine.md); the code is in
 
 ## Order
 
-The worker records the trigger with the event it received, runs the reactions
-in order, evaluates the condition, then runs the reactions of the branch it
-chose. The reactions of the other branch are recorded as `skipped`.
+A run keeps the workflow as it was when the event arrived: an edit only
+applies to the next runs.
+
+The worker records the trigger, runs the reactions in order, evaluates the
+condition, then runs the reactions of the branch it chose. The reactions of the other branch are recorded as `skipped`.
 
 After each node, the worker writes a checkpoint (table `run_checkpoints`,
 one row per run and node) before it starts the next one.
@@ -42,7 +44,7 @@ A failed node stops the run: no later node runs.
 | Failure | What happens |
 | --- | --- |
 | Transient (provider timeout, database error) | River retries the job, up to 4 attempts, waiting longer each time. The run stays `running`. |
-| Permanent (`missing_value`, `invalid_value`, `reaction_unavailable`, `definition_changed`, or one a connector marks so) | The run is `failed` at once. |
+| Permanent (`missing_value`, `invalid_value`, `reaction_unavailable`, or one a connector marks so) | The run is `failed` at once. |
 | Last attempt | The run is `failed` with its last error. |
 
 A new attempt, after a failure or a killed worker, skips the nodes that
@@ -51,8 +53,7 @@ succeeded and reads their stored outputs. Each reaction receives the key
 after the provider accepted a call and before its checkpoint is written
 performs the effect again, unless the provider honours the key.
 
-A run whose finished nodes are no longer all in the workflow, because it was
-edited in between, fails with `definition_changed` instead of guessing.
+A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
 
 No connector performs reactions yet: until one is registered in
 [`cmd/area`](../../server/cmd/area/main.go), a run that reaches a reaction
@@ -68,11 +69,12 @@ React(ctx context.Context, reaction engine.Reaction) (map[string]any, error)
 ```
 
 - `reaction.Parameters` already holds the substituted values.
+- Stop when `ctx` expires.
 - Return the outputs the catalogue declares. They are stored and shown to the
   user: never put a token in them.
 - Return an `*engine.NodeError` to give the user a code and a short message,
   with `Permanent` when a retry cannot help. The text of any other error is
-  dropped, since it could hold a secret.
+  dropped, since it could hold a secret: the log only keeps its type.
 
 ## History
 
