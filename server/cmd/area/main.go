@@ -10,20 +10,26 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
@@ -106,14 +112,14 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
-			WithWorkflows(pool).
-			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		providers, err := connectors.OAuthProviders(os.Getenv)
 		if err != nil {
 			return err
 		}
+		checker := health.NewChecker(healthChecks(pool, providers)...)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
+			WithWorkflows(pool).
+			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		if len(providers) > 0 {
 			rawKey, err := base64.StdEncoding.DecodeString(os.Getenv("AREA_OAUTH_TOKEN_KEY"))
 			if err != nil || len(rawKey) != 32 {
@@ -128,6 +134,36 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		}
 	}
 	return serve(ctx, logger, "api", server.Handler())
+}
+
+// providerHealthTTL bounds how often /health calls each identity provider,
+// however often it is requested.
+const providerHealthTTL = 30 * time.Second
+
+// healthChecks lists what GET /health reports: PostgreSQL and the worker are
+// required, since without them no workflow runs; an identity provider is
+// optional, since only sign-in and connecting that service depend on it.
+func healthChecks(pool *pgxpool.Pool, providers map[string]connections.OAuthProvider) []health.Check {
+	checks := []health.Check{
+		{Name: "database", Run: pool.Ping},
+		{Name: "worker", Run: worker.HeartbeatCheck(pool, worker.HeartbeatMaxAge)},
+	}
+	client := &http.Client{
+		// Never follow a redirect: the URL is the provider's fixed document.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for _, serviceID := range slices.Sorted(maps.Keys(providers)) {
+		target, ok := providers[serviceID].(interface{ HealthURL() string })
+		if !ok {
+			continue
+		}
+		checks = append(checks, health.Check{
+			Name:     "provider:" + serviceID,
+			Optional: true,
+			Run:      health.Cached(health.HTTPReachable(client, target.HealthURL()), providerHealthTTL, health.DefaultTimeout),
+		})
+	}
+	return checks
 }
 
 // runWorker works the job queue as the runtime role. It also serves GET
@@ -191,6 +227,7 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 		healthErr <- serve(ctx, logger, "worker health", mux)
 		cancel()
 	}()
+	go worker.Heartbeat(ctx, pool, logger, worker.HeartbeatInterval)
 	logger.Info("worker started", "max_workers", worker.DefaultMaxWorkers)
 	runErr := worker.Run(ctx, client)
 	cancel()
@@ -295,9 +332,36 @@ func runHealthcheck(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("health returned %d", resp.StatusCode)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
 	}
-	return nil
+	return containerHealthy(resp.StatusCode, body)
+}
+
+// containerHealthy decides the container health check from a /health answer.
+// The container is healthy when its process answers and reaches PostgreSQL.
+// /health also fails when the worker or another required dependency does,
+// but marking this container unhealthy would not fix them: it would only hold
+// back the services that wait for it, such as web.
+//
+// The worker's own /health answers plain text, so for it only a 200 passes.
+func containerHealthy(status int, body []byte) error {
+	if status == http.StatusOK {
+		return nil
+	}
+	failure := fmt.Errorf("health returned %d", status)
+	if status != http.StatusServiceUnavailable {
+		return failure
+	}
+	var report api.Health
+	if err := json.Unmarshal(body, &report); err != nil {
+		return failure
+	}
+	for _, check := range report.Checks {
+		if check.Name == "database" && check.Status == api.Ok {
+			return nil
+		}
+	}
+	return failure
 }

@@ -44,20 +44,26 @@ paths:
       operationId: getHealth
       summary: Report the state of the server and its dependencies
       description: |
-        Runs every check in parallel, each with its own timeout. Answers 200
-        when every check passes and 503 otherwise. Never exposes connection
-        strings or stack traces.
+        Runs every check in parallel, each with its own timeout, so the answer
+        comes within one second even when a dependency hangs. Reports each
+        dependency separately: `database` (PostgreSQL), `worker` (the process
+        that runs hooks and workflows, through its heartbeat) and one
+        `provider:<service>` per configured identity provider (its discovery
+        document, fetched at most every 30 seconds). Answers 200 when every
+        required check passes and 503 otherwise; a failing optional check is
+        reported without failing the answer. Never exposes connection strings
+        or stack traces.
       tags: [system]
       security: []
       responses:
         "200":
-          description: Every dependency is healthy
+          description: Every required dependency is healthy
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
         "503":
-          description: At least one dependency is unhealthy
+          description: At least one required dependency is unhealthy
           content:
             application/json:
               schema:
@@ -1404,11 +1410,15 @@ components:
     HealthCheck:
       type: object
       additionalProperties: false
-      required: [name, status, duration_ms]
+      required: [name, required, status, duration_ms]
       properties:
         name:
           type: string
           example: database
+        required:
+          type: boolean
+          description: Whether a failure of this check fails the whole answer
+          example: true
         status:
           $ref: "#/components/schemas/HealthStatus"
         duration_ms:
@@ -1417,7 +1427,11 @@ components:
           minimum: 0
         error:
           type: string
-          description: Short, sanitized reason. Never contains secrets or connection strings.
+          description: |
+            Short, sanitized reason: `timeout`, `stale` (no recent worker
+            heartbeat) or `unavailable`. Never contains secrets or connection
+            strings.
+          enum: [timeout, stale, unavailable]
     Version:
       type: object
       additionalProperties: false
