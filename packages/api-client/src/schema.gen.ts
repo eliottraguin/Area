@@ -13,9 +13,15 @@ export interface paths {
         };
         /**
          * Report the state of the server and its dependencies
-         * @description Runs every check in parallel, each with its own timeout. Answers 200
-         *     when every check passes and 503 otherwise. Never exposes connection
-         *     strings or stack traces.
+         * @description Runs every check in parallel, each with its own timeout, so the answer
+         *     comes within one second even when a dependency hangs. Reports each
+         *     dependency separately: `database` (PostgreSQL), `worker` (the process
+         *     that runs hooks and workflows, through its heartbeat) and one
+         *     `provider:<service>` per configured identity provider (its discovery
+         *     document, fetched at most every 30 seconds). Answers 200 when every
+         *     required check passes and 503 otherwise; a failing optional check is
+         *     reported without failing the answer. Never exposes connection strings
+         *     or stack traces.
          */
         get: operations["getHealth"];
         put?: never;
@@ -731,11 +737,21 @@ export interface components {
         HealthCheck: {
             /** @example database */
             name: string;
+            /**
+             * @description Whether a failure of this check fails the whole answer
+             * @example true
+             */
+            required: boolean;
             status: components["schemas"]["HealthStatus"];
             /** Format: int64 */
             duration_ms: number;
-            /** @description Short, sanitized reason. Never contains secrets or connection strings. */
-            error?: string;
+            /**
+             * @description Short, sanitized reason: `timeout`, `stale` (no recent worker
+             *     heartbeat) or `unavailable`. Never contains secrets or connection
+             *     strings.
+             * @enum {string}
+             */
+            error?: "timeout" | "stale" | "unavailable";
         };
         Version: {
             /**
@@ -957,7 +973,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every dependency is healthy */
+            /** @description Every required dependency is healthy */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -966,7 +982,7 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
-            /** @description At least one dependency is unhealthy */
+            /** @description At least one required dependency is unhealthy */
             503: {
                 headers: {
                     [name: string]: unknown;

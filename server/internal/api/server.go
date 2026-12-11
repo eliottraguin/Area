@@ -91,7 +91,7 @@ func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHe
 	results, healthy := s.health.Run(ctx)
 	body := Health{Status: Ok, Checks: make([]HealthCheck, 0, len(results))}
 	for _, r := range results {
-		check := HealthCheck{Name: r.Name, Status: Ok, DurationMs: r.Duration.Milliseconds()}
+		check := HealthCheck{Name: r.Name, Required: !r.Optional, Status: Ok, DurationMs: r.Duration.Milliseconds()}
 		if r.Err != nil {
 			check.Status = Failing
 			reason := sanitize(r.Err)
@@ -141,10 +141,14 @@ func serveDocs(w http.ResponseWriter, _ *http.Request) {
 }
 
 // sanitize keeps health errors short and free of connection details: only
-// timeouts are named, everything else is reported as unavailable.
-func sanitize(err error) string {
+// timeouts and stale heartbeats are named, everything else is reported as
+// unavailable.
+func sanitize(err error) HealthCheckError {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "timeout"
+		return Timeout
 	}
-	return "unavailable"
+	if errors.Is(err, health.ErrStale) {
+		return Stale
+	}
+	return Unavailable
 }

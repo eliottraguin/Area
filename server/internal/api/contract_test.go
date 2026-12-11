@@ -43,6 +43,15 @@ func failing(name string) health.Check {
 	return health.Check{Name: name, Run: func(context.Context) error { return errors.New("dial tcp 10.0.0.1:5432: secret detail") }}
 }
 
+func stale(name string) health.Check {
+	return health.Check{Name: name, Run: func(context.Context) error { return health.ErrStale }}
+}
+
+func optional(check health.Check) health.Check {
+	check.Optional = true
+	return check
+}
+
 func slow(name string) health.Check {
 	return health.Check{Name: name, Run: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }}
 }
@@ -58,6 +67,8 @@ var cases = []contractCase{
 	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
 	{name: "health failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), failing("worker")}, wantStatus: http.StatusServiceUnavailable},
 	{name: "health timeout", method: http.MethodGet, path: "/health", checks: []health.Check{slow("oidc")}, wantStatus: http.StatusServiceUnavailable},
+	{name: "health stale worker", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), stale("worker")}, wantStatus: http.StatusServiceUnavailable},
+	{name: "health optional provider failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), optional(failing("provider:gmail"))}, wantStatus: http.StatusOK},
 	{name: "version", method: http.MethodGet, path: "/version", wantStatus: http.StatusOK},
 	{name: "about", method: http.MethodGet, path: "/about.json", wantStatus: http.StatusOK},
 	{name: "services", method: http.MethodGet, path: "/services", wantStatus: http.StatusOK},
