@@ -118,10 +118,15 @@ func decodeCursor(cursor string) (time.Time, string, error) {
 	}
 	at, id, found := strings.Cut(string(raw), " ")
 	createdAt, err := time.Parse(time.RFC3339Nano, at)
-	if !found || err != nil || uuid.Validate(id) != nil {
+	if !found || err != nil {
 		return time.Time{}, "", ErrInvalidCursor
 	}
-	return createdAt, id, nil
+	// uuid reads forms that PostgreSQL refuses, such as urn:uuid:…
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return time.Time{}, "", ErrInvalidCursor
+	}
+	return createdAt, parsed.String(), nil
 }
 
 // Get returns a run of the user with its nodes, or ErrRunNotFound.
