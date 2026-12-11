@@ -1,9 +1,6 @@
 # Production override: runs the images CI published to GHCR, never builds.
-#
-#   export AREA_IMAGE_TAG=<full commit SHA or vX.Y.Z>
-#   docker compose -f compose.yaml -f compose.prod.yaml pull
-#   docker compose -f compose.yaml -f compose.prod.yaml up -d --no-build --wait --wait-timeout 180
-#   scripts/deploy-check.sh "https://$AREA_SITE_ADDRESS" "<expected commit SHA>"
+# Deployed by .github/workflows/deploy.yml through scripts/deploy.sh, which
+# sets AREA_IMAGE_TAG to the deployed commit.
 #
 # Differences from compose.yaml:
 #   - api, worker, migrate and web run ghcr.io/eliottraguin/area-*:$AREA_IMAGE_TAG;

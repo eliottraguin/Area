@@ -11,9 +11,42 @@ serves the site over HTTPS with a certificate it obtains automatically.
 | API | `https://<domain>/api` (Caddy strips `/api`) |
 | Android server address | `https://<domain>/api`, in the `AREA_PUBLIC_API_URL` repository variable |
 
+## How a deployment happens
+
+Every push to main that passes CI is deployed by the
+[Deploy workflow](../../.github/workflows/deploy.yml), without manual steps:
+
+1. CI publishes `ghcr.io/eliottraguin/area-server` and `area-web` tagged with
+   the commit SHA;
+2. Deploy uploads the configuration (the `AREA_ENV_FILE` secret) and runs
+   [`scripts/deploy.sh`](../../scripts/deploy.sh) on the VPS over SSH: it
+   checks out that commit, pulls its images and starts them with
+   `docker compose up --wait`, which fails if a service is unhealthy or the
+   migration fails;
+3. [`scripts/deploy-check.sh`](../../scripts/deploy-check.sh) checks the
+   product from outside: web client over HTTPS, `/api/version` reporting the
+   deployed commit, `/api/health` green within one second, a non-empty
+   catalogue;
+4. if step 2 or 3 fails, the previously deployed commit is redeployed and
+   checked, and the run fails, so the failure is visible on main.
+
+Redeploy any earlier release or commit of main, in one command:
+
+```sh
+gh workflow run deploy.yml -f version=v0.1.0
+```
+
+Each deployment uses the Compose files of the deployed commit, so only commits
+that contain `compose.prod.yaml` can be deployed: `v0.1.0` and earlier cannot.
+
+A migration is never rolled back: an older release runs against the newer
+schema. Migrations must therefore stay backward compatible (add columns and
+tables; drop them only once no deployed release reads them), or the database
+must be restored.
+
 ## Prepare the VPS (once)
 
-These steps are manual and done once per server.
+The only manual steps, done once per server.
 
 1. **DNS.** The domain must resolve to the VPS. The OVH name
    `vps-15debcd3.vps.ovh.net` already does.
@@ -26,81 +59,86 @@ These steps are manual and done once per server.
    ```
 
 3. **Docker.** Install Docker Engine and the Compose plugin
-   ([official instructions](https://docs.docker.com/engine/install/)), then
-   run it as a non-root deployment user:
+   ([official instructions](https://docs.docker.com/engine/install/)).
+4. **Deployment user**, allowed to run Docker, with a key used only by CI:
 
    ```sh
-   sudo adduser --disabled-password deploy
+   sudo adduser --disabled-password --gecos '' deploy
    sudo usermod -aG docker deploy
+   # On your machine: a dedicated key, without passphrase.
+   ssh-keygen -t ed25519 -N '' -C area-deploy -f ~/.ssh/area-deploy
+   # Then append ~/.ssh/area-deploy.pub to /home/deploy/.ssh/authorized_keys
+   # on the VPS (mode 700 for .ssh, 600 for the file, owned by deploy).
    ```
 
-4. **Checkout.** Compose needs `compose.yaml`, `compose.prod.yaml` and
-   `deploy/postgres/init/`:
+   Membership of the `docker` group is equivalent to root on the VPS: the key
+   only lives in the GitHub secret and must not be reused.
 
-   ```sh
-   sudo -iu deploy git clone https://github.com/eliottraguin/Area.git area
-   ```
+The checkout (`~/area`) and the images are created by the first deployment.
+The VPS needs no GHCR login: both packages are public.
 
-5. **Configuration.** Create `~/area/.env` from `.env.example` with
-   `chmod 600`. Generate every password and key (`openssl rand -base64 32`),
-   never reuse the development values, and keep a copy in the team's password
-   manager: the PostgreSQL role passwords are only applied on the first start
-   of an empty volume. On top of the variables of `compose.yaml`, production
-   needs:
+## Configure GitHub (once)
 
-   | Variable | Example | Purpose |
-   | --- | --- | --- |
-   | `AREA_IMAGE_TAG` | `v0.1.0` or a full commit SHA | images to run |
-   | `AREA_SITE_ADDRESS` | `vps-15debcd3.vps.ovh.net` | domain Caddy serves and gets a certificate for |
-   | `AREA_CONFIRMATION_KEY` | random base64 | signs confirmation mails; the public development fallback is refused |
-   | `AREA_SMTP_ADDR`, `AREA_SMTP_FROM` | `smtp.example.org:587`, `area@example.org` | real relay; STARTTLS is required |
-   | `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | | relay credentials, if it needs them |
+Settings, then Secrets and variables, then Actions:
 
-   Without a relay yet, add `--profile local-mail` to every command and set
-   `AREA_SMTP_ADDR=mailpit:1025` and `AREA_SMTP_ALLOW_PLAINTEXT=true`: mails
-   then stay in Mailpit, reachable through an SSH tunnel to port 8025.
-
-6. **GHCR access.** The `area-server` and `area-web` packages are public:
-   no login is needed to pull them.
-
-## Deploy a version
+| Name | Kind | Value |
+| --- | --- | --- |
+| `AREA_DEPLOY_HOST` | variable | `vps-15debcd3.vps.ovh.net`; deployment is skipped while it is unset |
+| `AREA_DEPLOY_USER` | variable | `deploy` (the default) |
+| `AREA_DEPLOY_KNOWN_HOSTS` | variable | output of `ssh-keyscan -t ed25519 vps-15debcd3.vps.ovh.net`, checked against the VPS's own key |
+| `AREA_DEPLOY_SSH_KEY` | secret | content of `~/.ssh/area-deploy` (the private key) |
+| `AREA_ENV_FILE` | secret | the whole production `.env`, see below |
+| `AREA_PUBLIC_API_URL` | variable | `https://vps-15debcd3.vps.ovh.net/api`, baked into the APK |
 
 ```sh
-cd ~/area && git pull --ff-only
-export AREA_IMAGE_TAG=v0.1.0   # or set it in .env
-docker compose -f compose.yaml -f compose.prod.yaml pull
-docker compose -f compose.yaml -f compose.prod.yaml up -d --no-build --wait --wait-timeout 180
+gh variable set AREA_DEPLOY_HOST --body vps-15debcd3.vps.ovh.net
+ssh-keyscan -t ed25519 vps-15debcd3.vps.ovh.net | gh variable set AREA_DEPLOY_KNOWN_HOSTS
+gh secret set AREA_DEPLOY_SSH_KEY < ~/.ssh/area-deploy
+gh secret set AREA_ENV_FILE < prod.env && shred -u prod.env
 ```
 
-`--wait` fails when a service does not become healthy or when `migrate`
-fails; api and worker never start on a schema that failed to migrate.
+### The production configuration
 
-Redeploying an earlier version is the same command with an earlier tag. A
-migration is not rolled back: an older release must be compatible with the
-newer schema, or the database must be restored.
+`AREA_ENV_FILE` holds every variable `compose.yaml` and `compose.prod.yaml`
+need, written to `~/.config/area/.env` (mode 600) on every deployment: GitHub
+is its single source, so a change is one `gh secret set` followed by a
+deployment. Start from `.env.example`. Generate every password and key with
+`openssl rand -base64 32`, never reuse the development values, and keep a copy
+in the team's password manager: GitHub secrets cannot be read back, and the
+PostgreSQL role passwords are only applied on the first start of an empty
+volume.
 
-## Check a deployment
+On top of the development variables, production needs:
 
-From outside the server, the same point of view as a user:
+| Variable | Example | Purpose |
+| --- | --- | --- |
+| `AREA_SITE_ADDRESS` | `vps-15debcd3.vps.ovh.net` | domain Caddy serves and gets a certificate for |
+| `AREA_CONFIRMATION_KEY` | random base64 | signs confirmation mails; the public development fallback is refused |
+| `AREA_SMTP_ADDR`, `AREA_SMTP_FROM` | `smtp.example.org:587`, `area@example.org` | real relay; STARTTLS is required |
+| `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | | relay credentials, if it needs them |
+
+`AREA_IMAGE_TAG` is not part of it: the deployment sets it to the deployed
+commit.
+
+Without a relay yet, set `COMPOSE_PROFILES=local-mail`,
+`AREA_SMTP_ADDR=mailpit:1025` and `AREA_SMTP_ALLOW_PLAINTEXT=true`: mails then
+stay in Mailpit, reachable through an SSH tunnel to port 8025.
+
+## Check or diagnose by hand
+
+From anywhere, the same check the workflow runs:
 
 ```sh
-scripts/deploy-check.sh https://vps-15debcd3.vps.ovh.net <expected commit SHA>
+scripts/deploy-check.sh https://vps-15debcd3.vps.ovh.net "$(git rev-parse origin/main)"
 ```
 
-It exits non-zero on the first failure, which a pipeline can use to roll back:
-
-1. the web client is served over HTTPS with a valid certificate;
-2. `/api/version` reports the expected commit (`git rev-parse v0.1.0^{commit}`
-   for a tag);
-3. `/api/health` answers 200 within one second, and lists the failing
-   dependencies otherwise;
-4. `/api/services` returns a non-empty catalogue.
-
-On the server, to diagnose:
+On the VPS, as `deploy`:
 
 ```sh
-docker compose -f compose.yaml -f compose.prod.yaml ps -a   # all healthy, migrate exited (0)
-docker compose -f compose.yaml -f compose.prod.yaml logs --since 10m api worker web
+cat ~/.config/area/deployed            # commit running now
+cd ~/area && alias dc='docker compose --env-file ~/.config/area/.env -f compose.yaml -f compose.prod.yaml'
+AREA_IMAGE_TAG=$(cat ~/.config/area/deployed) dc ps -a     # all healthy, migrate exited (0)
+AREA_IMAGE_TAG=$(cat ~/.config/area/deployed) dc logs --since 10m api worker web
 ```
 
 The first HTTPS start can take up to a minute while Caddy obtains the

@@ -1,0 +1,114 @@
+name: Deploy
+
+# Deploys main to the VPS after every green CI run on a push to main, using the
+# images CI published for that commit (SYS-RELEASE). After the deployment,
+# scripts/deploy-check.sh checks the product from outside; if it fails, the
+# previously deployed commit is put back and the run fails.
+#
+# Redeploy any earlier version (a tag or a commit of main), in one command:
+#   gh workflow run deploy.yml -f version=v0.1.0
+#
+# Skipped until the AREA_DEPLOY_HOST variable is set. Setup:
+# docs/guides/deployment.md#automatic-deployment.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tag (vX.Y.Z) or commit of main to deploy
+        required: true
+
+permissions:
+  contents: read
+
+# One deployment at a time, never cancelled halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to production
+    if: >-
+      github.repository == 'eliottraguin/Area' && vars.AREA_DEPLOY_HOST != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://${{ vars.AREA_DEPLOY_HOST }}
+    env:
+      HOST: ${{ vars.AREA_DEPLOY_HOST }}
+      TARGET: ${{ vars.AREA_DEPLOY_USER || 'deploy' }}@${{ vars.AREA_DEPLOY_HOST }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Resolve the commit to deploy
+        id: commit
+        env:
+          VERSION: ${{ github.event.inputs.version || github.event.workflow_run.head_sha }}
+        run: |
+          sha=$(git rev-parse --verify --quiet "${VERSION}^{commit}") \
+            || { echo "::error::Unknown version: ${VERSION}"; exit 1; }
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::${VERSION} (${sha}) is not on main: no image was published for it."
+            exit 1
+          fi
+          git checkout -q --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying ${VERSION} (${sha}) to ${HOST}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.AREA_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.AREA_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          [ -n "$SSH_KEY" ] && [ -n "$KNOWN_HOSTS" ] \
+            || { echo "::error::Set the AREA_DEPLOY_SSH_KEY secret and the AREA_DEPLOY_KNOWN_HOSTS variable."; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' "$HOST" > ~/.ssh/config
+
+      - name: Upload the configuration
+        env:
+          ENV_FILE: ${{ secrets.AREA_ENV_FILE }}
+        run: |
+          if [ -z "$ENV_FILE" ]; then
+            echo "AREA_ENV_FILE is not set: keeping the .env already on the server."
+            exit 0
+          fi
+          printf '%s\n' "$ENV_FILE" \
+            | ssh "$TARGET" 'umask 077 && mkdir -p ~/.config/area && cat > ~/.config/area/.env'
+
+      - name: Deploy, check, roll back on failure
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          deploy() { ssh "$TARGET" "bash -s -- $1" < scripts/deploy.sh; }
+          previous=$(ssh "$TARGET" 'cat ~/.config/area/deployed 2>/dev/null || true')
+
+          if deploy "$SHA" && scripts/deploy-check.sh "https://${HOST}" "$SHA"; then
+            echo "Deployed and checked ${SHA}." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "::error::Deployment of ${SHA} failed its checks."
+          if [ -z "$previous" ] || [ "$previous" = "$SHA" ]; then
+            echo "::error::No earlier deployment to roll back to."
+            exit 1
+          fi
+          echo "Rolling back to ${previous}"
+          # The rollback runs this commit's scripts, which deploy any version.
+          if deploy "$previous" && scripts/deploy-check.sh "https://${HOST}" "$previous"; then
+            echo "Rolled back to ${previous} after ${SHA} failed its checks." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Rollback to ${previous} failed too: the product is down."
+          fi
+          exit 1
