@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -323,9 +324,36 @@ func runHealthcheck(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("health returned %d", resp.StatusCode)
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return err
 	}
-	return nil
+	return containerHealthy(resp.StatusCode, body)
+}
+
+// containerHealthy decides the container health check from a /health answer.
+// The container is healthy when its process answers and reaches PostgreSQL.
+// /health also fails when the worker or another required dependency does,
+// but marking this container unhealthy would not fix them: it would only hold
+// back the services that wait for it, such as web.
+//
+// The worker's own /health answers plain text, so for it only a 200 passes.
+func containerHealthy(status int, body []byte) error {
+	if status == http.StatusOK {
+		return nil
+	}
+	failure := fmt.Errorf("health returned %d", status)
+	if status != http.StatusServiceUnavailable {
+		return failure
+	}
+	var report api.Health
+	if err := json.Unmarshal(body, &report); err != nil {
+		return failure
+	}
+	for _, check := range report.Checks {
+		if check.Name == "database" && check.Status == api.Ok {
+			return nil
+		}
+	}
+	return failure
 }

@@ -21,3 +21,26 @@ func TestHealthURL(t *testing.T) {
 		t.Error("healthURL accepted an address without a port separator")
 	}
 }
+
+func TestContainerHealthy(t *testing.T) {
+	cases := []struct {
+		name    string
+		status  int
+		body    string
+		healthy bool
+	}{
+		{"every check ok", 200, `{"status":"ok","checks":[]}`, true},
+		{"worker plain text ok", 200, "ok\n", true},
+		{"worker stale, database ok", 503, `{"status":"failing","checks":[{"name":"database","required":true,"status":"ok","duration_ms":0},{"name":"worker","required":true,"status":"failing","error":"stale","duration_ms":0}]}`, true},
+		{"database failing", 503, `{"status":"failing","checks":[{"name":"database","required":true,"status":"failing","error":"timeout","duration_ms":800}]}`, false},
+		{"no database check", 503, `{"status":"failing","checks":[{"name":"worker","required":true,"status":"failing","duration_ms":0}]}`, false},
+		{"worker plain text unreachable", 503, "database unreachable\n", false},
+		{"server error", 500, `{"status":"ok","checks":[]}`, false},
+	}
+	for _, c := range cases {
+		err := containerHealthy(c.status, []byte(c.body))
+		if (err == nil) != c.healthy {
+			t.Errorf("%s: containerHealthy = %v, want healthy %v", c.name, err, c.healthy)
+		}
+	}
+}
