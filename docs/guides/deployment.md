@@ -112,7 +112,7 @@ On top of the development variables, production needs:
 
 | Variable | Example | Purpose |
 | --- | --- | --- |
-| `AREA_SITE_ADDRESS` | `vps-15debcd3.vps.ovh.net` | domain Caddy serves and gets a certificate for |
+| `SITE_ADDRESS` | `vps-15debcd3.vps.ovh.net` | domain Caddy serves and gets a certificate for (`:80` in development) |
 | `AREA_CONFIRMATION_KEY` | random base64 | signs confirmation mails; the public development fallback is refused |
 | `AREA_SMTP_ADDR`, `AREA_SMTP_FROM` | `smtp.example.org:587`, `area@example.org` | real relay; STARTTLS is required |
 | `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | | relay credentials, if it needs them |

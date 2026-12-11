@@ -4,7 +4,7 @@
 #
 # Differences from compose.yaml:
 #   - api, worker, migrate and web run ghcr.io/eliottraguin/area-*:$AREA_IMAGE_TAG;
-#   - Caddy serves $AREA_SITE_ADDRESS on 80 and 443 and obtains its TLS
+#   - Caddy serves $SITE_ADDRESS on 80 and 443 and obtains its TLS
 #     certificate automatically (certificates kept in the caddy-data volume);
 #   - mail goes through a real SMTP relay: Mailpit only starts with
 #     `--profile local-mail`, and the worker refuses to start without one.
@@ -42,7 +42,7 @@ services:
     image: ghcr.io/eliottraguin/area-web:${AREA_IMAGE_TAG:?set AREA_IMAGE_TAG to the commit SHA or tag to deploy}
     pull_policy: missing
     environment:
-      SITE_ADDRESS: ${AREA_SITE_ADDRESS:?set AREA_SITE_ADDRESS to the public domain name}
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS to the public domain name}
     ports: !override
       - "80:80"
       - "443:443"
