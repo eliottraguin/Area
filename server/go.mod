@@ -2,7 +2,7 @@ module github.com/eliottraguin/area/server
 
 go 1.26.8
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 tool github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen
 
