@@ -1,0 +1,65 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eliottraguin/area/server/internal/platform/health"
+)
+
+// HeartbeatInterval is how often a running worker records that it is alive.
+const HeartbeatInterval = 5 * time.Second
+
+// HeartbeatMaxAge is the age past which /health reports the worker as stale:
+// three missed beats, so one slow write does not raise an alarm.
+const HeartbeatMaxAge = 3 * HeartbeatInterval
+
+// Heartbeat records a beat at once, then every interval, until ctx is done.
+// A failed write is logged and retried at the next tick: the health check
+// reports the worker as stale if writes keep failing.
+func Heartbeat(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		writeCtx, cancel := context.WithTimeout(ctx, interval)
+		_, err := pool.Exec(writeCtx, `
+			INSERT INTO worker_heartbeat (beat_at) VALUES (now())
+			ON CONFLICT (id) DO UPDATE SET beat_at = excluded.beat_at`)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("worker heartbeat not recorded", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// HeartbeatCheck returns a health check that fails with health.ErrStale when
+// no worker has beaten within maxAge. Ages are computed by PostgreSQL alone.
+func HeartbeatCheck(pool *pgxpool.Pool, maxAge time.Duration) func(context.Context) error {
+	return func(ctx context.Context) error {
+		var fresh bool
+		err := pool.QueryRow(ctx,
+			`SELECT beat_at > now() - make_interval(secs => $1) FROM worker_heartbeat`,
+			maxAge.Seconds()).Scan(&fresh)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("no worker has ever beaten: %w", health.ErrStale)
+		}
+		if err != nil {
+			return err
+		}
+		if !fresh {
+			return health.ErrStale
+		}
+		return nil
+	}
+}

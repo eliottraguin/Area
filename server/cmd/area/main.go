@@ -183,6 +183,7 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 		healthErr <- serve(ctx, logger, "worker health", mux)
 		cancel()
 	}()
+	go worker.Heartbeat(ctx, pool, logger, worker.HeartbeatInterval)
 	logger.Info("worker started", "max_workers", worker.DefaultMaxWorkers)
 	runErr := worker.Run(ctx, client)
 	cancel()
