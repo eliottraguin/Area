@@ -24,6 +24,9 @@ const (
 // checkpointTimeout bounds the write that records a finished node.
 const checkpointTimeout = 5 * time.Second
 
+// reactionTimeout bounds one call to a connector.
+const reactionTimeout = 30 * time.Second
+
 // Checkpoint is the record of a node that finished, or was skipped.
 type Checkpoint struct {
 	NodeID   string
@@ -152,7 +155,7 @@ func (r *run) reaction(ctx context.Context, node workflows.Node, position int) e
 	parameters, failure := r.parameters(node)
 	if failure == nil {
 		var err error
-		output, err = r.Connector.React(ctx, Reaction{
+		output, err = r.react(ctx, Reaction{
 			UserID: r.UserID, Service: node.Service, Capability: node.Capability,
 			Parameters:     parameters,
 			IdempotencyKey: r.RunID + ":" + node.ID,
@@ -177,6 +180,12 @@ func (r *run) reaction(ctx context.Context, node workflows.Node, position int) e
 	}
 	r.outputs[node.ID] = saved[node.ID].Output
 	return nil
+}
+
+func (r *run) react(ctx context.Context, reaction Reaction) (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(ctx, reactionTimeout)
+	defer cancel()
+	return r.Connector.React(ctx, reaction)
 }
 
 // condition returns the branch taken. The nodes of the other one are recorded

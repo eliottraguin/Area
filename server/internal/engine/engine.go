@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -76,6 +77,10 @@ const maxAttempts = 4
 // InsertOpts applies the retry limit to every run job.
 func (RunArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: maxAttempts} }
 
+// runTimeout bounds one attempt of a run. Each reaction has its own shorter
+// limit: this one only has to fit all of them.
+const runTimeout = 10 * time.Minute
+
 // Config is what the engine needs to execute workflows.
 type Config struct {
 	// Services is the catalogue the definitions were validated against.
@@ -97,6 +102,10 @@ func NewRunWorker(pool *pgxpool.Pool, logger *slog.Logger, config Config) *RunWo
 		Services: config.Services, Connector: config.Connector, Store: checkpointStore{pool},
 	}}
 }
+
+// Timeout replaces the timeout of the River client, too short for a run that
+// makes several calls to providers.
+func (w *RunWorker) Timeout(*river.Job[RunArgs]) time.Duration { return runTimeout }
 
 // Work executes the run. A redelivered job resumes after the last checkpoint,
 // and does nothing when the run is finished, or deleted with its workflow.

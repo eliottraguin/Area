@@ -17,8 +17,8 @@ type Reaction struct {
 
 // Connector performs reactions.
 type Connector interface {
-	// React performs the effect and returns the outputs that later nodes can
-	// read, as declared in the catalogue. Outputs are stored in the history:
+	// React performs the effect, before ctx expires, and returns the outputs
+	// that later nodes can read, as declared in the catalogue. Outputs are stored in the history:
 	// they must never hold credentials.
 	//
 	// An error that the user can understand is a *NodeError. Any other error
