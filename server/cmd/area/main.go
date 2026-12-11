@@ -24,6 +24,7 @@ import (
 
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
@@ -158,7 +159,14 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	if err := identity.AdoptConfirmationDeliveries(ctx, pool, enqueue); err != nil {
 		return fmt.Errorf("adopt pending confirmation deliveries: %w", err)
 	}
-	client, err := worker.NewClient(pool, logger, key, mailer.Send)
+	catalogue, err := connectors.Catalogue()
+	if err != nil {
+		return err
+	}
+	// No connector performs reactions yet: a run that reaches one fails with
+	// reaction_unavailable. Each connector registers here under its service.
+	client, err := worker.NewClient(pool, logger, key, mailer.Send,
+		engine.Config{Services: catalogue, Connector: engine.Connectors{}})
 	if err != nil {
 		return err
 	}

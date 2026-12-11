@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -261,6 +262,15 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 	if err != nil {
 		return Workflow{}, fmt.Errorf("read workflow: %w", err)
 	}
+	if err := readGraph(ctx, tx, &w); err != nil {
+		return Workflow{}, err
+	}
+	return w, nil
+}
+
+// readGraph fills the steps of w from its nodes and edges.
+func readGraph(ctx context.Context, tx pgx.Tx, w *Workflow) error {
+	id := w.ID
 
 	type stored struct {
 		Node
@@ -270,7 +280,7 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT id, key, kind, COALESCE(service, ''), type, params FROM nodes WHERE workflow_id = $1`, id)
 	if err != nil {
-		return Workflow{}, fmt.Errorf("read nodes: %w", err)
+		return fmt.Errorf("read nodes: %w", err)
 	}
 	for rows.Next() {
 		var nodeID string
@@ -278,16 +288,19 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 		var params []byte
 		if err := rows.Scan(&nodeID, &n.ID, &n.kind, &n.Service, &n.Capability, &params); err != nil {
 			rows.Close()
-			return Workflow{}, fmt.Errorf("scan node: %w", err)
+			return fmt.Errorf("scan node: %w", err)
 		}
-		if err := json.Unmarshal(params, &n.Parameters); err != nil {
+		// Numbers stay as written: a float64 would round large identifiers.
+		decoder := json.NewDecoder(bytes.NewReader(params))
+		decoder.UseNumber()
+		if err := decoder.Decode(&n.Parameters); err != nil {
 			rows.Close()
-			return Workflow{}, fmt.Errorf("decode parameters of %s: %w", n.ID, err)
+			return fmt.Errorf("decode parameters of %s: %w", n.ID, err)
 		}
 		nodes[nodeID] = &n
 	}
 	if err := rows.Err(); err != nil {
-		return Workflow{}, fmt.Errorf("read nodes: %w", err)
+		return fmt.Errorf("read nodes: %w", err)
 	}
 
 	type edge struct{ to, branch string }
@@ -295,19 +308,19 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 	rows, err = tx.Query(ctx,
 		`SELECT from_node_id, to_node_id, COALESCE(branch, '') FROM edges WHERE workflow_id = $1`, id)
 	if err != nil {
-		return Workflow{}, fmt.Errorf("read edges: %w", err)
+		return fmt.Errorf("read edges: %w", err)
 	}
 	for rows.Next() {
 		var from string
 		var e edge
 		if err := rows.Scan(&from, &e.to, &e.branch); err != nil {
 			rows.Close()
-			return Workflow{}, fmt.Errorf("scan edge: %w", err)
+			return fmt.Errorf("scan edge: %w", err)
 		}
 		next[from] = append(next[from], e)
 	}
 	if err := rows.Err(); err != nil {
-		return Workflow{}, fmt.Errorf("read edges: %w", err)
+		return fmt.Errorf("read edges: %w", err)
 	}
 
 	// walk follows the edges of one branch ('' for the main path) from node
@@ -320,7 +333,7 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 		}
 	}
 	if triggerID == "" {
-		return Workflow{}, fmt.Errorf("workflow %s has no trigger", id)
+		return fmt.Errorf("workflow %s has no trigger", id)
 	}
 	w.Trigger = nodes[triggerID].Node
 	w.Reactions = []Node{}
@@ -347,7 +360,7 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 	}
 	conditionID, err := walk(triggerID, "", &w.Reactions)
 	if err != nil {
-		return Workflow{}, err
+		return err
 	}
 	if conditionID != "" {
 		n := nodes[conditionID]
@@ -355,13 +368,13 @@ func (s *Store) Get(ctx context.Context, userID, id string) (Workflow, error) {
 		w.Condition.Left, _ = n.Parameters["left"].(string)
 		w.Condition.Right, _ = n.Parameters["right"].(string)
 		if _, err := walk(conditionID, "true", &w.Condition.Then); err != nil {
-			return Workflow{}, err
+			return err
 		}
 		if _, err := walk(conditionID, "false", &w.Condition.Else); err != nil {
-			return Workflow{}, err
+			return err
 		}
 	}
-	return w, nil
+	return nil
 }
 
 // List returns the workflows of the user, newest first.

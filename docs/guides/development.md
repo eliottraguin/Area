@@ -265,8 +265,10 @@ With accounts enabled, `POST /accounts`, `POST /accounts/confirm`,
 `POST /sessions`, `GET /account`, and `DELETE /sessions/current` are also
 available. Protected routes return `401` without a valid session. With Gmail
 OAuth configured, users can list their connections, start Gmail authorization,
-and disconnect a service. Workflow operations remain unimplemented and return
-`501` after authentication.
+and disconnect a service. Users can also create, list, read and replace
+workflows, and read their runs (see [workflow execution](workflow-execution.md)).
+Enabling and deleting a workflow remain unimplemented and return `501` after
+authentication.
 
 ### API reference
 

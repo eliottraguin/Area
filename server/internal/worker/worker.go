@@ -47,10 +47,10 @@ func (w *noopWorker) Work(_ context.Context, job *river.Job[NoopArgs]) error {
 
 // NewClient returns a River client that works the default queue with the
 // registered jobs, over the runtime role's pool.
-func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error, runs engine.Config) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &noopWorker{logger: logger})
-	river.AddWorker(workers, engine.NewRunWorker(pool, logger))
+	river.AddWorker(workers, engine.NewRunWorker(pool, logger, runs))
 	river.AddWorker(workers, &confirmationWorker{pool: pool, key: key, send: send})
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		JobTimeout:           time.Minute,
