@@ -253,3 +253,44 @@ func TestWorkerFailsTheRunAfterTheLastAttempt(t *testing.T) {
 		t.Errorf("status = %s, want failed", run.Status)
 	}
 }
+
+// An edit made while a run is going on changes neither what is left to run nor
+// what its history lists.
+func TestWorkerKeepsTheDefinitionOfTheRun(t *testing.T) {
+	provider := newProvider()
+	edit := func() {}
+	h := newHarness(t, connectorFunc(func(ctx context.Context, r engine.Reaction) (map[string]any, error) {
+		if r.Capability == "issue.create" {
+			edit()
+		}
+		return provider.React(ctx, r)
+	}))
+	services, err := connectors.Catalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit = func() {
+		edited := bugWorkflow()
+		edited.Condition.Then[1].ID = "renamed"
+		edited.Condition.Then[1].Parameters["message"] = "Edited"
+		_, problems, err := workflows.NewStore(h.pool, services).Replace(context.Background(), h.userID, h.workflowID, edited)
+		if err != nil || len(problems) > 0 {
+			t.Errorf("edit workflow: %v %v", err, problems)
+		}
+	}
+	runID := h.accept(t, "Bug")
+
+	h.wait(t, river.EventKindJobCompleted)
+
+	want := `mail succeeded 1
+is_bug succeeded 1 then
+issue succeeded 1
+notify succeeded 1
+ignored skipped 0`
+	if got := traceOf(h.run(t, runID)); got != want {
+		t.Errorf("trace:\n%s\nwant:\n%s", got, want)
+	}
+	if got := messages(provider.effects); !slices.Equal(got, []string{"New bug: https://example.test/issues/12"}) {
+		t.Errorf("messages = %q", got)
+	}
+}

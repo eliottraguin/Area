@@ -53,9 +53,11 @@ func NewHistory(pool *pgxpool.Pool) *History { return &History{pool: pool} }
 
 const summaryColumns = `r.id, r.workflow_id, r.status, r.created_at, r.started_at, r.finished_at`
 
-func scanSummary(row pgx.Row) (RunSummary, error) {
+// scanSummary reads summaryColumns, then the columns that follow them into
+// more.
+func scanSummary(row pgx.Row, more ...any) (RunSummary, error) {
 	var r RunSummary
-	err := row.Scan(&r.ID, &r.WorkflowID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
+	err := row.Scan(append([]any{&r.ID, &r.WorkflowID, &r.Status, &r.CreatedAt, &r.StartedAt, &r.FinishedAt}, more...)...)
 	return r, err
 }
 
@@ -138,9 +140,11 @@ func (h *History) Get(ctx context.Context, userID, runID string) (Run, error) {
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	var definition []byte
 	summary, err := scanSummary(tx.QueryRow(ctx, `
-		SELECT `+summaryColumns+` FROM runs r JOIN workflows w ON w.id = r.workflow_id
-		WHERE r.id = $1 AND w.user_id = $2`, runID, userID))
+		SELECT `+summaryColumns+`, r.definition
+		FROM runs r JOIN workflows w ON w.id = r.workflow_id
+		WHERE r.id = $1 AND w.user_id = $2`, runID, userID), &definition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, ErrRunNotFound
 	}
@@ -152,16 +156,15 @@ func (h *History) Get(ctx context.Context, userID, runID string) (Run, error) {
 		return Run{}, err
 	}
 	run := Run{RunSummary: summary, Nodes: checkpoints}
-	// A run that succeeded has a checkpoint for every node it had: what the
-	// workflow gained since then was never part of it.
-	if summary.Status == "succeeded" {
+	// A run of an earlier release that never started has no definition.
+	if definition == nil {
 		return run, nil
 	}
-	_, workflow, err := workflows.Load(ctx, h.pool, summary.WorkflowID)
-	if err != nil {
-		return Run{}, fmt.Errorf("load workflow: %w", err)
+	var def workflows.Definition
+	if err := decode(definition, &def); err != nil {
+		return Run{}, fmt.Errorf("decode the definition: %w", err)
 	}
-	run.Nodes = withUnreached(checkpoints, workflow.Definition, summary.Status)
+	run.Nodes = withUnreached(checkpoints, def, summary.Status)
 	return run, nil
 }
 

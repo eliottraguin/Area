@@ -28,12 +28,17 @@ type RunArgs struct {
 func (RunArgs) Kind() string { return "workflow_run" }
 
 // Enqueue creates the queued run of an event and its job in tx, so both exist
-// once tx commits, or neither does.
+// once tx commits, or neither does. The run keeps the definition the workflow
+// has now.
 func Enqueue(ctx context.Context, tx pgx.Tx, jobs *river.Client[pgx.Tx], workflowID, eventID string) (string, error) {
+	definition, err := snapshot(ctx, tx, workflowID)
+	if err != nil {
+		return "", err
+	}
 	var runID string
-	err := tx.QueryRow(ctx,
-		`INSERT INTO runs (workflow_id, event_id) VALUES ($1, $2) RETURNING id`,
-		workflowID, eventID).Scan(&runID)
+	err = tx.QueryRow(ctx,
+		`INSERT INTO runs (workflow_id, event_id, definition) VALUES ($1, $2, $3) RETURNING id`,
+		workflowID, eventID, definition).Scan(&runID)
 	if err != nil {
 		return "", fmt.Errorf("insert run: %w", err)
 	}
@@ -41,6 +46,27 @@ func Enqueue(ctx context.Context, tx pgx.Tx, jobs *river.Client[pgx.Tx], workflo
 		return "", fmt.Errorf("insert run job: %w", err)
 	}
 	return runID, nil
+}
+
+// snapshot encodes the definition of a workflow, as a run stores it.
+func snapshot(ctx context.Context, tx pgx.Tx, workflowID string) ([]byte, error) {
+	definition, err := workflows.Snapshot(ctx, tx, workflowID)
+	if err != nil {
+		return nil, fmt.Errorf("read the definition: %w", err)
+	}
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		return nil, fmt.Errorf("encode the definition: %w", err)
+	}
+	return encoded, nil
+}
+
+// decode reads stored JSON. Numbers stay as written: a float64 would round
+// large identifiers.
+func decode(data []byte, into any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	return decoder.Decode(into)
 }
 
 // maxAttempts bounds how many times a run is tried. River waits longer before
@@ -82,11 +108,14 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 	runID := job.Args.RunID
 
 	// 'running' is accepted too: an earlier attempt may have stopped there.
-	var workflowID, eventID string
+	var workflowID, eventID, userID string
+	var definition []byte
 	err := w.pool.QueryRow(ctx, `
-		UPDATE runs SET status = 'running', started_at = COALESCE(started_at, now())
-		WHERE id = $1 AND status IN ('queued', 'running')
-		RETURNING workflow_id, event_id`, runID).Scan(&workflowID, &eventID)
+		UPDATE runs r SET status = 'running', started_at = COALESCE(r.started_at, now())
+		FROM workflows w
+		WHERE r.id = $1 AND r.status IN ('queued', 'running') AND w.id = r.workflow_id
+		RETURNING r.workflow_id, r.event_id, w.user_id, r.definition`,
+		runID).Scan(&workflowID, &eventID, &userID, &definition)
 	if errors.Is(err, pgx.ErrNoRows) {
 		w.logger.InfoContext(ctx, "run has nothing left to do", "run_id", runID, "job_id", job.ID)
 		return nil
@@ -96,11 +125,7 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 	}
 	log := w.logger.With("run_id", runID, "workflow_id", workflowID, "job_id", job.ID, "attempt", job.Attempt)
 
-	failure := w.execute(ctx, runID, workflowID, eventID)
-	if errors.Is(failure, workflows.ErrNotFound) {
-		log.InfoContext(ctx, "run deleted with its workflow")
-		return nil
-	}
+	failure := w.execute(ctx, Execution{RunID: runID, UserID: userID}, workflowID, eventID, definition)
 	if failure == nil {
 		if err := w.finish(ctx, runID, "succeeded", nil); err != nil {
 			return err
@@ -130,24 +155,34 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 	return fmt.Errorf("run %s: %w", runID, failure)
 }
 
-func (w *RunWorker) execute(ctx context.Context, runID, workflowID, eventID string) error {
-	userID, workflow, err := workflows.Load(ctx, w.pool, workflowID)
-	if err != nil {
-		return fmt.Errorf("load workflow: %w", err)
+// execute loads what is left of x and runs it.
+func (w *RunWorker) execute(ctx context.Context, x Execution, workflowID, eventID string, definition []byte) error {
+	// A run created by an earlier release has no definition: it takes the
+	// current one, and keeps it for its next attempts.
+	if definition == nil {
+		err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+			var err error
+			if definition, err = snapshot(ctx, tx, workflowID); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `UPDATE runs SET definition = $2 WHERE id = $1`, x.RunID, definition)
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("keep the definition: %w", err)
+		}
+	}
+	if err := decode(definition, &x.Definition); err != nil {
+		return fmt.Errorf("decode the definition: %w", err)
 	}
 	var payload []byte
 	if err := w.pool.QueryRow(ctx, `SELECT payload FROM hook_events WHERE id = $1`, eventID).Scan(&payload); err != nil {
 		return fmt.Errorf("load event: %w", err)
 	}
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.UseNumber()
-	var event map[string]any
-	if err := decoder.Decode(&event); err != nil {
+	if err := decode(payload, &x.Event); err != nil {
 		return fmt.Errorf("decode event: %w", err)
 	}
-	return w.engine.Execute(ctx, Execution{
-		RunID: runID, UserID: userID, Event: event, Definition: workflow.Definition,
-	})
+	return w.engine.Execute(ctx, x)
 }
 
 // finish outlives a cancelled job, so that a run whose nodes are done does not

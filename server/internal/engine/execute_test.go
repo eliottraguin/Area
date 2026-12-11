@@ -272,19 +272,11 @@ ignored skipped 0`
 	}
 }
 
-func TestResumeStopsWhenTheWorkflowWasEdited(t *testing.T) {
-	store, connector := memory{}, newProvider()
-	connector.fail["message.post"] = errors.New("timeout")
-	e := newEngine(t, store, connector)
-	if err := e.Execute(t.Context(), execution(bugWorkflow(), "Bug")); err == nil {
-		t.Fatal("want a failure")
-	}
-	edited := bugWorkflow()
-	edited.Condition.Then[0].ID = "ticket"
-	err := e.Execute(t.Context(), execution(edited, "Bug"))
-	if got := code(t, err); got != engine.CodeDefinitionChanged || len(connector.effects) != 1 {
-		t.Fatalf("code = %s, effects = %d", got, len(connector.effects))
-	}
+// connectorFunc is a Connector made of a function.
+type connectorFunc func(context.Context, engine.Reaction) (map[string]any, error)
+
+func (f connectorFunc) React(ctx context.Context, r engine.Reaction) (map[string]any, error) {
+	return f(ctx, r)
 }
 
 func TestParametersKeepTheirType(t *testing.T) {

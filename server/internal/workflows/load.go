@@ -6,20 +6,22 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Load returns a saved workflow and the user who owns it. It is meant for the
-// worker, which runs without a session: a request must use Store.Get, which
-// checks the owner. It returns ErrNotFound for a deleted workflow.
-func Load(ctx context.Context, pool *pgxpool.Pool, id string) (userID string, w Workflow, err error) {
-	err = pool.QueryRow(ctx, `SELECT user_id FROM workflows WHERE id = $1`, id).Scan(&userID)
+// Snapshot returns the definition of a workflow as it is now, for a run to
+// keep. It does not check the owner: a request must use Store.Get. The workflow
+// cannot be edited until tx ends. It returns ErrNotFound for a deleted one.
+func Snapshot(ctx context.Context, tx pgx.Tx, id string) (Definition, error) {
+	w := Workflow{ID: id}
+	err := tx.QueryRow(ctx, `SELECT name FROM workflows WHERE id = $1 FOR SHARE`, id).Scan(&w.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", Workflow{}, ErrNotFound
+		return Definition{}, ErrNotFound
 	}
 	if err != nil {
-		return "", Workflow{}, fmt.Errorf("read the owner of the workflow: %w", err)
+		return Definition{}, fmt.Errorf("lock workflow: %w", err)
 	}
-	w, err = NewStore(pool, nil).Get(ctx, userID, id)
-	return userID, w, err
+	if err := readGraph(ctx, tx, &w); err != nil {
+		return Definition{}, err
+	}
+	return w.Definition, nil
 }

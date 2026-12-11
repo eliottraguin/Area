@@ -58,30 +58,20 @@ func TestRunsHTTP(t *testing.T) {
 	_, grace := signIn("grace@example.test")
 
 	workflowID := scalar(`INSERT INTO workflows (user_id, name) VALUES ($1, 'w') RETURNING id`, adaID)
-	// A trigger, a reaction, then a condition with one reaction per branch.
-	exec(`INSERT INTO nodes (workflow_id, key, kind, service, type, params) VALUES
-		($1, 'mail', 'trigger', 'gmail', 'message.received', '{}'),
-		($1, 'issue', 'reaction', 'github', 'issue.create', '{}'),
-		($1, 'urgent', 'condition', NULL, 'contains', '{"left":"a","right":"a"}'),
-		($1, 'yes', 'reaction', 'slack', 'message.post', '{}'),
-		($1, 'no', 'reaction', 'slack', 'message.post', '{}')`, workflowID)
-	link := func(from, to string, branch any) {
-		t.Helper()
-		exec(`INSERT INTO edges (workflow_id, from_node_id, to_node_id, branch)
-			SELECT $1, a.id, b.id, $4 FROM nodes a, nodes b
-			WHERE a.workflow_id = $1 AND a.key = $2 AND b.workflow_id = $1 AND b.key = $3`, workflowID, from, to, branch)
-	}
-	link("mail", "issue", nil)
-	link("issue", "urgent", nil)
-	link("urgent", "yes", "true")
-	link("urgent", "no", "false")
+	// What each run keeps of the workflow.
+	const definition = `{"name":"w",
+		"trigger":{"id":"mail","service":"gmail","capability":"message.received"},
+		"reactions":[{"id":"issue","service":"github","capability":"issue.create"}],
+		"condition":{"id":"urgent","left":"a","operator":"contains","right":"a",
+			"then":[{"id":"yes","service":"slack","capability":"message.post"}],
+			"else":[{"id":"no","service":"slack","capability":"message.post"}]}}`
 
 	newRun := func(status, createdAt string) string {
 		t.Helper()
 		eventID := scalar(`INSERT INTO hook_events (workflow_id, external_id, payload)
 			VALUES ($1, uuidv7()::text, '{}') RETURNING id`, workflowID)
-		return scalar(`INSERT INTO runs (workflow_id, event_id, status, created_at)
-			VALUES ($1, $2, $3, $4) RETURNING id`, workflowID, eventID, status, createdAt)
+		return scalar(`INSERT INTO runs (workflow_id, event_id, status, created_at, definition)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id`, workflowID, eventID, status, createdAt, definition)
 	}
 	succeeded := newRun("succeeded", "2027-01-06T12:00:00Z")
 	// Two runs created at the same instant: pages must not skip one.

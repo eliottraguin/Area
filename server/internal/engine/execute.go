@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,9 +78,6 @@ func (e Engine) Execute(ctx context.Context, x Execution) error {
 	if err != nil {
 		return fmt.Errorf("read checkpoints: %w", err)
 	}
-	if err := sameDefinition(done, x.Definition); err != nil {
-		return err
-	}
 	r := &run{Engine: e, Execution: x, done: done, outputs: map[string]map[string]any{}}
 	def := x.Definition
 
@@ -112,28 +108,6 @@ func (e Engine) Execute(ctx context.Context, x Execution) error {
 			return err
 		}
 		position++
-	}
-	return nil
-}
-
-// sameDefinition refuses to resume a run whose finished nodes are not all in
-// the definition any more: guessing what is left could repeat an effect.
-func sameDefinition(done map[string]Checkpoint, def workflows.Definition) error {
-	known := map[string]bool{}
-	for _, n := range def.Nodes() {
-		known[n.ID] = true
-	}
-	if def.Condition != nil {
-		known[def.Condition.ID] = true
-	}
-	for _, id := range slices.Sorted(maps.Keys(done)) {
-		if !known[id] {
-			return fmt.Errorf("node %s: %w", id, &NodeError{
-				Code:      CodeDefinitionChanged,
-				Message:   "The workflow was edited after this run started",
-				Permanent: true,
-			})
-		}
 	}
 	return nil
 }
@@ -365,19 +339,17 @@ func asText(value any) string {
 	return string(encoded)
 }
 
-// storable returns the output as it reads back from the database, so that a
-// resumed run sees the same values as the first attempt. U+0000 is removed:
-// jsonb refuses it, and the checkpoint of a performed effect must be written.
+// storable returns the output as plain JSON values, the form the database
+// holds. U+0000 is removed: jsonb refuses it, and the checkpoint of a
+// performed effect must be written.
 func storable(output map[string]any) map[string]any {
 	clean := map[string]any{}
 	encoded, err := json.Marshal(output)
 	if err != nil {
 		return clean
 	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
 	var decoded map[string]any
-	if decoder.Decode(&decoded) != nil {
+	if decode(encoded, &decoded) != nil {
 		return clean
 	}
 	for key, value := range decoded {

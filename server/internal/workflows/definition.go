@@ -11,29 +11,32 @@ package workflows
 // A branch may be empty and ends the run successfully; the two branches of a
 // condition are never both empty, and a definition has a reaction or a
 // condition. There is no maximum number of reactions.
+//
+// Each run keeps its definition as JSON: renaming a tag loses that field of the
+// runs already saved.
 type Definition struct {
-	Name      string
-	Trigger   Node
-	Reactions []Node
-	Condition *Condition
+	Name      string     `json:"name"`
+	Trigger   Node       `json:"trigger"`
+	Reactions []Node     `json:"reactions"`
+	Condition *Condition `json:"condition,omitempty"`
 }
 
 // Node is the trigger or a reaction.
 type Node struct {
-	ID         string
-	Service    string
-	Capability string
-	Parameters map[string]any
+	ID         string         `json:"id"`
+	Service    string         `json:"service"`
+	Capability string         `json:"capability"`
+	Parameters map[string]any `json:"parameters"`
 }
 
 // Condition compares two texts and runs one of two branches.
 type Condition struct {
-	ID       string
-	Left     string
-	Operator string
-	Right    string
-	Then     []Node
-	Else     []Node
+	ID       string `json:"id"`
+	Left     string `json:"left"`
+	Operator string `json:"operator"`
+	Right    string `json:"right"`
+	Then     []Node `json:"then"`
+	Else     []Node `json:"else"`
 }
 
 // Problem is a reason to refuse a definition. Code is a stable identifier that

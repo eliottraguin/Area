@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -50,10 +49,7 @@ func readCheckpoints(ctx context.Context, q querier, runID string) ([]Checkpoint
 			&code, &message, &cp.Attempts, &startedAt, &cp.CompletedAt); err != nil {
 			return nil, fmt.Errorf("scan checkpoint: %w", err)
 		}
-		// Numbers stay as written: a float64 would round large identifiers.
-		decoder := json.NewDecoder(bytes.NewReader(output))
-		decoder.UseNumber()
-		if err := decoder.Decode(&cp.Output); err != nil {
+		if err := decode(output, &cp.Output); err != nil {
 			return nil, fmt.Errorf("decode output of %s: %w", cp.NodeID, err)
 		}
 		if code != "" {

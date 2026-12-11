@@ -49,7 +49,6 @@ const (
 	CodeInvalidValue        = "invalid_value"
 	CodeReactionFailed      = "reaction_failed"
 	CodeReactionUnavailable = "reaction_unavailable"
-	CodeDefinitionChanged   = "definition_changed"
 )
 
 // NodeError says why a node failed. Code is a stable identifier that the
