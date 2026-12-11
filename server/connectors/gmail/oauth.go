@@ -61,6 +61,12 @@ type oauthProvider struct {
 
 func (p *oauthProvider) ReturnURL() string { return p.returnURL }
 
+// HealthURL is Google's OpenID discovery document: /health fetches it to tell
+// whether the identity provider answers.
+func (p *oauthProvider) HealthURL() string {
+	return "https://accounts.google.com/.well-known/openid-configuration"
+}
+
 func (p *oauthProvider) AuthorizationURL(state string) string {
 	return p.config.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"), oauth2.S256ChallengeOption(p.verifier(state)))
 }

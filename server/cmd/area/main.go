@@ -14,16 +14,21 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
@@ -105,14 +110,14 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		checker := health.NewChecker(health.Check{Name: "database", Run: pool.Ping})
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
-			WithWorkflows(pool).
-			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		providers, err := connectors.OAuthProviders(os.Getenv)
 		if err != nil {
 			return err
 		}
+		checker := health.NewChecker(healthChecks(pool, providers)...)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
+			WithWorkflows(pool).
+			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		if len(providers) > 0 {
 			rawKey, err := base64.StdEncoding.DecodeString(os.Getenv("AREA_OAUTH_TOKEN_KEY"))
 			if err != nil || len(rawKey) != 32 {
@@ -127,6 +132,36 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		}
 	}
 	return serve(ctx, logger, "api", server.Handler())
+}
+
+// providerHealthTTL bounds how often /health calls each identity provider,
+// however often it is requested.
+const providerHealthTTL = 30 * time.Second
+
+// healthChecks lists what GET /health reports: PostgreSQL and the worker are
+// required, since without them no workflow runs; an identity provider is
+// optional, since only sign-in and connecting that service depend on it.
+func healthChecks(pool *pgxpool.Pool, providers map[string]connections.OAuthProvider) []health.Check {
+	checks := []health.Check{
+		{Name: "database", Run: pool.Ping},
+		{Name: "worker", Run: worker.HeartbeatCheck(pool, worker.HeartbeatMaxAge)},
+	}
+	client := &http.Client{
+		// Never follow a redirect: the URL is the provider's fixed document.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for _, serviceID := range slices.Sorted(maps.Keys(providers)) {
+		target, ok := providers[serviceID].(interface{ HealthURL() string })
+		if !ok {
+			continue
+		}
+		checks = append(checks, health.Check{
+			Name:     "provider:" + serviceID,
+			Optional: true,
+			Run:      health.Cached(health.HTTPReachable(client, target.HealthURL()), providerHealthTTL, health.DefaultTimeout),
+		})
+	}
+	return checks
 }
 
 // runWorker works the job queue as the runtime role. It also serves GET
