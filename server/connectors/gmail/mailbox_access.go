@@ -11,7 +11,9 @@ import (
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
-func CheckMailbox(access oauthflow.Access) func(context.Context, string) error {
+// checkMailboxAccess verifies the owner's Gmail grant when a recorded event
+// starts a run. Polling for new messages is handled separately in poll.go.
+func checkMailboxAccess(access oauthflow.Access) func(context.Context, string) error {
 	return func(ctx context.Context, owner string) error {
 		client, err := newClient(ctx, access, owner)
 		if err != nil {

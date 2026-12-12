@@ -16,7 +16,7 @@ func Register() registration.Connector {
 		Workflow: func(pool *pgxpool.Pool, key [32]byte, provider connections.OAuthProvider) registration.Workflow {
 			refresher, _ := provider.(connections.TokenRefresher)
 			access := oauthflow.Access{Pool: pool, Key: key, Service: Descriptor().ID, Host: APIHost, Refresher: refresher}
-			workflow := registration.Workflow{Trigger: CheckMailbox(access)}
+			workflow := registration.Workflow{Trigger: checkMailboxAccess(access)}
 			if provider != nil {
 				workflow.Pollers = map[string]hooks.Poller{"message.received": mailbox{access}.poll}
 			}
