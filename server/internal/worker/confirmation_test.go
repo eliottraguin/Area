@@ -81,7 +81,7 @@ func TestConfirmationDeliveryThroughRiver(t *testing.T) {
 		default:
 			return errors.New("duplicate confirmation send")
 		}
-	}, engine.Config{})
+	}, engine.Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

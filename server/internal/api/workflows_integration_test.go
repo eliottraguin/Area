@@ -346,4 +346,25 @@ func TestWorkflowsHTTP(t *testing.T) {
 		request(http.MethodGet, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", "", ada, http.StatusNotFound)
 		request(http.MethodPut, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", validWorkflow, ada, http.StatusNotFound)
 	})
+	t.Run("only the owner can enable a subscribed workflow", func(t *testing.T) {
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		path := "/workflows/" + created["id"].(string)
+		const on = `{"enabled":true}`
+		request(http.MethodPatch, path, on, grace, http.StatusNotFound)
+		for _, body := range []string{"{}", `{"enabled":null}`, `{"enabled":true,"other":true}`} {
+			request(http.MethodPatch, path, body, ada, http.StatusUnprocessableEntity)
+		}
+		if decode(request(http.MethodPatch, path, on, ada, http.StatusOK))["enabled"] != true {
+			t.Fatal("not enabled")
+		}
+		if _, err := pool.Exec(t.Context(), `DELETE FROM connections WHERE service='gmail'`); err != nil {
+			t.Fatal(err)
+		}
+		request(http.MethodPatch, path, `{"enabled":false}`, ada, http.StatusOK)
+		request(http.MethodPatch, path, on, ada, http.StatusUnprocessableEntity)
+		if decode(request(http.MethodGet, path, "", ada, http.StatusOK))["enabled"] != false {
+			t.Fatal("enabled without grant")
+		}
+	})
+
 }

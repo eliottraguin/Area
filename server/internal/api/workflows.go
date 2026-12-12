@@ -192,9 +192,28 @@ func apiNodes(nodes []workflows.Node) []Node {
 	return out
 }
 
-// SetWorkflowEnabled is not implemented yet.
-func (s *Server) SetWorkflowEnabled(context.Context, SetWorkflowEnabledRequestObject) (SetWorkflowEnabledResponseObject, error) {
-	return SetWorkflowEnableddefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+func (s *Server) SetWorkflowEnabled(ctx context.Context, request SetWorkflowEnabledRequestObject) (SetWorkflowEnabledResponseObject, error) {
+	if s.workflows == nil {
+		return SetWorkflowEnableddefaultApplicationProblemPlusJSONResponse{Body: notImplemented(), StatusCode: http.StatusNotImplemented}, nil
+	}
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return SetWorkflowEnabled401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	if request.Body == nil {
+		return SetWorkflowEnabled422ApplicationProblemPlusJSONResponse{rejected([]workflows.Problem{{Code: workflows.CodeRequired, Field: "enabled"}})}, nil
+	}
+	saved, problems, err := s.workflows.SetEnabled(ctx, session.userID, request.WorkflowId.String(), request.Body.Enabled)
+	if errors.Is(err, workflows.ErrNotFound) {
+		return SetWorkflowEnabled404ApplicationProblemPlusJSONResponse{notFoundProblem()}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(problems) > 0 {
+		return SetWorkflowEnabled422ApplicationProblemPlusJSONResponse{rejected(problems)}, nil
+	}
+	return SetWorkflowEnabled200JSONResponse(workflowOf(saved)), nil
 }
 
 // DeleteWorkflow is not implemented yet.

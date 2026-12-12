@@ -67,7 +67,7 @@ func newHarness(t *testing.T, connector engine.Connector) harness {
 
 	h.client, err = worker.NewClient(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), [32]byte{1},
 		func(context.Context, string, string, time.Time) error { return nil },
-		engine.Config{Services: services, Connector: connector})
+		engine.Config{Services: services, Connector: connector}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

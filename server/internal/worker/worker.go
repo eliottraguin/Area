@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/eliottraguin/area/server/internal/engine"
+	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
 // DefaultMaxWorkers bounds the jobs executed concurrently by one process.
@@ -47,12 +48,12 @@ func (w *noopWorker) Work(_ context.Context, job *river.Job[NoopArgs]) error {
 
 // NewClient returns a River client that works the default queue with the
 // registered jobs, over the runtime role's pool.
-func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error, runs engine.Config) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error, runs engine.Config, pollers hooks.Pollers) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &noopWorker{logger: logger})
 	river.AddWorker(workers, engine.NewRunWorker(pool, logger, runs))
 	river.AddWorker(workers, &confirmationWorker{pool: pool, key: key, send: send})
-	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+	config := &river.Config{
 		JobTimeout:           time.Minute,
 		RescueStuckJobsAfter: 5 * time.Minute,
 		Logger:               logger,
@@ -61,7 +62,15 @@ func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(
 			confirmationQueue:  {MaxWorkers: 2},
 		},
 		Workers: workers,
-	})
+	}
+	if len(pollers) > 0 {
+		events, err := hooks.NewService(pool, logger)
+		if err != nil {
+			return nil, err
+		}
+		registerPolling(config, events, pollers)
+	}
+	client, err := river.NewClient(riverpgxv5.New(pool), config)
 	if err != nil {
 		return nil, fmt.Errorf("river client: %w", err)
 	}

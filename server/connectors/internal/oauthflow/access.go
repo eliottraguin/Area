@@ -27,6 +27,24 @@ type Authorized struct {
 	token  string
 }
 
+// NewHTTPClient binds a provider client to the owner's grant and preserves
+// destination validation, rejected-token handling and redirect protection.
+func NewHTTPClient(ctx context.Context, access Access, owner string) (*http.Client, error) {
+	authorized, err := access.Authorize(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	client := Client(ctx)
+	client.Transport = authorizedTransport{authorized}
+	return client, nil
+}
+
+type authorizedTransport struct{ authorized *Authorized }
+
+func (t authorizedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.authorized.Do(req.Clone(req.Context()))
+}
+
 // Authorize binds the request sender to the owner's grant.
 // Resolve access before reserving any external side effect.
 func (a Access) Authorize(ctx context.Context, owner string) (*Authorized, error) {

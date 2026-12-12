@@ -9,6 +9,7 @@ import (
 	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
+	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
 type Connector struct {
@@ -20,4 +21,5 @@ type Connector struct {
 type Workflow struct {
 	Reaction engine.Connector
 	Trigger  func(context.Context, string) error
+	Pollers  map[string]hooks.Poller
 }

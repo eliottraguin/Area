@@ -58,9 +58,28 @@ A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
 ## Delegated workflows
 
 The worker loads the workflow owner's encrypted grant for each service and
-refreshes it when necessary. A Gmail trigger checks mailbox access before
-recording its first successful checkpoint. Hooks must already have supplied
-the message. A rejected token requires reconnection.
+refreshes it when necessary. A rejected token requires reconnection.
+
+River scans enabled triggers on startup and approximately once a minute.
+Each polling job carries only a workflow ID. The connector registers its
+poller by capability in `registration.Workflow.Pollers`. The hooks module
+loads the current owner, calls the poller, then commits the returned page,
+cursor, runs and jobs together. Retries reuse the last committed cursor.
+
+Gmail starts with the inbox messages received since activation or the
+latest consent, whichever is later. It records the mailbox history ID
+before listing messages. Subsequent polls use [Gmail history](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list)
+and fetch new messages still in the inbox. If history expires, the worker
+scans from the last sync with a one-minute overlap. Each message ID is
+accepted once per workflow. Disabling stops new runs. Runs already queued
+can finish. Re-enabling skips mail received while disabled.
+
+The trigger exposes `message_id`, `from`, `subject` and `body`. It prefers
+inline plain text and falls back to text extracted from HTML. It does not
+download separate attachments. If the full Gmail response exceeds 8 MiB,
+the worker fetches metadata only and supplies an empty body. A match in
+the body alone will be missed in that case. The workflow owner can read these fields
+in run history, including for the false branch of a condition.
 
 For GitHub `issue.create`, set `repository` to a test repository, `title`
 to `{{ mail.subject }}` and `body` to `{{ mail.body }}`. Use synthetic mail
@@ -72,6 +91,37 @@ Migration 00018 reserves each GitHub write by run and node before sending.
 An explicit rate limit releases the reservation for retry. A lost response,
 server error or crash can leave an unresolved reservation. Check the target
 repository manually on `issue_outcome_unknown` before starting a new run.
+
+## Test Gmail to GitHub
+
+Use a test inbox and a repository where the connected GitHub account can
+create issues. Connect both services to the same confirmed AREA account
+using the [OAuth setup](development.md). Keep the existing OAuth keys.
+From the repository root, with Bash 4+, curl, jq and OpenSSL available:
+
+```sh
+docker compose up -d --build migrate api worker web
+bash scripts/test-gmail-github.sh OWNER/REPO
+```
+
+Set `AREA_WEB_PORT` in your shell if the public port differs from 8000.
+Enter your AREA credentials. The script creates a disabled workflow,
+enables it with `PATCH /workflows/{workflow_id}` and prints a unique subject.
+Send an unrelated message first, then one message with that exact subject
+from another account. Leave both in the inbox. The unrelated message takes
+the `else` branch. The matching message creates a **real GitHub issue** with
+that subject and a fixed test description. No email body is published.
+
+The script prints the run ID and issue URL. It attempts to disable the
+test workflow and close its session on exit, including Ctrl+C or a five-minute
+timeout. The workflow and run history remain available for inspection.
+If the test times out, check `docker compose logs --since 10m worker` and the
+repository before retrying. A timeout does not cancel queued runs.
+
+For the MVP condition use `contains_word` with `{{ mail.subject }} {{ mail.body }}`
+on the left and `bug` on the right. Put `issue.create` in `then`, with empty
+`reactions` and `else` arrays. The integration test `TestGmailPollingToGitHub`
+exercises this variant with PostgreSQL, River and simulated provider responses.
 
 ## Writing a connector
 

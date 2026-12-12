@@ -26,7 +26,7 @@ var unknownFieldError = regexp.MustCompile(`^json: unknown field (".*")$`)
 // field can still be seen.
 func (s *Server) checkWorkflowBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !savesWorkflow(r) {
+		if !writesWorkflow(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -39,16 +39,27 @@ func (s *Server) checkWorkflowBody(next http.Handler) http.Handler {
 
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
-		var draft WorkflowDraft
+		var draft any = &WorkflowDraft{}
+		if r.Method == http.MethodPatch {
+			draft = &WorkflowState{}
+		}
 		// Any other decoding error is left to the generated handler, which
 		// answers it as it does for every operation.
-		if match := unknownFieldError.FindStringSubmatch(errString(decoder.Decode(&draft))); match != nil {
+		if match := unknownFieldError.FindStringSubmatch(errString(decoder.Decode(draft))); match != nil {
 			if field, err := strconv.Unquote(match[1]); err == nil {
 				writeRejected(w, []FieldError{{Code: "unknown_field", Field: field}})
 				return
 			}
 		}
-		if missing := missingFields(data); len(missing) > 0 {
+		if r.Method == http.MethodPatch {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(data, &fields) == nil {
+				if missing := absent(fields, "", "enabled"); len(missing) > 0 {
+					writeRejected(w, missing)
+					return
+				}
+			}
+		} else if missing := missingFields(data); len(missing) > 0 {
 			writeRejected(w, missing)
 			return
 		}
@@ -125,14 +136,12 @@ func writeRejected(w http.ResponseWriter, errs []FieldError) {
 	_ = json.NewEncoder(w).Encode(ValidationProblem(rejectedFields(errs)))
 }
 
-// savesWorkflow reports whether the request is a POST /workflows or a
-// PUT /workflows/{workflow_id}, the two operations that take a WorkflowDraft.
-func savesWorkflow(r *http.Request) bool {
+func writesWorkflow(r *http.Request) bool {
 	path := routePath(r)
 	switch r.Method {
 	case http.MethodPost:
 		return path == "/workflows"
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
 		id, found := strings.CutPrefix(path, "/workflows/")
 		return found && id != "" && !strings.Contains(id, "/")
 	}

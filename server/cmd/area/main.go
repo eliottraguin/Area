@@ -192,7 +192,7 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	client, err := worker.NewClient(pool, logger, key, mailer.Send, runs)
+	client, err := worker.NewClient(pool, logger, key, mailer.Send, runs.Config, runs.Pollers)
 	if err != nil {
 		return err
 	}

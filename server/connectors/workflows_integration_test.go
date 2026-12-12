@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 	"golang.org/x/oauth2"
@@ -39,27 +40,14 @@ func TestDelegatedWorkflow(t *testing.T) {
 	}
 	defer pool.Close()
 	key := [32]byte{8}
-	config := map[string]string{
-		"AREA_OAUTH_TOKEN_KEY":  base64.StdEncoding.EncodeToString(key[:]),
-		"AREA_OAUTH_STATE_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
-		"AREA_OAUTH_RETURN_URL": "http://localhost/services",
-	}
-	for _, app := range []string{"AREA_GOOGLE", "AREA_GITHUB"} {
-		config[app+"_CLIENT_ID"] = "client"
-		config[app+"_CLIENT_SECRET"] = "test-secret"
-		config[app+"_REDIRECT_URL"] = "http://localhost/callback"
-	}
-	cfg, err := connectors.WorkflowConfig(pool, func(k string) string { return config[k] })
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := testRuntime(t, pool, key)
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	events, err := hooks.NewService(pool, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := engine.NewRunWorker(pool, logger, cfg)
+	worker := engine.NewRunWorker(pool, logger, cfg.Config)
 	var owner string
 	var githubStatus, gmailStatus, posts, checks, renewals int
 	githubStatus, gmailStatus = http.StatusCreated, http.StatusOK
@@ -67,14 +55,15 @@ func TestDelegatedWorkflow(t *testing.T) {
 		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
 	}
 	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
-		switch req.Method + " " + req.URL.String() {
+		target := req.Method + " " + req.URL.Scheme + "://" + req.URL.Host + req.URL.Path
+		switch target {
 		case "POST https://oauth2.googleapis.com/token":
 			renewals++
 			if req.PostFormValue("refresh_token") != "private-refresh-"+owner {
 				t.Fatal("wrong refresh token")
 			}
 			return response(http.StatusOK, `{"access_token":"private-mail-`+owner+`","expires_in":3600}`), nil
-		case "GET https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId":
+		case "GET https://gmail.googleapis.com/gmail/v1/users/me/profile":
 			checks++
 			if req.Header.Get("Authorization") != "Bearer private-mail-"+owner {
 				t.Fatal("wrong Gmail owner")
@@ -200,4 +189,23 @@ func TestDelegatedWorkflow(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM river_job WHERE args::text LIKE '%private-%')`).Scan(&leaked); err != nil || leaked || strings.Contains(logs.String(), "private-") {
 		t.Fatal("check queue and log redaction")
 	}
+}
+
+func testRuntime(t *testing.T, pool *pgxpool.Pool, key [32]byte) connectors.Runtime {
+	t.Helper()
+	config := map[string]string{
+		"AREA_OAUTH_TOKEN_KEY":  base64.StdEncoding.EncodeToString(key[:]),
+		"AREA_OAUTH_STATE_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_OAUTH_RETURN_URL": "http://localhost/services",
+	}
+	for _, app := range []string{"AREA_GOOGLE", "AREA_GITHUB"} {
+		config[app+"_CLIENT_ID"] = "client"
+		config[app+"_CLIENT_SECRET"] = "test-secret"
+		config[app+"_REDIRECT_URL"] = "http://localhost/callback"
+	}
+	cfg, err := connectors.WorkflowConfig(pool, func(k string) string { return config[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }

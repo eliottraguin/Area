@@ -210,7 +210,7 @@ func storeToken(ctx context.Context, tx pgx.Tx, key [32]byte, authorization Auth
 	_, err = tx.Exec(ctx, `INSERT INTO connections (user_id, service, token_ciphertext, token_expires_at)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, service) DO UPDATE
 			SET token_ciphertext = EXCLUDED.token_ciphertext, token_expires_at = EXCLUDED.token_expires_at,
-			    reconnect_required = false, reconnect_reason = NULL, updated_at = now()`,
+			    reconnect_required = false, reconnect_reason = NULL, granted_at = clock_timestamp(), updated_at = now()`,
 		userID, service, ciphertext, expiresAt)
 	if err != nil {
 		return fmt.Errorf("store encrypted OAuth grant: %w", err)

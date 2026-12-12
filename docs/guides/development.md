@@ -189,7 +189,8 @@ redirects to the allowed return URL with `oauth=connected`, `oauth=denied`, or
 requests consent for each connection so Google can issue a fresh refresh token.
 Android callback handling is not implemented yet. The connections module can
 load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
-The worker checks mailbox access for received events. Automatic Gmail polling is still pending.
+The worker polls enabled Gmail triggers every minute. See the
+[Gmail to GitHub test](workflow-execution.md#test-gmail-to-github).
 
 `GET /subscriptions` lists the signed-in user's stored service grants without
 returning tokens. An `active` result means AREA has not detected a permanent
@@ -234,6 +235,75 @@ the connections module saves both rotated tokens on refresh. GitHub's
 [`bad_refresh_token` error](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#refreshing-an-access-token-with-a-refresh-token)
 marks the connection as `reconnect_required` when AREA attempts a refresh.
 Connecting GitHub alone does not create issues.
+
+### Connect Gmail and GitHub locally
+
+Start the stack with `docker compose up -d --build migrate api worker web`.
+Use a confirmed AREA account. With the default local return URL, open
+`http://localhost:8000/` and run the following snippet in that tab's developer
+console. It adds a temporary sign-in form to the page. Enter the AREA password
+in the form. Keep this tab open while authorizing both services.
+
+```js
+(() => {
+  if (location.hostname !== "localhost") throw Error("Use the local AREA site")
+  const dialog = document.createElement("dialog")
+  dialog.innerHTML = `<form>
+    <p>Connect a test account to AREA</p>
+    <input type="email" name="email" required placeholder="AREA email">
+    <input type="password" name="password" required placeholder="AREA password">
+    <button>Sign in</button>
+  </form><p></p>`
+  document.body.append(dialog)
+  dialog.showModal()
+  const form = dialog.querySelector("form")
+  const message = dialog.lastElementChild
+  let token
+  async function request(path, method, data) {
+    const headers = { "Content-Type": "application/json" }
+    if (token) headers.Authorization = "Bearer " + token
+    const res = await fetch("/api/" + path, { method, headers, body: JSON.stringify(data) })
+    if (!res.ok) throw Error(path + " returned HTTP " + res.status)
+    if (res.status !== 204) return res.json()
+  }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    try {
+      const session = await request("sessions", "POST", Object.fromEntries(new FormData(form)))
+      token = session.token
+      form.remove()
+      message.textContent = "Authorize each service in turn. Finish after both callbacks."
+      for (const service of ["gmail", "github"]) {
+        const button = document.createElement("button")
+        button.textContent = "Connect " + service
+        dialog.append(button)
+        button.onclick = async () => {
+          const tab = window.open("about:blank", "_blank")
+          if (!tab) { message.textContent = "Allow popups and try again."; return }
+          tab.opener = null
+          try {
+            const result = await request("subscriptions/" + service, "PUT",
+              { return_url: location.origin + "/services" })
+            tab.location = result.authorization_url
+          } catch (error) { tab.close(); message.textContent = error.message }
+        }
+      }
+      const finish = document.createElement("button")
+      finish.textContent = "Finish"
+      dialog.append(finish)
+      finish.onclick = async () => {
+        await request("sessions/current", "DELETE")
+        dialog.remove()
+      }
+    } catch (error) { message.textContent = error.message }
+  }
+})()
+```
+
+Click **Connect gmail**, grant access and check for `oauth=connected` in the
+return URL. Go back to the original tab and repeat with **Connect github**.
+Click **Finish** to close the temporary AREA session. The service grants
+remain connected. Follow the [Gmail to GitHub test](workflow-execution.md#test-gmail-to-github).
 
 ### Verify the OAuth implementation
 

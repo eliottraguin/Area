@@ -88,7 +88,7 @@ func (s *Store) Replace(ctx context.Context, userID, id string, def Definition) 
 			return nil, fmt.Errorf("delete nodes: %w", err)
 		}
 		if _, err := tx.Exec(ctx,
-			`UPDATE workflows SET name = $2, updated_at = now() WHERE id = $1`, id, def.Name); err != nil {
+			`UPDATE workflows SET name = $2, updated_at = clock_timestamp() WHERE id = $1`, id, def.Name); err != nil {
 			return nil, fmt.Errorf("update workflow: %w", err)
 		}
 		saved = Workflow{ID: id, Enabled: enabled, Definition: def}
@@ -119,7 +119,7 @@ func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) ([]Problem, error)) ([
 func (s *Store) check(ctx context.Context, tx pgx.Tx, userID string, def Definition) ([]Problem, error) {
 	problems := Validate(def, s.services)
 
-	rows, err := tx.Query(ctx, `SELECT service FROM connections WHERE user_id = $1`, userID)
+	rows, err := tx.Query(ctx, `SELECT service FROM connections WHERE user_id = $1 AND NOT reconnect_required FOR SHARE`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list subscriptions: %w", err)
 	}
