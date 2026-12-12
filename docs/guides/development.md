@@ -88,7 +88,10 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_GOOGLE_CLIENT_ID` | server (`api`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
 | `AREA_GOOGLE_CLIENT_SECRET` | server (`api`) | none | Google OAuth client secret used to exchange authorization codes |
 | `AREA_GOOGLE_REDIRECT_URL` | server (`api`) | none | callback URL registered with Google |
-| `AREA_OAUTH_RETURN_URL` | server (`api`) | none | exact client return URL allowed for Gmail consent |
+| `AREA_GITHUB_CLIENT_ID` | server (`api`) | none | GitHub OAuth App client ID. Leave empty to disable GitHub consent |
+| `AREA_GITHUB_CLIENT_SECRET` | server (`api`) | none | GitHub OAuth App secret for code exchange, renewal and revocation |
+| `AREA_GITHUB_REDIRECT_URL` | server (`api`) | none | callback URL registered with GitHub |
+| `AREA_OAUTH_RETURN_URL` | server (`api`) | none | exact client return URL allowed for web consent |
 | `AREA_OAUTH_STATE_KEY` | server (`api`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
 | `AREA_OAUTH_TOKEN_KEY` | server (`api`) | none | separate stable base64-encoded 32-byte key for encrypting service grants |
 | `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
@@ -200,7 +203,40 @@ grant. If Google cannot confirm revocation, the endpoint fails and retains it
 for a retry. Google revokes all scopes granted to the project for that Google
 account, which can also affect other Google services using the same project.
 
-#### Verify the OAuth implementation
+### GitHub consent on the web
+
+1. [Register a GitHub OAuth App](https://github.com/settings/applications/new)
+   for AREA. With the default Compose port, set the homepage to
+   `http://localhost:8000` and the authorization callback URL to
+   `http://localhost:8000/api/oauth/github/callback`.
+2. Copy the three `AREA_GITHUB_*` entries from `.env.example` into `.env`.
+   Fill in the client ID and secret. Keep the existing `AREA_OAUTH_RETURN_URL`,
+   `AREA_OAUTH_STATE_KEY` and `AREA_OAUTH_TOKEN_KEY` if Gmail is already set up.
+   For a new installation, use the example return URL and run
+   `openssl rand -base64 32` twice, once per key. Keep both keys stable.
+3. Run `docker compose up -d --build api`. From the web origin, send
+   `PUT /api/subscriptions/github` with the AREA Bearer session and
+   `{"return_url":"http://localhost:8000/services"}`. Use the configured web
+   port throughout. Open the returned `authorization_url` in the same browser
+   so the callback receives its proof cookie.
+4. Check for `oauth=connected` on return and an active `github` entry in
+   `GET /api/subscriptions`. Denying access returns `oauth=denied`.
+   Send `DELETE /api/subscriptions/github` and verify a `204` response and
+   removal from the list. AREA [revokes the stored token](https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-token)
+   individually. The OAuth App may still appear in GitHub's authorized apps.
+
+The connector requests [`public_repo`](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps).
+This scope allows writes to public repositories, including code. Use a dedicated
+test account and public test repository. AREA also recognizes an existing
+broader `repo` grant. It never requests that scope.
+
+GitHub can issue a long-lived access token or an expiring pair. For a pair,
+the connections module saves both rotated tokens on refresh. GitHub's
+[`bad_refresh_token` error](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#refreshing-an-access-token-with-a-refresh-token)
+marks the connection as `reconnect_required` when AREA attempts a refresh.
+Connecting GitHub alone does not create issues.
+
+### Verify the OAuth implementation
 
 Run the integration tests against a **disposable PostgreSQL 18 instance**. The
 test URL must allow creating and deleting databases and roles; never use a
@@ -209,7 +245,7 @@ variable is absent. From `server/`:
 
 ```sh
 export AREA_TEST_DATABASE_URL='postgres://postgres:password@localhost:55432/postgres?sslmode=disable'
-go test -race -count=1 ./connectors/gmail ./internal/connections ./internal/api ./internal/platform/database
+go test -race -count=1 ./connectors/... ./internal/connections ./internal/api ./internal/platform/database
 ```
 
 The tests use fake provider responses. They cover browser proof, single-use and
@@ -263,8 +299,8 @@ curl localhost:8080/openapi.json    # the API description served by the server
 
 With accounts enabled, `POST /accounts`, `POST /accounts/confirm`,
 `POST /sessions`, `GET /account`, and `DELETE /sessions/current` are also
-available. Protected routes return `401` without a valid session. With Gmail
-OAuth configured, users can list their connections, start Gmail authorization,
+available. Protected routes return `401` without a valid session. With Gmail or GitHub
+OAuth configured, users can list their connections, start authorization,
 and disconnect a service. Users can also create, list, read and replace
 workflows, and read their runs (see [workflow execution](workflow-execution.md)).
 Enabling and deleting a workflow remain unimplemented and return `501` after
