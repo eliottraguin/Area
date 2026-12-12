@@ -55,9 +55,23 @@ performs the effect again, unless the provider honours the key.
 
 A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
 
-No connector performs reactions yet: until one is registered in
-[`cmd/area`](../../server/cmd/area/main.go), a run that reaches a reaction
-fails with `reaction_unavailable`.
+## Delegated workflows
+
+The worker loads the workflow owner's encrypted grant for each service and
+refreshes it when necessary. A Gmail trigger checks mailbox access before
+recording its first successful checkpoint. Hooks must already have supplied
+the message. A rejected token requires reconnection.
+
+For GitHub `issue.create`, set `repository` to a test repository, `title`
+to `{{ mail.subject }}` and `body` to `{{ mail.body }}`. Use synthetic mail
+because the issue may be public. The body is limited to 500 characters.
+The next node receives `number`, `title` and `url`. Slack delivery remains
+unavailable.
+
+Migration 00018 reserves each GitHub write by run and node before sending.
+An explicit rate limit releases the reservation for retry. A lost response,
+server error or crash can leave an unresolved reservation. Check the target
+repository manually on `issue_outcome_unknown` before starting a new run.
 
 ## Writing a connector
 

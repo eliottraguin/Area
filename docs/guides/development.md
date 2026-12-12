@@ -85,15 +85,15 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
-| `AREA_GOOGLE_CLIENT_ID` | server (`api`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
-| `AREA_GOOGLE_CLIENT_SECRET` | server (`api`) | none | Google OAuth client secret used to exchange authorization codes |
-| `AREA_GOOGLE_REDIRECT_URL` | server (`api`) | none | callback URL registered with Google |
-| `AREA_GITHUB_CLIENT_ID` | server (`api`) | none | GitHub OAuth App client ID. Leave empty to disable GitHub consent |
-| `AREA_GITHUB_CLIENT_SECRET` | server (`api`) | none | GitHub OAuth App secret for code exchange, renewal and revocation |
-| `AREA_GITHUB_REDIRECT_URL` | server (`api`) | none | callback URL registered with GitHub |
-| `AREA_OAUTH_RETURN_URL` | server (`api`) | none | exact client return URL allowed for web consent |
-| `AREA_OAUTH_STATE_KEY` | server (`api`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
-| `AREA_OAUTH_TOKEN_KEY` | server (`api`) | none | separate stable base64-encoded 32-byte key for encrypting service grants |
+| `AREA_GOOGLE_CLIENT_ID` | server (`api`, `worker`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
+| `AREA_GOOGLE_CLIENT_SECRET` | server (`api`, `worker`) | none | Google OAuth client secret used to exchange authorization codes |
+| `AREA_GOOGLE_REDIRECT_URL` | server (`api`, `worker`) | none | callback URL registered with Google |
+| `AREA_GITHUB_CLIENT_ID` | server (`api`, `worker`) | none | GitHub OAuth App client ID. Leave empty to disable GitHub consent |
+| `AREA_GITHUB_CLIENT_SECRET` | server (`api`, `worker`) | none | GitHub OAuth App secret for code exchange, renewal and revocation |
+| `AREA_GITHUB_REDIRECT_URL` | server (`api`, `worker`) | none | callback URL registered with GitHub |
+| `AREA_OAUTH_RETURN_URL` | server (`api`, `worker`) | none | exact client return URL allowed for web consent |
+| `AREA_OAUTH_STATE_KEY` | server (`api`, `worker`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
+| `AREA_OAUTH_TOKEN_KEY` | server (`api`, `worker`) | none | separate stable base64-encoded 32-byte key for encrypting service grants |
 | `AREA_CONFIRMATION_KEY` | server (`worker`) | none | stable 32-byte key encoded in base64; shared by all workers so retries produce the same code |
 | `AREA_SMTP_ADDR` | server (`worker`) | none | SMTP relay in `host:port` form, required to start the worker |
 | `AREA_SMTP_FROM` | server (`worker`) | none | sender address authorized by the relay |
@@ -189,8 +189,7 @@ redirects to the allowed return URL with `oauth=connected`, `oauth=denied`, or
 requests consent for each connection so Google can issue a fresh refresh token.
 Android callback handling is not implemented yet. The connections module can
 load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
-Gmail supplies the refresh implementation. Connector polling and worker wiring
-are still needed before the application uses the grant automatically.
+The worker checks mailbox access for received events. Automatic Gmail polling is still pending.
 
 `GET /subscriptions` lists the signed-in user's stored service grants without
 returning tokens. An `active` result means AREA has not detected a permanent
@@ -214,7 +213,7 @@ account, which can also affect other Google services using the same project.
    `AREA_OAUTH_STATE_KEY` and `AREA_OAUTH_TOKEN_KEY` if Gmail is already set up.
    For a new installation, use the example return URL and run
    `openssl rand -base64 32` twice, once per key. Keep both keys stable.
-3. Run `docker compose up -d --build api`. From the web origin, send
+3. Run `docker compose up -d --build api worker`. From the web origin, send
    `PUT /api/subscriptions/github` with the AREA Bearer session and
    `{"return_url":"http://localhost:8000/services"}`. Use the configured web
    port throughout. Open the returned `authorization_url` in the same browser
@@ -269,8 +268,7 @@ Use only a disposable Google account to test `DELETE /api/subscriptions/gmail`:
 Google's project-wide revocation can affect other grants for that account. The
 endpoint returns `204` on success; a subsequent list no longer contains Gmail.
 Do not assume `active` verifies the grant live at Google. A successful consent
-check does not verify a Gmail API call or automatic refresh: the worker is not
-wired to use the grant yet. Test these separately when implemented.
+check alone does not verify a workflow run. TestDelegatedWorkflow exercises the worker with simulated providers and two accounts.
 
 On an external Google OAuth application in Testing status, refresh tokens for
 Gmail scopes expire after seven days. See [Google's token expiration rules](https://developers.google.com/identity/protocols/oauth2#expiration).

@@ -87,6 +87,7 @@ type Config struct {
 	// Services is the catalogue the definitions were validated against.
 	Services  []catalog.Service
 	Connector Connector
+	Triggers  map[string]func(context.Context, string) error
 }
 
 // RunWorker works RunArgs jobs.
@@ -100,7 +101,7 @@ type RunWorker struct {
 // NewRunWorker returns the worker of RunArgs jobs.
 func NewRunWorker(pool *pgxpool.Pool, logger *slog.Logger, config Config) *RunWorker {
 	return &RunWorker{pool: pool, logger: logger, engine: Engine{
-		Services: config.Services, Connector: config.Connector, Store: checkpointStore{pool}, Logger: logger,
+		Services: config.Services, Connector: config.Connector, Triggers: config.Triggers, Store: checkpointStore{pool}, Logger: logger,
 	}}
 }
 

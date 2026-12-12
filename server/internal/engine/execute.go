@@ -65,6 +65,7 @@ type Execution struct {
 type Engine struct {
 	Services  []catalog.Service
 	Connector Connector
+	Triggers  map[string]func(context.Context, string) error
 	Store     Store
 	// Logger records why a connector failed, nowhere when nil.
 	Logger *slog.Logger
@@ -142,8 +143,18 @@ func (r *run) trigger(ctx context.Context) error {
 	if r.done[id].Status == StatusSucceeded {
 		return nil
 	}
-	now := r.now()
-	return r.save(ctx, Checkpoint{NodeID: id, Status: StatusSucceeded, Attempts: 1, StartedAt: now, CompletedAt: now})
+	cp := Checkpoint{NodeID: id, Attempts: r.done[id].Attempts + 1, StartedAt: r.now()}
+	if check := r.Triggers[r.Definition.Trigger.Service]; check != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, reactionTimeout)
+		err := check(checkCtx, r.UserID)
+		cancel()
+		if err != nil {
+			cp.CompletedAt = r.now()
+			return r.fail(ctx, cp, nodeError(err))
+		}
+	}
+	cp.Status, cp.CompletedAt = StatusSucceeded, r.now()
+	return r.save(ctx, cp)
 }
 
 func (r *run) reaction(ctx context.Context, node workflows.Node, position int) error {

@@ -30,7 +30,6 @@ import (
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/connections"
-	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
@@ -112,7 +111,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		providers, err := connectors.OAuthProviders(os.Getenv)
+		providers, tokenKey, err := connectors.OAuthConfig(os.Getenv)
 		if err != nil {
 			return err
 		}
@@ -121,12 +120,6 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 			WithWorkflows(pool).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		if len(providers) > 0 {
-			rawKey, err := base64.StdEncoding.DecodeString(os.Getenv("AREA_OAUTH_TOKEN_KEY"))
-			if err != nil || len(rawKey) != 32 {
-				return errors.New("AREA_OAUTH_TOKEN_KEY must be 32 bytes encoded in base64")
-			}
-			var tokenKey [32]byte
-			copy(tokenKey[:], rawKey)
 			server.WithOAuthTokenKey(tokenKey)
 		}
 		for serviceID, provider := range providers {
@@ -195,14 +188,11 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	if err := identity.AdoptConfirmationDeliveries(ctx, pool, enqueue); err != nil {
 		return fmt.Errorf("adopt pending confirmation deliveries: %w", err)
 	}
-	catalogue, err := connectors.Catalogue()
+	runs, err := connectors.WorkflowConfig(pool, os.Getenv)
 	if err != nil {
 		return err
 	}
-	// No connector performs reactions yet: a run that reaches one fails with
-	// reaction_unavailable. Each connector registers here under its service.
-	client, err := worker.NewClient(pool, logger, key, mailer.Send,
-		engine.Config{Services: catalogue, Connector: engine.Connectors{}})
+	client, err := worker.NewClient(pool, logger, key, mailer.Send, runs)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,203 @@
+package connectors_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+	"golang.org/x/oauth2"
+
+	"github.com/eliottraguin/area/server/connectors"
+	"github.com/eliottraguin/area/server/internal/connections"
+	"github.com/eliottraguin/area/server/internal/engine"
+	"github.com/eliottraguin/area/server/internal/hooks"
+	"github.com/eliottraguin/area/server/internal/platform/database"
+	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
+	"github.com/eliottraguin/area/server/internal/workflows"
+)
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestDelegatedWorkflow(t *testing.T) {
+	_, runtimeURL := dbtest.New(t)
+	pool, err := database.Open(t.Context(), runtimeURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	key := [32]byte{8}
+	config := map[string]string{
+		"AREA_OAUTH_TOKEN_KEY":  base64.StdEncoding.EncodeToString(key[:]),
+		"AREA_OAUTH_STATE_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_OAUTH_RETURN_URL": "http://localhost/services",
+	}
+	for _, app := range []string{"AREA_GOOGLE", "AREA_GITHUB"} {
+		config[app+"_CLIENT_ID"] = "client"
+		config[app+"_CLIENT_SECRET"] = "test-secret"
+		config[app+"_REDIRECT_URL"] = "http://localhost/callback"
+	}
+	cfg, err := connectors.WorkflowConfig(pool, func(k string) string { return config[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	events, err := hooks.NewService(pool, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := engine.NewRunWorker(pool, logger, cfg)
+	var owner string
+	var githubStatus, gmailStatus, posts, checks, renewals int
+	githubStatus, gmailStatus = http.StatusCreated, http.StatusOK
+	response := func(status int, body string) *http.Response {
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
+	}
+	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		switch req.Method + " " + req.URL.String() {
+		case "POST https://oauth2.googleapis.com/token":
+			renewals++
+			if req.PostFormValue("refresh_token") != "private-refresh-"+owner {
+				t.Fatal("wrong refresh token")
+			}
+			return response(http.StatusOK, `{"access_token":"private-mail-`+owner+`","expires_in":3600}`), nil
+		case "GET https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=historyId":
+			checks++
+			if req.Header.Get("Authorization") != "Bearer private-mail-"+owner {
+				t.Fatal("wrong Gmail owner")
+			}
+			return response(gmailStatus, "{}"), nil
+		case "POST https://api.github.com/repos/team/triage/issues":
+			posts++
+			if req.Header.Get("Authorization") != "Bearer private-github-"+owner {
+				t.Fatal("wrong GitHub owner")
+			}
+			var payload map[string]string
+			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload["title"] != "Bug report" || payload["body"] != "Mail excerpt" {
+				t.Fatal("wrong issue input")
+			}
+			return response(githubStatus, `{"number":7,"title":"Bug report","html_url":"https://github.com/team/triage/issues/7","other":"private-data"}`), nil
+		default:
+			t.Fatal("unexpected external request")
+			return nil, nil
+		}
+	})}
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, client)
+	create := func(name string) (string, connections.Authorization) {
+		t.Helper()
+		hash := sha256.Sum256([]byte(name))
+		var auth connections.Authorization
+		err := pool.QueryRow(ctx, `WITH u AS (INSERT INTO users(email) VALUES ($1) RETURNING id)
+			INSERT INTO sessions(user_id,token_hash,expires_at) SELECT id,$2,now()+interval '1 hour' FROM u RETURNING user_id,id`, name+"@example.test", hash[:]).Scan(&auth.UserID, &auth.SessionID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for service, token := range map[string]*oauth2.Token{
+			"gmail":  {AccessToken: "expired", RefreshToken: "private-refresh-" + name, Expiry: time.Now().Add(-time.Hour)},
+			"github": {AccessToken: "private-github-" + name},
+		} {
+			if err := connections.StoreToken(ctx, pool, key, auth, service, token); err != nil {
+				t.Fatal(err)
+			}
+		}
+		saved, problems, err := workflows.NewStore(pool, cfg.Services).Create(ctx, auth.UserID, workflows.Definition{
+			Name: "Triage", Trigger: workflows.Node{ID: "mail", Service: "gmail", Capability: "message.received"},
+			Reactions: []workflows.Node{{ID: "issue", Service: "github", Capability: "issue.create",
+				Parameters: map[string]any{"repository": "team/triage", "title": "{{ mail.subject }}", "body": "{{ mail.body }}"}}},
+		})
+		if err != nil || len(problems) != 0 {
+			t.Fatalf("workflow: %v %v", err, problems)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE workflows SET enabled=true WHERE id=$1`, saved.ID); err != nil {
+			t.Fatal(err)
+		}
+		return saved.ID, auth
+	}
+	first, alice := create("alice")
+	second, bob := create("bob")
+	accept := func(id, event string) string {
+		t.Helper()
+		o := hooks.Occurrence{ExternalID: event, Payload: []byte(`{"subject":"Bug report","body":"Mail excerpt"}`)}
+		receipt, err := events.Accept(ctx, id, o)
+		if err != nil || receipt.Duplicate {
+			t.Fatalf("accept: %v", err)
+		}
+		if dup, err := events.Accept(ctx, id, o); err != nil || !dup.Duplicate {
+			t.Fatal("redelivery not deduplicated")
+		}
+		return receipt.RunID
+	}
+	work := func(id string, attempt int) error {
+		return worker.Work(ctx, &river.Job[engine.RunArgs]{JobRow: &rivertype.JobRow{Attempt: attempt, MaxAttempts: 4}, Args: engine.RunArgs{RunID: id}})
+	}
+	owner = "alice"
+	id := accept(first, "one")
+	if err := work(id, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := work(id, 2); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := pool.QueryRow(ctx, `SELECT output::text FROM run_checkpoints WHERE run_id=$1 AND node_key='issue'`, id).Scan(&raw); err != nil || !strings.Contains(raw, "https://github.com/team/triage/issues/7") || strings.Contains(raw, "private-") {
+		t.Fatal("wrong GitHub checkpoint")
+	}
+	if posts != 1 || checks != 1 || renewals != 1 {
+		t.Fatal("unexpected calls on replay")
+	}
+	// Simulate redelivery in the gap between a successful POST and its checkpoint.
+	_, err = cfg.Connector.React(ctx, engine.Reaction{UserID: alice.UserID, Service: "github", Capability: "issue.create", IdempotencyKey: id + ":issue", Parameters: map[string]any{"repository": "team/triage", "title": "Bug report"}})
+	var failure *engine.NodeError
+	if !errors.As(err, &failure) || failure.Code != "issue_outcome_unknown" || posts != 1 {
+		t.Fatal("duplicate external write")
+	}
+	owner = "bob"
+	id = accept(second, "one")
+	githubStatus = http.StatusTooManyRequests
+	if work(id, 1) == nil {
+		t.Fatal("expected transient error")
+	}
+	githubStatus = http.StatusCreated
+	if err := work(id, 2); err != nil || posts != 3 || checks != 2 || renewals != 2 {
+		t.Fatalf("retry: %v", err)
+	}
+	githubStatus = http.StatusUnauthorized
+	if work(accept(second, "two"), 1) == nil || work(accept(second, "three"), 1) == nil || posts != 4 {
+		t.Fatal("rejected grant reused")
+	}
+	if _, err := connections.AccessToken(ctx, pool, key, bob.UserID, "github", nil); !errors.Is(err, connections.ErrReconnectRequired) {
+		t.Fatal("GitHub rejection not persisted")
+	}
+	owner = "alice"
+	if err := connections.RejectToken(ctx, pool, key, alice.UserID, "github", "old"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connections.AccessToken(ctx, pool, key, alice.UserID, "github", nil); err != nil {
+		t.Fatal("unrelated connection invalidated")
+	}
+	githubStatus = http.StatusServiceUnavailable
+	if work(accept(first, "uncertain"), 1) == nil || posts != 5 {
+		t.Fatal("ambiguous response should stop the run")
+	}
+	gmailStatus = http.StatusUnauthorized
+	if work(accept(first, "two"), 1) == nil || posts != 5 {
+		t.Fatal("reaction ran after mailbox access was rejected")
+	}
+	var leaked bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM river_job WHERE args::text LIKE '%private-%')`).Scan(&leaked); err != nil || leaked || strings.Contains(logs.String(), "private-") {
+		t.Fatal("check queue and log redaction")
+	}
+}

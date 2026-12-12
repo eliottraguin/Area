@@ -217,3 +217,24 @@ func storeToken(ctx context.Context, tx pgx.Tx, key [32]byte, authorization Auth
 	}
 	return nil
 }
+
+// RejectToken records an explicit provider rejection. A concurrent refresh or
+// reconnection must not be invalidated by a late response to the old token.
+func RejectToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service, rejected string) error {
+	var ciphertext []byte
+	err := pool.QueryRow(ctx, `SELECT token_ciphertext FROM connections
+		WHERE user_id=$1 AND service=$2 AND NOT reconnect_required`, userID, service).Scan(&ciphertext)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	current, err := DecryptToken(key, userID, service, ciphertext)
+	if err != nil || current.AccessToken != rejected {
+		return err
+	}
+	_, err = pool.Exec(ctx, `UPDATE connections SET reconnect_required=true, reconnect_reason='grant_invalid', updated_at=now()
+		WHERE user_id=$1 AND service=$2 AND token_ciphertext=$3 AND NOT reconnect_required`, userID, service, ciphertext)
+	return err
+}

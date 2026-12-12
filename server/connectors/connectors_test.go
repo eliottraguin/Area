@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/eliottraguin/area/server/connectors"
+	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 func TestOAuthProviders(t *testing.T) {
@@ -51,4 +52,32 @@ func TestOAuthProviders(t *testing.T) {
 	if challenge("gmail") == challenge("github") {
 		t.Fatal("PKCE verifier must be bound to the service")
 	}
+}
+
+func TestWorkflowRegistration(t *testing.T) {
+	values := map[string]string{
+		"AREA_OAUTH_STATE_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_OAUTH_TOKEN_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_OAUTH_RETURN_URL": "http://localhost/services",
+	}
+	getenv := func(key string) string { return values[key] }
+	check := func(githubEnabled bool) {
+		t.Helper()
+		cfg, err := connectors.WorkflowConfig(nil, getenv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Services) != 3 || cfg.Triggers["gmail"] == nil {
+			t.Fatal("catalogue or Gmail trigger missing")
+		}
+		reactions := cfg.Connector.(engine.Connectors)
+		if (reactions["github"] != nil) != githubEnabled || reactions["slack"] != nil {
+			t.Fatal("unexpected registered reactions")
+		}
+	}
+	check(false)
+	values["AREA_GITHUB_CLIENT_ID"] = "client"
+	values["AREA_GITHUB_CLIENT_SECRET"] = "secret"
+	values["AREA_GITHUB_REDIRECT_URL"] = "http://localhost/callback"
+	check(true)
 }

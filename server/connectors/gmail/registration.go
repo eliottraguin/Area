@@ -1,0 +1,21 @@
+package gmail
+
+import (
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
+	"github.com/eliottraguin/area/server/connectors/internal/registration"
+	"github.com/eliottraguin/area/server/internal/connections"
+)
+
+func Register() registration.Connector {
+	return registration.Connector{
+		Descriptor: Descriptor,
+		OAuth:      OAuthProvider,
+		Workflow: func(pool *pgxpool.Pool, key [32]byte, provider connections.OAuthProvider) registration.Workflow {
+			refresher, _ := provider.(connections.TokenRefresher)
+			access := oauthflow.Access{Pool: pool, Key: key, Service: Descriptor().ID, Host: APIHost, Refresher: refresher}
+			return registration.Workflow{Trigger: CheckMailbox(access)}
+		},
+	}
+}
