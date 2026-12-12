@@ -26,6 +26,7 @@ func OAuthProviders(getenv func(string) string) (map[string]connections.OAuthPro
 		create    func(func(string) string) (connections.OAuthProvider, error)
 	}{
 		{serviceID: gmail.Descriptor().ID, create: gmail.OAuthProvider},
+		{serviceID: github.Descriptor().ID, create: github.OAuthProvider},
 	}
 	for _, factory := range factories {
 		provider, err := factory.create(getenv)

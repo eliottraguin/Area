@@ -82,18 +82,24 @@ func TestOAuthTokenRefresh(t *testing.T) {
 	if err != nil || len(statuses) != 1 || statuses[0].ReconnectRequired {
 		t.Fatalf("transient error changed connection status: %v", err)
 	}
-	invalid := refreshFunc(func(context.Context, *oauth2.Token) (*oauth2.Token, error) {
-		return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant"}
-	})
-	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", invalid); !errors.Is(err, connections.ErrReconnectRequired) {
-		t.Fatalf("invalid grant: %v", err)
-	}
-	statuses, err = connections.ListServices(ctx, pool, userID)
-	if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired || statuses[0].ReconnectReason == nil || *statuses[0].ReconnectReason != "grant_invalid" {
-		t.Fatalf("invalid grant did not require reconnection: %v", err)
-	}
-	if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", refresh); !errors.Is(err, connections.ErrReconnectRequired) {
-		t.Fatalf("invalid grant was reused: %v", err)
+	for _, failure := range []error{
+		&oauth2.RetrieveError{ErrorCode: "invalid_grant"},
+		connections.ErrReconnectRequired,
+	} {
+		store(&oauth2.Token{AccessToken: "expired", RefreshToken: "retained", Expiry: time.Now().Add(-time.Hour)})
+		invalid := refreshFunc(func(context.Context, *oauth2.Token) (*oauth2.Token, error) {
+			return nil, failure
+		})
+		if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", invalid); !errors.Is(err, connections.ErrReconnectRequired) {
+			t.Fatalf("invalid grant: %v", err)
+		}
+		statuses, err = connections.ListServices(ctx, pool, userID)
+		if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired || statuses[0].ReconnectReason == nil || *statuses[0].ReconnectReason != "grant_invalid" {
+			t.Fatalf("invalid grant did not require reconnection: %v", err)
+		}
+		if _, err := connections.AccessToken(ctx, pool, key, userID, "gmail", refresh); !errors.Is(err, connections.ErrReconnectRequired) {
+			t.Fatalf("invalid grant was reused: %v", err)
+		}
 	}
 	store(&oauth2.Token{AccessToken: "expired", RefreshToken: "retained", Expiry: time.Now().Add(-time.Hour)})
 	statuses, err = connections.ListServices(ctx, pool, userID)

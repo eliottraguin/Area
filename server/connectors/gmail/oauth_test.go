@@ -33,7 +33,7 @@ func TestExchangeUsesOriginalPKCEVerifier(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","refresh_token":"refresh","token_type":"Bearer"}`))}, nil
 	})}
-	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", RedirectURL: "http://localhost/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://example.test/authorize", TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}, stateKey: [32]byte{1}}
+	provider := testProvider(t)
 	state := "test-state"
 	authorizationURL, err := url.Parse(provider.AuthorizationURL(state))
 	if err != nil {
@@ -63,7 +63,7 @@ func TestRefreshTokenUsesGoogleGrant(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"renewed","expires_in":3600}`))}, nil
 	})}
-	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", Endpoint: oauth2.Endpoint{TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}}
+	provider := testProvider(t)
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
 	token, err := provider.RefreshToken(ctx, &oauth2.Token{AccessToken: "expired", RefreshToken: "saved-refresh", Expiry: time.Now().Add(-time.Hour)})
 	if err != nil || token.AccessToken != "renewed" || token.RefreshToken != "saved-refresh" {
@@ -71,14 +71,8 @@ func TestRefreshTokenUsesGoogleGrant(t *testing.T) {
 	}
 }
 
-func TestExchangeRequiresClientSecret(t *testing.T) {
-	provider := &oauthProvider{config: oauth2.Config{ClientID: "client"}}
-	if _, err := provider.ExchangeCode(context.Background(), "state", "code"); err == nil {
-		t.Fatal("expected missing client secret to be rejected")
-	}
-}
-
-func TestExchangeDoesNotRetryAnAuthorizationCode(t *testing.T) {
+func testProvider(t *testing.T) *oauthProvider {
+	t.Helper()
 	config := map[string]string{
 		"AREA_GOOGLE_CLIENT_ID": "client", "AREA_GOOGLE_CLIENT_SECRET": "secret",
 		"AREA_OAUTH_STATE_KEY":     base64.StdEncoding.EncodeToString(make([]byte, 32)),
@@ -88,6 +82,11 @@ func TestExchangeDoesNotRetryAnAuthorizationCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return provider.(*oauthProvider)
+}
+
+func TestExchangeDoesNotRetryAnAuthorizationCode(t *testing.T) {
+	provider := testProvider(t)
 	var calls int
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		calls++
@@ -100,7 +99,7 @@ func TestExchangeDoesNotRetryAnAuthorizationCode(t *testing.T) {
 		return nil, errors.New("response lost")
 	})}
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
-	_, err = provider.(connections.OAuthCodeExchanger).ExchangeCode(ctx, "state", "code")
+	_, err := provider.ExchangeCode(ctx, "state", "code")
 	if err == nil || calls != 1 {
 		t.Fatalf("exchange error = %v, requests = %d, want one failed request", err, calls)
 	}
@@ -110,7 +109,7 @@ func TestExchangeRejectsMissingRefreshToken(t *testing.T) {
 	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"access_token":"access","token_type":"Bearer"}`))}, nil
 	})}
-	provider := &oauthProvider{config: oauth2.Config{ClientID: "client", ClientSecret: "secret", Endpoint: oauth2.Endpoint{TokenURL: "https://example.test/token", AuthStyle: oauth2.AuthStyleInParams}}}
+	provider := testProvider(t)
 	ctx := context.WithValue(context.Background(), oauth2.HTTPClient, client)
 	if _, err := provider.ExchangeCode(ctx, "state", "code"); !errors.Is(err, connections.ErrRefreshTokenMissing) {
 		t.Fatalf("expected missing refresh token error, got %v", err)

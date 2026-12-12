@@ -2,6 +2,7 @@ package connectors_test
 
 import (
 	"encoding/base64"
+	"net/url"
 	"testing"
 
 	"github.com/eliottraguin/area/server/connectors"
@@ -28,5 +29,26 @@ func TestOAuthProviders(t *testing.T) {
 	}
 	if got := providers["gmail"].ReturnURL(); got != values["AREA_OAUTH_RETURN_URL"] {
 		t.Fatalf("return URL = %q", got)
+	}
+	values["AREA_GITHUB_CLIENT_ID"] = "github-client"
+	if _, err := connectors.OAuthProviders(getenv); err == nil {
+		t.Fatal("expected incomplete GitHub configuration to fail")
+	}
+	values["AREA_GITHUB_CLIENT_SECRET"] = "test-github-secret"
+	values["AREA_GITHUB_REDIRECT_URL"] = "http://localhost/api/oauth/github/callback"
+	providers, err = connectors.OAuthProviders(getenv)
+	if err != nil || len(providers) != 2 || providers["gmail"] == nil || providers["github"] == nil {
+		t.Fatalf("expected Gmail and GitHub, got %d providers, error = %v", len(providers), err)
+	}
+	challenge := func(service string) string {
+		t.Helper()
+		u, err := url.Parse(providers[service].AuthorizationURL("same-state"))
+		if err != nil || u.Query().Get("code_challenge") == "" {
+			t.Fatalf("missing PKCE challenge for %s", service)
+		}
+		return u.Query().Get("code_challenge")
+	}
+	if challenge("gmail") == challenge("github") {
+		t.Fatal("PKCE verifier must be bound to the service")
 	}
 }
