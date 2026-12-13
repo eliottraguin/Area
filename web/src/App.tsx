@@ -4,6 +4,7 @@ import { useTranslation } from '@area/i18n'
 import Home from './Home'
 import LanguageSwitch from './LanguageSwitch'
 import NotFound from './NotFound'
+import Register from './Register'
 import ServiceList from './ServiceList'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
@@ -22,7 +23,8 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <NavLink to="/" end>
             {t('nav.home')}
           </NavLink>{' '}
-          <NavLink to="/services">{t('nav.services')}</NavLink>
+          <NavLink to="/services">{t('nav.services')}</NavLink>{' '}
+          <NavLink to="/register">{t('nav.register')}</NavLink>
         </nav>
         <LanguageSwitch />
       </header>
@@ -30,6 +32,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
         <Routes>
           <Route path="/" element={<Home apiBaseUrl={apiBaseUrl} />} />
           <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
