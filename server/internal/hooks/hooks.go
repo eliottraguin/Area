@@ -114,7 +114,10 @@ func (s *Service) AcceptPoll(ctx context.Context, workflowID, previous, next str
 	return s.accept(ctx, workflowID, occurrences, &cursorMove{previous: previous, next: next})
 }
 
-type cursorMove struct{ previous, next string }
+type cursorMove struct {
+	previous, next string
+	version        *pollVersion
+}
 
 func (s *Service) accept(ctx context.Context, workflowID string, occurrences []Occurrence, move *cursorMove) ([]Receipt, error) {
 	cleaned := make([]Occurrence, len(occurrences))
@@ -138,6 +141,11 @@ func (s *Service) accept(ctx context.Context, workflowID string, occurrences []O
 	}
 	if !enabled {
 		return nil, ErrWorkflowInactive
+	}
+	if move != nil && move.version != nil {
+		if err := move.version.check(ctx, tx, workflowID); err != nil {
+			return nil, err
+		}
 	}
 
 	receipts := make([]Receipt, 0, len(cleaned))

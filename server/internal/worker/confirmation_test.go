@@ -81,7 +81,7 @@ func TestConfirmationDeliveryThroughRiver(t *testing.T) {
 		default:
 			return errors.New("duplicate confirmation send")
 		}
-	}, engine.Config{})
+	}, engine.Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,12 +98,17 @@ func TestConfirmationDeliveryThroughRiver(t *testing.T) {
 	}()
 	wait := func() *river.Event {
 		t.Helper()
-		select {
-		case event := <-events:
-			return event
-		case <-time.After(15 * time.Second):
-			t.Fatal("timed out waiting for River")
-			return nil
+		timeout := time.After(15 * time.Second)
+		for {
+			select {
+			case event := <-events:
+				if event.Job.Kind == "send_account_confirmation" {
+					return event
+				}
+			case <-timeout:
+				t.Fatal("timed out waiting for River")
+				return nil
+			}
 		}
 	}
 	failed := wait()

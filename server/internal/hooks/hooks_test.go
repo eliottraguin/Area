@@ -334,7 +334,7 @@ func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
 
 	startWorker := func() (<-chan *river.Event, func()) {
 		t.Helper()
-		client, err := worker.NewClient(open(t, e.runtimeURL), quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{})
+		client, err := worker.NewClient(open(t, e.runtimeURL), quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -374,10 +374,15 @@ func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
 
 	completed, stop := startWorker()
 	defer stop()
-	for range len(runs) {
+	remaining := len(runs)
+	timeout := time.After(15 * time.Second)
+	for remaining > 0 {
 		select {
-		case <-completed:
-		case <-time.After(15 * time.Second):
+		case event := <-completed:
+			if event.Job.Kind == "workflow_run" {
+				remaining--
+			}
+		case <-timeout:
 			t.Fatal("queued jobs were not worked within 15s")
 		}
 	}
@@ -385,7 +390,7 @@ func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
 	succeeded := scalar[int](t, e.app, `
 		SELECT count(*) FROM runs
 		WHERE status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL`)
-	done := scalar[int](t, e.app, `SELECT count(*) FROM river_job WHERE state = 'completed'`)
+	done := scalar[int](t, e.app, `SELECT count(*) FROM river_job WHERE state = 'completed' AND kind = 'workflow_run'`)
 	events := scalar[int](t, e.app, `SELECT count(DISTINCT id) FROM hook_events`)
 	t.Logf("distinct events=%d committed runs=%d completed jobs=%d succeeded runs=%d",
 		events, len(runs), done, succeeded)

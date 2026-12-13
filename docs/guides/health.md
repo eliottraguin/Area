@@ -13,7 +13,7 @@ Each check runs in parallel with its own 800 ms timeout
 | --- | --- | --- | --- |
 | `database` | yes | `Ping` on the API's PostgreSQL pool | `unavailable`, `timeout` |
 | `worker` | yes | Age of the single `worker_heartbeat` row. A running worker rewrites it every 5 s; an age over 15 s (3 missed beats) means nothing works the queue, so hooks and workflows stop | `stale`, `unavailable`, `timeout` |
-| `provider:<service>` | no | `GET` on the provider's OpenID discovery document (Google for `gmail`), no redirects followed. Listed only when the provider is configured | `unavailable`, `timeout` |
+| `provider:<service>` | no | `GET` on Google's OpenID discovery document for `gmail` or the [GitHub rate limit endpoint](https://docs.github.com/en/rest/rate-limit/rate-limit) for `github`. No redirects followed. Listed only when the provider is configured | `unavailable`, `timeout` |
 
 - **200** with `"status": "ok"` when every required check passes. **503** with
   `"status": "failing"` otherwise.

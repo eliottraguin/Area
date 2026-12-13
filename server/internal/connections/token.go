@@ -32,6 +32,16 @@ var (
 // are serialized with reconnections and other refreshes using a database row
 // lock. Provider errors are not returned because they may contain secrets.
 func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service string, refresher TokenRefresher) (*oauth2.Token, error) {
+	return accessToken(ctx, pool, key, userID, service, refresher, "")
+}
+
+// RefreshRejected refreshes only if the rejected token is still current.
+// A concurrent reconnection or refresh is returned without invalidating it.
+func RefreshRejected(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service, rejected string, refresher TokenRefresher) (*oauth2.Token, error) {
+	return accessToken(ctx, pool, key, userID, service, refresher, rejected)
+}
+
+func accessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service string, refresher TokenRefresher, rejected string) (*oauth2.Token, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var result *oauth2.Token
@@ -55,7 +65,7 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 		if err != nil {
 			return err
 		}
-		if token.Valid() {
+		if token.Valid() && (rejected == "" || token.AccessToken != rejected) {
 			result = token
 			return nil
 		}
@@ -69,12 +79,16 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 		if refresher == nil {
 			return ErrTokenRefresh
 		}
+		if rejected != "" && token.AccessToken == rejected {
+			// oauth2.TokenSource otherwise returns an unexpired but rejected token.
+			token.Expiry = time.Unix(1, 0)
+		}
 		refreshed, err := refresher.RefreshToken(ctx, token)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		var retrieveErr *oauth2.RetrieveError
-		if errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_grant" {
+		if errors.Is(err, ErrReconnectRequired) || (errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == "invalid_grant") {
 			if _, err := tx.Exec(ctx, `UPDATE connections SET reconnect_required = true, reconnect_reason = 'grant_invalid', updated_at = now() WHERE user_id = $1 AND service = $2`, userID, service); err != nil {
 				return fmt.Errorf("mark invalid OAuth grant: %w", err)
 			}
@@ -210,10 +224,31 @@ func storeToken(ctx context.Context, tx pgx.Tx, key [32]byte, authorization Auth
 	_, err = tx.Exec(ctx, `INSERT INTO connections (user_id, service, token_ciphertext, token_expires_at)
 			VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, service) DO UPDATE
 			SET token_ciphertext = EXCLUDED.token_ciphertext, token_expires_at = EXCLUDED.token_expires_at,
-			    reconnect_required = false, reconnect_reason = NULL, updated_at = now()`,
+			    reconnect_required = false, reconnect_reason = NULL, granted_at = clock_timestamp(), updated_at = now()`,
 		userID, service, ciphertext, expiresAt)
 	if err != nil {
 		return fmt.Errorf("store encrypted OAuth grant: %w", err)
 	}
 	return nil
+}
+
+// RejectToken records an explicit provider rejection. A concurrent refresh or
+// reconnection must not be invalidated by a late response to the old token.
+func RejectToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service, rejected string) error {
+	var ciphertext []byte
+	err := pool.QueryRow(ctx, `SELECT token_ciphertext FROM connections
+		WHERE user_id=$1 AND service=$2 AND NOT reconnect_required`, userID, service).Scan(&ciphertext)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	current, err := DecryptToken(key, userID, service, ciphertext)
+	if err != nil || current.AccessToken != rejected {
+		return err
+	}
+	_, err = pool.Exec(ctx, `UPDATE connections SET reconnect_required=true, reconnect_reason='grant_invalid', updated_at=now()
+		WHERE user_id=$1 AND service=$2 AND token_ciphertext=$3 AND NOT reconnect_required`, userID, service, ciphertext)
+	return err
 }
