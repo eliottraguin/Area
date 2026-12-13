@@ -60,19 +60,48 @@ The only manual steps, done once per server.
 
 3. **Docker.** Install Docker Engine and the Compose plugin
    ([official instructions](https://docs.docker.com/engine/install/)).
-4. **Deployment user**, allowed to run Docker, with a key used only by CI:
+4. **Deployment user.** CI connects as `deploy`, a user without password or
+   sudo, allowed to run Docker. A key authenticates as the user whose
+   `authorized_keys` lists its public half, wherever it was generated: here,
+   `/home/deploy/.ssh/authorized_keys`.
+
+   On the VPS, as your usual admin user:
 
    ```sh
    sudo adduser --disabled-password --gecos '' deploy
    sudo usermod -aG docker deploy
-   # On your machine: a dedicated key, without passphrase.
-   ssh-keygen -t ed25519 -N '' -C area-deploy -f ~/.ssh/area-deploy
-   # Then append ~/.ssh/area-deploy.pub to /home/deploy/.ssh/authorized_keys
-   # on the VPS (mode 700 for .ssh, 600 for the file, owned by deploy).
+   sudo install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
    ```
 
-   Membership of the `docker` group is equivalent to root on the VPS: the key
-   only lives in the GitHub secret and must not be reused.
+   On your machine, generate a key dedicated to CI, without passphrase (CI
+   cannot type one):
+
+   ```sh
+   ssh-keygen -t ed25519 -N '' -C area-deploy -f ~/.ssh/area-deploy
+   cat ~/.ssh/area-deploy.pub
+   ```
+
+   Back on the VPS, install that public key for `deploy`, replacing
+   `ssh-ed25519 AAAA… area-deploy` with the line just printed:
+
+   ```sh
+   echo 'ssh-ed25519 AAAA… area-deploy' | sudo tee /home/deploy/.ssh/authorized_keys >/dev/null
+   sudo chown deploy:deploy /home/deploy/.ssh/authorized_keys
+   sudo chmod 600 /home/deploy/.ssh/authorized_keys
+   ```
+
+   From your machine, check that the key logs in as `deploy` and reaches
+   Docker:
+
+   ```sh
+   ssh -i ~/.ssh/area-deploy -o IdentitiesOnly=yes deploy@vps-15debcd3.vps.ovh.net docker ps
+   ```
+
+   Once the private key is in the `AREA_DEPLOY_SSH_KEY` secret (below),
+   delete it from your machine (`shred -u ~/.ssh/area-deploy`): it then only
+   lives in GitHub. Membership of the `docker` group is equivalent to root on
+   the VPS, so this key is used by CI only and never reused. If it leaks,
+   remove its line from `authorized_keys` and generate another.
 
 The checkout (`~/area`) and the images are created by the first deployment.
 The VPS needs no GHCR login: both packages are public.
