@@ -15,6 +15,19 @@ export const fr: typeof en = {
     reactions: 'REActions',
     retry: 'Réessayer',
   },
+  subscriptions: {
+    signIn: 'Connectez-vous',
+    signInReason: 'pour voir les services que vous avez connectés.',
+    failed: 'Les services connectés ne peuvent pas être chargés.',
+    active: 'Connecté',
+    notConnected: 'Non connecté',
+    reconnectRequired: 'Reconnexion nécessaire.',
+    reasons: {
+      grant_expired: 'L’accès a expiré.',
+      grant_revoked: 'L’accès a été révoqué auprès du service.',
+      grant_invalid: 'L’accès n’est plus valide.',
+    },
+  },
   errors: {
     network: 'Le serveur est injoignable.',
     http: 'Le serveur a répondu avec une erreur ({{status}}).',

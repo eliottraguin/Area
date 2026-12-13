@@ -1,7 +1,9 @@
 import { useCallback } from 'react'
+import { Link } from 'react-router'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import { useApi } from './useApi'
+import { useSubscriptions, type Subscription } from './useSubscriptions'
 
 export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
@@ -22,6 +24,8 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
     ),
   )
   const services = result?.ok ? result.data.services : undefined
+  const subscriptions = useSubscriptions(apiBaseUrl)
+  const subscribed = subscriptions.result?.ok ? subscriptions.result.data : undefined
 
   return (
     <section aria-labelledby="services-title">
@@ -39,16 +43,46 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
           </button>
         </>
       )}
+      {!subscriptions.signedIn && (
+        <p>
+          <Link to="/login">{t('subscriptions.signIn')}</Link> {t('subscriptions.signInReason')}
+        </p>
+      )}
+      {subscriptions.result && !subscriptions.result.ok && (
+        <>
+          <p role="alert">{t('subscriptions.failed')}</p>
+          <button type="button" onClick={subscriptions.retry}>
+            {t('services.retry')}
+          </button>
+        </>
+      )}
       {services?.length === 0 && <p role="status">{t('services.empty')}</p>}
       {services?.map((service) => (
           <article key={service.id}>
             <h3>{service.name}</h3>
             <p>{service.description}</p>
+            {subscribed && (
+              <p>
+                <ConnectionState subscription={subscribed.find((item) => item.service_id === service.id)} />
+              </p>
+            )}
             <Capabilities title={t('services.actions')} serviceId={service.id} items={service.actions} />
             <Capabilities title={t('services.reactions')} serviceId={service.id} items={service.reactions} />
           </article>
         ))}
     </section>
+  )
+}
+
+function ConnectionState({ subscription }: { subscription?: Subscription }) {
+  const { t } = useTranslation()
+  if (!subscription) return t('subscriptions.notConnected')
+  if (subscription.status === 'active') return t('subscriptions.active')
+  return (
+    <>
+      {t('subscriptions.reconnectRequired')}
+      {subscription.reason && ` ${t(`subscriptions.reasons.${subscription.reason}`)}`}
+    </>
   )
 }
 

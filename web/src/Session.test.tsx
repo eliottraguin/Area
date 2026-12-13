@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import App from './App'
@@ -62,6 +62,8 @@ function renderApp(path = '/login') {
   )
 }
 
+const navigation = () => within(screen.getByRole('navigation', { name: 'Main navigation' }))
+
 function fillAndSubmit() {
   fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'ada@example.test' } })
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'correct horse battery' } })
@@ -75,7 +77,7 @@ test('signs in, shows who is connected and leaves the login page', async () => {
 
   expect(await screen.findByText('Signed in as ada@example.test')).toBeDefined()
   expect(await screen.findByRole('heading', { name: 'Services' })).toBeDefined()
-  expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+  expect(navigation().queryByRole('link', { name: 'Sign in' })).toBeNull()
   expect(calls[0]).toMatchObject({
     method: 'POST',
     path: '/sessions',
@@ -110,7 +112,7 @@ test('signs out and revokes the session with its token', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
 
   expect(screen.queryByText(/Signed in as/)).toBeNull()
-  expect(screen.getByRole('link', { name: 'Sign in' })).toBeDefined()
+  expect(navigation().getByRole('link', { name: 'Sign in' })).toBeDefined()
   expect(calls.find((call) => call.method === 'DELETE')).toMatchObject({
     method: 'DELETE',
     path: '/sessions/current',
@@ -138,7 +140,7 @@ test('ends the session when it expires and says so on the login page', async () 
 
   await act(() => vi.advanceTimersByTimeAsync(60_000))
   expect(screen.queryByText(/Signed in as/)).toBeNull()
-  fireEvent.click(screen.getByRole('link', { name: 'Sign in' }))
+  fireEvent.click(navigation().getByRole('link', { name: 'Sign in' }))
   expect(screen.getByText('Your session has expired. Sign in again.')).toBeDefined()
 })
 

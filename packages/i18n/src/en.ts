@@ -13,6 +13,19 @@ export const en = {
     reactions: 'REActions',
     retry: 'Retry',
   },
+  subscriptions: {
+    signIn: 'Sign in',
+    signInReason: 'to see which services you have connected.',
+    failed: 'The connected services cannot be loaded.',
+    active: 'Connected',
+    notConnected: 'Not connected',
+    reconnectRequired: 'Reconnection required.',
+    reasons: {
+      grant_expired: 'The access has expired.',
+      grant_revoked: 'The access was revoked at the service.',
+      grant_invalid: 'The access is no longer valid.',
+    },
+  },
   errors: {
     network: 'The server cannot be reached.',
     http: 'The server answered with an error ({{status}}).',

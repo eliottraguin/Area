@@ -2,8 +2,10 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 // The response of the server: go test fails if it no longer gives this one.
 import catalogue from '../../api/fixtures/listServices/200.json'
+import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import ServiceList from './ServiceList'
+import { SessionContext } from './session'
 
 afterEach(() => {
   cleanup()
@@ -17,7 +19,13 @@ function stubFetch(response: Response) {
 function renderList() {
   render(
     <I18nextProvider i18n={createI18n('en')}>
-      <ServiceList apiBaseUrl="http://api.test" />
+      <MemoryRouter>
+        <SessionContext
+          value={{ expired: false, signIn() {}, signOut() {}, expire() {} }}
+        >
+          <ServiceList apiBaseUrl="http://api.test" />
+        </SessionContext>
+      </MemoryRouter>
     </I18nextProvider>,
   )
 }
@@ -73,4 +81,13 @@ test('loads the services again on retry', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeDefined()
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('asks a visitor to sign in instead of showing connections', async () => {
+  stubFetch(Response.json(catalogue))
+  renderList()
+  await screen.findByRole('heading', { name: 'GitHub' })
+  expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login')
+  expect(screen.queryByText('Not connected')).toBeNull()
+  expect(fetch).toHaveBeenCalledTimes(1)
 })
