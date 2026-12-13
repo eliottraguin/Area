@@ -9,10 +9,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
+	"github.com/eliottraguin/area/server/internal/hooks"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 	"github.com/eliottraguin/area/server/internal/workflows"
@@ -32,6 +34,8 @@ type Server struct {
 	trustProxyHeaders bool
 	oauthProviders    map[string]connections.OAuthProvider
 	oauthTokenKey     *[32]byte
+	workflowPollers   hooks.Pollers
+	workflowPool      *pgxpool.Pool
 }
 
 // WithOAuthTokenKey enables encrypted storage of service grants.
@@ -147,10 +151,10 @@ func serveDocs(w http.ResponseWriter, _ *http.Request) {
 // unavailable.
 func sanitize(err error) HealthCheckError {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return Timeout
+		return HealthCheckErrorTimeout
 	}
 	if errors.Is(err, health.ErrStale) {
-		return Stale
+		return HealthCheckErrorStale
 	}
-	return Unavailable
+	return HealthCheckErrorUnavailable
 }

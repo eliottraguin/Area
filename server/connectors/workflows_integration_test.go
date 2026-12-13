@@ -50,6 +50,9 @@ func TestDelegatedWorkflow(t *testing.T) {
 	worker := engine.NewRunWorker(pool, logger, cfg.Config)
 	var owner string
 	var githubStatus, gmailStatus, posts, checks, renewals int
+	var retryAfter string
+	var githubAccessOverride string
+	var onGitHubPost func()
 	githubStatus, gmailStatus = http.StatusCreated, http.StatusOK
 	response := func(status int, body string) *http.Response {
 		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
@@ -71,14 +74,25 @@ func TestDelegatedWorkflow(t *testing.T) {
 			return response(gmailStatus, "{}"), nil
 		case "POST https://api.github.com/repos/team/triage/issues":
 			posts++
-			if req.Header.Get("Authorization") != "Bearer private-github-"+owner {
+			expected := "private-github-" + owner
+			if githubAccessOverride != "" {
+				expected = githubAccessOverride
+			}
+			if req.Header.Get("Authorization") != "Bearer "+expected {
 				t.Fatal("wrong GitHub owner")
 			}
 			var payload map[string]string
 			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload["title"] != "Bug report" || payload["body"] != "Mail excerpt" {
 				t.Fatal("wrong issue input")
 			}
-			return response(githubStatus, `{"number":7,"title":"Bug report","html_url":"https://github.com/team/triage/issues/7","other":"private-data"}`), nil
+			if onGitHubPost != nil {
+				onGitHubPost()
+			}
+			res := response(githubStatus, `{"number":7,"title":"Bug report","html_url":"https://github.com/team/triage/issues/7","other":"private-data"}`)
+			if retryAfter != "" {
+				res.Header.Set("Retry-After", retryAfter)
+			}
+			return res, nil
 		default:
 			t.Fatal("unexpected external request")
 			return nil, nil
@@ -156,10 +170,13 @@ func TestDelegatedWorkflow(t *testing.T) {
 	owner = "bob"
 	id = accept(second, "one")
 	githubStatus = http.StatusTooManyRequests
-	if work(id, 1) == nil {
-		t.Fatal("expected transient error")
+	retryAfter = "42"
+	var snooze *river.JobSnoozeError
+	if err := work(id, 1); !errors.As(err, &snooze) || snooze.Duration != 42*time.Second {
+		t.Fatalf("expected provider delay, got %v", err)
 	}
 	githubStatus = http.StatusCreated
+	retryAfter = ""
 	if err := work(id, 2); err != nil || posts != 3 || checks != 2 || renewals != 2 {
 		t.Fatalf("retry: %v", err)
 	}
@@ -181,8 +198,52 @@ func TestDelegatedWorkflow(t *testing.T) {
 	if work(accept(first, "uncertain"), 1) == nil || posts != 5 {
 		t.Fatal("ambiguous response should stop the run")
 	}
+	githubStatus = http.StatusTooManyRequests
+	retryAfter = "3601"
+	limited := accept(first, "rate-limit-long")
+	if err := work(limited, 1); err == nil {
+		t.Fatal("expected permanent limit failure")
+	}
+	var status string
+	if err := pool.QueryRow(ctx, `SELECT status FROM runs WHERE id=$1`, limited).Scan(&status); err != nil || status != "failed" {
+		t.Fatalf("long rate limit: status %q, err %v", status, err)
+	}
+	retryAfter = "30"
+	cumulative := accept(first, "rate-limit-cumulative")
+	if err := work(cumulative, 1); !errors.As(err, &snooze) || snooze.Duration != 30*time.Second {
+		t.Fatalf("first rate limit: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE github_rate_limit_windows SET started_at=clock_timestamp()-interval '59 minutes'
+		WHERE run_id=$1`, cumulative); err != nil {
+		t.Fatal(err)
+	}
+	retryAfter = "120"
+	if err := work(cumulative, 2); err == nil {
+		t.Fatal("cumulative rate limit should fail")
+	}
+	if err := pool.QueryRow(ctx, `SELECT status FROM runs WHERE id=$1`, cumulative).Scan(&status); err != nil || status != "failed" {
+		t.Fatalf("cumulative limit: status %q, err %v", status, err)
+	}
+	// A 401 for a token replaced while the request was in flight must not
+	// invalidate the newer connection or leave the write reservation stuck.
+	githubStatus, retryAfter = http.StatusUnauthorized, ""
+	onGitHubPost = func() {
+		onGitHubPost = nil
+		githubAccessOverride = "private-github-alice-reconnected"
+		if err := connections.StoreToken(ctx, pool, key, alice, "github", &oauth2.Token{AccessToken: githubAccessOverride}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconnected := accept(first, "late-unauthorized")
+	if err := work(reconnected, 1); err == nil {
+		t.Fatal("expected a safe retry after the stale token was rejected")
+	}
+	githubStatus = http.StatusCreated
+	if err := work(reconnected, 2); err != nil {
+		t.Fatalf("retry after reconnection: %v", err)
+	}
 	gmailStatus = http.StatusUnauthorized
-	if work(accept(first, "two"), 1) == nil || posts != 5 {
+	if work(accept(first, "two"), 1) == nil || posts != 10 {
 		t.Fatal("reaction ran after mailbox access was rejected")
 	}
 	var leaked bool

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -31,7 +32,8 @@ func newClient(ctx context.Context, access oauthflow.Access, owner string) (*gma
 	}
 	client.Transport = boundedTransport{send: client.Transport.RoundTrip}
 	client.Timeout = 10 * time.Second
-	return gmailapi.NewService(ctx, option.WithHTTPClient(client))
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return gmailapi.NewService(ctx, option.WithHTTPClient(client), option.WithLogger(logger))
 }
 
 type boundedTransport struct {
@@ -53,8 +55,16 @@ type limitedBody struct {
 }
 
 func (b *limitedBody) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
 	if b.remaining <= 0 {
-		return 0, errResponseTooLarge
+		var extra [1]byte
+		n, err := b.ReadCloser.Read(extra[:])
+		if n > 0 {
+			return 0, errResponseTooLarge
+		}
+		return 0, err
 	}
 	if int64(len(p)) > b.remaining {
 		p = p[:b.remaining]

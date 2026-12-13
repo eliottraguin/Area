@@ -24,7 +24,6 @@ type Access struct {
 type Authorized struct {
 	access Access
 	owner  string
-	token  string
 }
 
 // NewHTTPClient binds a provider client to the owner's grant and preserves
@@ -51,14 +50,14 @@ func (a Access) Authorize(ctx context.Context, owner string) (*Authorized, error
 	if a.Refresher == nil {
 		return nil, &engine.NodeError{Code: engine.CodeReactionUnavailable, Message: "Service is not configured", Permanent: true}
 	}
-	token, err := connections.AccessToken(ctx, a.Pool, a.Key, owner, a.Service, a.Refresher)
+	_, err := connections.AccessToken(ctx, a.Pool, a.Key, owner, a.Service, a.Refresher)
 	if err != nil {
 		if errors.Is(err, connections.ErrConnectionNotFound) || errors.Is(err, connections.ErrReconnectRequired) {
 			return nil, reconnect()
 		}
 		return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not load service access"}
 	}
-	return &Authorized{access: a, owner: owner, token: token.AccessToken}, nil
+	return &Authorized{access: a, owner: owner}, nil
 }
 
 func (c *Authorized) Do(req *http.Request) (*http.Response, error) {
@@ -67,7 +66,14 @@ func (c *Authorized) Do(req *http.Request) (*http.Response, error) {
 		return nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Invalid service destination", Permanent: true}
 	}
 	ctx := req.Context()
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	token, err := connections.AccessToken(ctx, a.Pool, a.Key, c.owner, a.Service, a.Refresher)
+	if errors.Is(err, connections.ErrConnectionNotFound) || errors.Is(err, connections.ErrReconnectRequired) {
+		return nil, reconnect()
+	}
+	if err != nil {
+		return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not load service access"}
+	}
+	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	// #nosec G704 -- HTTPS origin checked against the connector constant above. Client rejects redirects.
 	res, err := Client(ctx).Do(req)
 	if err != nil {
@@ -75,10 +81,14 @@ func (c *Authorized) Do(req *http.Request) (*http.Response, error) {
 	}
 	if res.StatusCode == http.StatusUnauthorized {
 		_ = res.Body.Close()
-		if err := connections.RejectToken(ctx, a.Pool, a.Key, c.owner, a.Service, c.token); err != nil {
-			return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not record rejected access"}
+		_, err := connections.RefreshRejected(ctx, a.Pool, a.Key, c.owner, a.Service, token.AccessToken, a.Refresher)
+		if errors.Is(err, connections.ErrReconnectRequired) || errors.Is(err, connections.ErrConnectionNotFound) {
+			return nil, reconnect()
 		}
-		return nil, reconnect()
+		if err != nil {
+			return nil, &engine.NodeError{Code: "access_refresh_failed", Message: "Could not renew rejected access"}
+		}
+		return nil, &engine.NodeError{Code: "access_renewed", Message: "Service access renewed; retry the request"}
 	}
 	return res, nil
 }

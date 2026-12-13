@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	ghapi "github.com/google/go-github/v82/github"
 
@@ -51,6 +53,12 @@ func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[stri
 	}
 	issue, res, err := api.Issues.Create(ctx, owner, repo, request)
 	var failure *engine.NodeError
+	if errors.As(err, &failure) && (failure.Code == "access_renewed" || failure.Code == "access_refresh_failed") {
+		if _, dbErr := c.Access.Pool.Exec(ctx, `DELETE FROM github_issue_attempts WHERE run_id=$1 AND node_key=$2`, run, node); dbErr != nil {
+			return nil, dbErr
+		}
+		return nil, failure
+	}
 	if errors.As(err, &failure) && failure.Permanent {
 		return nil, failure
 	}
@@ -59,11 +67,7 @@ func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[stri
 	}
 	if res.StatusCode == http.StatusTooManyRequests || (res.StatusCode == http.StatusForbidden &&
 		(res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0")) {
-		// GitHub explicitly refused the write. A subsequent attempt is safe.
-		if _, err := c.Access.Pool.Exec(ctx, `DELETE FROM github_issue_attempts WHERE run_id=$1 AND node_key=$2`, run, node); err != nil {
-			return nil, err
-		}
-		return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "GitHub rate limit reached"}
+		return nil, c.rateLimited(ctx, run, node, res.Header)
 	}
 	if res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout {
 		return nil, uncertainIssue()
@@ -101,4 +105,56 @@ func issueOutput(issue *ghapi.Issue) (map[string]any, error) {
 
 func uncertainIssue() error {
 	return &engine.NodeError{Code: "issue_outcome_unknown", Message: "Check the repository before repeating this issue creation", Permanent: true}
+}
+
+// rateLimited records the first explicit refusal and releases the reservation
+// atomically. The one-hour budget survives worker restarts and snoozes.
+func (c Reactions) rateLimited(ctx context.Context, run, node string, header http.Header) error {
+	delay := time.Minute
+	if value := header.Get("Retry-After"); value != "" {
+		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
+			// A value over one hour cannot fit the retry budget. Cap it
+			// before converting to time.Duration to avoid integer overflow.
+			if seconds > 3600 {
+				delay = time.Hour + time.Second
+			} else {
+				delay = time.Duration(seconds) * time.Second
+			}
+		} else if date, err := http.ParseTime(value); err == nil {
+			delay = time.Until(date)
+		} else {
+			return &engine.NodeError{Code: "rate_limit_invalid", Message: "GitHub returned an invalid retry delay", Permanent: true}
+		}
+	} else if value := header.Get("X-RateLimit-Reset"); value != "" {
+		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds > 0 {
+			delay = time.Until(time.Unix(seconds, 0))
+		} else {
+			return &engine.NodeError{Code: "rate_limit_invalid", Message: "GitHub returned an invalid retry delay", Permanent: true}
+		}
+	}
+	if delay < time.Second {
+		delay = time.Second
+	}
+	tx, err := c.Access.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	var started, now time.Time
+	err = tx.QueryRow(ctx, `INSERT INTO github_rate_limit_windows (run_id,node_key)
+		VALUES ($1,$2) ON CONFLICT (run_id,node_key) DO UPDATE SET node_key=EXCLUDED.node_key
+		RETURNING started_at,clock_timestamp()`, run, node).Scan(&started, &now)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM github_issue_attempts WHERE run_id=$1 AND node_key=$2`, run, node); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if now.Add(delay).After(started.Add(time.Hour)) {
+		return &engine.NodeError{Code: "rate_limit_timeout", Message: "GitHub rate limit exceeds the one-hour retry window", Permanent: true}
+	}
+	return &engine.NodeError{Code: "rate_limited", Message: "GitHub rate limit reached", RetryAfter: delay}
 }

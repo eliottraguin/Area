@@ -5,13 +5,16 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"mime"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
+	"golang.org/x/text/encoding/htmlindex"
 	gmailapi "google.golang.org/api/gmail/v1"
 
 	"github.com/eliottraguin/area/server/internal/hooks"
@@ -34,60 +37,102 @@ func header(p *gmailapi.MessagePart, name string) string {
 
 // Prefer plain text in multipart/alternative. Attachments and forwarded
 // messages must not trigger the workflow on their own.
-func text(p *gmailapi.MessagePart, kind string) string {
+var errInvalidCharset = errors.New("invalid or unsupported message charset")
+
+func text(p *gmailapi.MessagePart, kind string) (string, error) {
 	if p == nil {
-		return ""
+		return "", nil
 	}
 	if p.Filename != "" || strings.HasPrefix(strings.ToLower(header(p, "Content-Disposition")), "attachment") {
-		return ""
+		return "", nil
 	}
 	if strings.EqualFold(p.MimeType, kind) {
 		if p.Body == nil {
-			return ""
+			return "", nil
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(p.Body.Data, "="))
 		if err != nil {
-			return ""
+			return "", errInvalidCharset
+		}
+		charset := "utf-8"
+		if contentType := header(p, "Content-Type"); contentType != "" {
+			_, params, err := mime.ParseMediaType(contentType)
+			if err != nil {
+				return "", errInvalidCharset
+			}
+			if params["charset"] != "" {
+				charset = params["charset"]
+			}
+		}
+		encoding, err := htmlindex.Get(charset)
+		if err != nil {
+			return "", errInvalidCharset
+		}
+		decoded, err := io.ReadAll(encoding.NewDecoder().Reader(strings.NewReader(string(raw))))
+		if err != nil || !utf8.Valid(decoded) || strings.ContainsRune(string(decoded), '\uFFFD') {
+			return "", errInvalidCharset
 		}
 		if kind == "text/html" {
-			return visibleText(string(raw))
+			return visibleText(string(decoded)), nil
 		}
-		return string(raw)
+		return string(decoded), nil
 	}
 	if !strings.HasPrefix(p.MimeType, "multipart/") {
-		return ""
+		return "", nil
 	}
 	var chunks []string
 	for _, sub := range p.Parts {
-		if s := text(sub, kind); s != "" {
+		s, err := text(sub, kind)
+		if err != nil {
+			return "", err
+		}
+		if s != "" {
 			chunks = append(chunks, s)
 		}
 	}
-	return strings.Join(chunks, "\n")
+	return strings.Join(chunks, "\n"), nil
 }
 
 func visibleText(data string) string {
-	z := html.NewTokenizer(strings.NewReader(data))
+	root, err := html.Parse(strings.NewReader(data))
+	if err != nil {
+		return ""
+	}
 	var text strings.Builder
-	for {
-		token := z.Next()
-		switch token {
-		case html.ErrorToken:
-			return strings.Join(strings.Fields(text.String()), " ")
-		case html.StartTagToken, html.EndTagToken:
-			tag, _ := z.TagName()
-			switch string(tag) {
-			case "style", "script", "title":
-				if token == html.StartTagToken {
-					z.Next()
+	var visit func(*html.Node)
+	visit = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			switch node.Data {
+			case "style", "script", "title", "template":
+				return
+			}
+			for _, attr := range node.Attr {
+				if strings.EqualFold(attr.Key, "hidden") {
+					return
 				}
+			}
+		}
+		if node.Type == html.TextNode {
+			text.WriteString(node.Data)
+		}
+		if node.Type == html.ElementNode {
+			switch node.Data {
 			case "br", "p", "div", "li", "tr", "td", "h1", "h2", "h3":
 				text.WriteByte(' ')
 			}
-		case html.TextToken:
-			text.Write(z.Text())
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			visit(child)
+		}
+		if node.Type == html.ElementNode {
+			switch node.Data {
+			case "p", "div", "li", "tr", "td", "h1", "h2", "h3":
+				text.WriteByte(' ')
+			}
 		}
 	}
+	visit(root)
+	return strings.Join(strings.Fields(text.String()), " ")
 }
 
 var messageID = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
@@ -115,9 +160,13 @@ func (c gmailClient) message(ctx context.Context, id string, since time.Time) (*
 	if at.Before(since) || !slices.Contains(msg.LabelIds, "INBOX") || slices.Contains(msg.LabelIds, "DRAFT") {
 		return nil, nil
 	}
-	body := text(msg.Payload, "text/plain")
-	if strings.TrimSpace(body) == "" {
-		body = text(msg.Payload, "text/html")
+	body, bodyErr := text(msg.Payload, "text/plain")
+	if bodyErr == nil && strings.TrimSpace(body) == "" {
+		body, bodyErr = text(msg.Payload, "text/html")
+	}
+	if bodyErr != nil {
+		payload := []byte(`{"_area_trigger_error":"invalid_message_encoding"}`)
+		return &hooks.Occurrence{ExternalID: id, OccurredAt: at, Payload: payload}, nil
 	}
 	payload, err := json.Marshal(map[string]string{
 		"message_id": id, "subject": header(msg.Payload, "Subject"),

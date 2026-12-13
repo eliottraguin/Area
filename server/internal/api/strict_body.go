@@ -53,11 +53,13 @@ func (s *Server) checkWorkflowBody(next http.Handler) http.Handler {
 		}
 		if r.Method == http.MethodPatch {
 			var fields map[string]json.RawMessage
-			if json.Unmarshal(data, &fields) == nil {
-				if missing := absent(fields, "", "enabled"); len(missing) > 0 {
-					writeRejected(w, missing)
-					return
-				}
+			if err := json.Unmarshal(data, &fields); err != nil {
+				s.invalidBody(w, r, err)
+				return
+			}
+			if missing := absent(fields, "", "enabled"); len(missing) > 0 {
+				writeRejected(w, missing)
+				return
 			}
 		} else if missing := missingFields(data); len(missing) > 0 {
 			writeRejected(w, missing)

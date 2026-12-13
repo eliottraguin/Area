@@ -40,7 +40,14 @@ func registerPolling(config *river.Config, events *hooks.Service, pollers hooks.
 	p := polling{events, pollers}
 	river.AddWorker(config.Workers, &scanWorker{polling: p})
 	river.AddWorker(config.Workers, &pollWorker{polling: p})
-	config.Queues["polling"] = river.QueueConfig{MaxWorkers: 3}
+	for source := range pollers {
+		config.Queues[source.Queue()] = river.QueueConfig{MaxWorkers: 3}
+	}
+	// Drain polling jobs created by the previous release. Future scans enqueue
+	// into capability-specific queues.
+	if len(pollers) != 0 {
+		config.Queues["polling"] = river.QueueConfig{MaxWorkers: 3}
+	}
 	config.PeriodicJobs = append(config.PeriodicJobs, river.NewPeriodicJob(river.PeriodicInterval(time.Minute),
 		func() (river.JobArgs, *river.InsertOpts) {
 			return scanArgs{}, &river.InsertOpts{MaxAttempts: 1}
@@ -48,21 +55,23 @@ func registerPolling(config *river.Config, events *hooks.Service, pollers hooks.
 }
 
 func (w *scanWorker) Work(ctx context.Context, _ *river.Job[scanArgs]) error {
-	ids, err := w.events.PollTargets(ctx, w.pollers)
+	targets, err := w.events.PollTargets(ctx)
 	if err != nil {
 		return errors.New("list active polling triggers")
 	}
-	if len(ids) == 0 {
+	if len(targets) == 0 {
 		return nil
 	}
 	// A page retry or a slow provider must not start another poll for the same workflow.
-	opts := &river.InsertOpts{Queue: "polling", MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
+	opts := river.InsertOpts{MaxAttempts: 3, UniqueOpts: river.UniqueOpts{
 		ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending,
 			rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled},
 	}}
-	jobs := make([]river.InsertManyParams, 0, len(ids))
-	for _, id := range ids {
-		jobs = append(jobs, river.InsertManyParams{Args: pollArgs{id}, InsertOpts: opts})
+	jobs := make([]river.InsertManyParams, 0, len(targets))
+	for _, target := range targets {
+		options := opts
+		options.Queue = target.Source.Queue()
+		jobs = append(jobs, river.InsertManyParams{Args: pollArgs{target.WorkflowID}, InsertOpts: &options})
 	}
 	_, err = river.ClientFromContext[pgx.Tx](ctx).InsertMany(ctx, jobs)
 	if err != nil {

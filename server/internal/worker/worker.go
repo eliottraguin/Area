@@ -63,13 +63,11 @@ func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(
 		},
 		Workers: workers,
 	}
-	if len(pollers) > 0 {
-		events, err := hooks.NewService(pool, logger)
-		if err != nil {
-			return nil, err
-		}
-		registerPolling(config, events, pollers)
+	events, err := hooks.NewService(pool, logger)
+	if err != nil {
+		return nil, err
 	}
+	registerPolling(config, events, pollers)
 	client, err := river.NewClient(riverpgxv5.New(pool), config)
 	if err != nil {
 		return nil, fmt.Errorf("river client: %w", err)

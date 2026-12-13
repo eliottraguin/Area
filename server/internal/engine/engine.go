@@ -147,6 +147,10 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 
 	var node *NodeError
 	permanent := errors.As(failure, &node) && node.Permanent
+	if node != nil && node.RetryAfter > 0 && !permanent {
+		log.WarnContext(ctx, "run deferred by provider", "retry_after", node.RetryAfter)
+		return river.JobSnooze(node.RetryAfter)
+	}
 	// A job queued by an earlier release carries a higher limit than ours.
 	if !permanent && job.Attempt < min(job.MaxAttempts, maxAttempts) {
 		log.WarnContext(ctx, "run attempt failed", "error", failure)

@@ -259,6 +259,7 @@ in the form. Keep this tab open while authorizing both services.
   const form = dialog.querySelector("form")
   const message = dialog.lastElementChild
   let token
+  let signingIn = false
   async function request(path, method, data) {
     const headers = { "Content-Type": "application/json" }
     if (token) headers.Authorization = "Bearer " + token
@@ -268,6 +269,9 @@ in the form. Keep this tab open while authorizing both services.
   }
   form.onsubmit = async event => {
     event.preventDefault()
+    if (signingIn) return
+    signingIn = true
+    form.querySelector("button").disabled = true
     try {
       const session = await request("sessions", "POST", Object.fromEntries(new FormData(form)))
       token = session.token
@@ -295,7 +299,11 @@ in the form. Keep this tab open while authorizing both services.
         await request("sessions/current", "DELETE")
         dialog.remove()
       }
-    } catch (error) { message.textContent = error.message }
+    } catch (error) {
+      signingIn = false
+      form.querySelector("button").disabled = false
+      message.textContent = error.message
+    }
   }
 })()
 ```

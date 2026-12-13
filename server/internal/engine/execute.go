@@ -144,6 +144,10 @@ func (r *run) trigger(ctx context.Context) error {
 		return nil
 	}
 	cp := Checkpoint{NodeID: id, Attempts: r.done[id].Attempts + 1, StartedAt: r.now()}
+	if r.Event["_area_trigger_error"] == "invalid_message_encoding" {
+		cp.CompletedAt = r.now()
+		return r.fail(ctx, cp, &NodeError{Code: "invalid_message_encoding", Message: "The message text encoding could not be decoded", Permanent: true})
+	}
 	if check := r.Triggers[r.Definition.Trigger.Service]; check != nil {
 		checkCtx, cancel := context.WithTimeout(ctx, reactionTimeout)
 		err := check(checkCtx, r.UserID)

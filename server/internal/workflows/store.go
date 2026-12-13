@@ -29,13 +29,22 @@ type Summary struct {
 	ID      string
 	Name    string
 	Enabled bool
+	Trigger Node
 }
 
 // Store saves the workflows of the users.
 type Store struct {
 	pool     *pgxpool.Pool
 	services []catalog.Service
+	pollers  map[string]bool
 }
+
+// WithPollers configures which trigger capabilities this API can activate.
+func (s *Store) WithPollers(pollers map[string]bool) {
+	s.pollers = pollers
+}
+
+func PollerKey(service, capability string) string { return service + "\x00" + capability }
 
 // NewStore returns the store of the workflows, checked against the catalogue.
 func NewStore(pool *pgxpool.Pool, services []catalog.Service) *Store {
@@ -380,7 +389,9 @@ func readGraph(ctx context.Context, tx pgx.Tx, w *Workflow) error {
 // List returns the workflows of the user, newest first.
 func (s *Store) List(ctx context.Context, userID string) ([]Summary, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, name, enabled FROM workflows WHERE user_id = $1 ORDER BY id DESC`, userID)
+		`SELECT w.id, w.name, w.enabled, COALESCE(n.service,''), COALESCE(n.type,'')
+		 FROM workflows w LEFT JOIN nodes n ON n.workflow_id=w.id AND n.kind='trigger'
+		 WHERE w.user_id = $1 ORDER BY w.id DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list workflows: %w", err)
 	}
@@ -388,7 +399,7 @@ func (s *Store) List(ctx context.Context, userID string) ([]Summary, error) {
 	out := []Summary{}
 	for rows.Next() {
 		var w Summary
-		if err := rows.Scan(&w.ID, &w.Name, &w.Enabled); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &w.Enabled, &w.Trigger.Service, &w.Trigger.Capability); err != nil {
 			return nil, fmt.Errorf("scan workflow: %w", err)
 		}
 		out = append(out, w)

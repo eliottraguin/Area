@@ -2,6 +2,8 @@ package hooks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -27,26 +29,35 @@ type Page struct {
 type Poller func(context.Context, PollRequest) (Page, error)
 type Pollers map[Source]Poller
 
-// PollTargets only selects subscribed, active owners. Job arguments contain
-// the workflow ID alone. The worker resolves the current trigger at execution.
-func (s *Service) PollTargets(ctx context.Context, pollers Pollers) ([]string, error) {
+// Queue is stable across worker instances and does not expose user data.
+func (s Source) Queue() string {
+	sum := sha256.Sum256([]byte(s.Service + "\x00" + s.Capability))
+	return "poll_" + hex.EncodeToString(sum[:12])
+}
+
+type PollTarget struct {
+	WorkflowID string
+	Source     Source
+}
+
+// PollTargets selects subscribed, active owners. The queue is derived from
+// the source; only workers configured for that source consume its jobs.
+func (s *Service) PollTargets(ctx context.Context) ([]PollTarget, error) {
 	rows, err := s.pool.Query(ctx, `SELECT w.id, n.service, n.type `+activeTrigger)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var ids []string
+	var targets []PollTarget
 	for rows.Next() {
 		var id string
 		var source Source
 		if err := rows.Scan(&id, &source.Service, &source.Capability); err != nil {
 			return nil, err
 		}
-		if pollers[source] != nil {
-			ids = append(ids, id)
-		}
+		targets = append(targets, PollTarget{WorkflowID: id, Source: source})
 	}
-	return ids, rows.Err()
+	return targets, rows.Err()
 }
 
 const activeTrigger = `

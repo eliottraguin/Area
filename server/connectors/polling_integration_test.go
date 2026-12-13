@@ -107,9 +107,12 @@ func TestGmailPollingToGitHub(t *testing.T) {
 			if q.Get("pageToken") != "more" {
 				t.Error("wrong page token")
 			}
-			return reply(http.StatusOK, `{"historyId":"124","history":[{"messagesAdded":[{"message":{"id":"a"}},{"message":{"id":"b"}}]}]}`)
-		case "messages/a", "messages/b", "messages/old":
+			return reply(http.StatusOK, `{"historyId":"124","history":[{"messagesAdded":[{"message":{"id":"a"}},{"message":{"id":"invalid"}},{"message":{"id":"b"}}]}]}`)
+		case "messages/a", "messages/b", "messages/old", "messages/invalid":
 			id := strings.TrimPrefix(path, "messages/")
+			if id == "invalid" {
+				return reply(http.StatusOK, fmt.Sprintf(`{"id":"invalid","internalDate":"%d","labelIds":["INBOX"],"payload":{"mimeType":"text/plain","headers":[{"name":"Content-Type","value":"text/plain; charset=not-a-charset"}],"body":{"data":"cHJpdmF0ZQ"}}}`, time.Now().Add(time.Second).UnixMilli()))
+			}
 			body := "A BUG here"
 			if id == "b" {
 				body = "debug here"
@@ -129,6 +132,9 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	if err := poll(); err != nil {
 		t.Fatal(err)
 	}
+	if err := poll(); err != nil {
+		t.Fatal(err)
+	}
 	before, err := events.Cursor(ctx, saved.ID)
 	if err != nil || before == "" {
 		t.Fatal("missing initial cursor")
@@ -139,11 +145,44 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	if after, err := events.Cursor(ctx, saved.ID); err != nil || before != after {
 		t.Fatal("advanced after failure")
 	}
+	// The leader may lack this trigger. A second worker advertises the
+	// Gmail queue and must still process jobs scheduled by the first.
+	firstWorker, err := worker.NewClient(pool, logger, key, nil, cfg.Config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstDone, firstCancel := firstWorker.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
+	defer firstCancel()
+	if err := firstWorker.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := firstWorker.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	// With no compatible worker, the poll remains queued until one starts.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var pending bool
+		err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM river_job
+			WHERE kind='poll_trigger' AND state='available' AND args->>'workflow_id'=$1)`, saved.ID).Scan(&pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pending {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("poll was not queued while the compatible worker was offline")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 	jobs, err := worker.NewClient(pool, logger, key, nil, cfg.Config, cfg.Pollers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed)
+	done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
 	defer cancel()
 	if err := jobs.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -154,13 +193,20 @@ func TestGmailPollingToGitHub(t *testing.T) {
 		}
 	}()
 	timeout := time.After(20 * time.Second)
-	for runs := 0; runs < 2; {
+	for runs := 0; runs < 3; {
 		select {
 		case e := <-done:
 			if e.Kind == river.EventKindJobFailed {
 				t.Fatalf("failed %s: %v", e.Job.Kind, e.Job.Errors)
 			}
-			if e.Job.Kind == "workflow_run" {
+			if e.Job.Kind == "workflow_run" && (e.Kind == river.EventKindJobCompleted || e.Kind == river.EventKindJobCancelled) {
+				runs++
+			}
+		case e := <-firstDone:
+			if e.Kind == river.EventKindJobFailed {
+				t.Fatalf("failed %s: %v", e.Job.Kind, e.Job.Errors)
+			}
+			if e.Job.Kind == "workflow_run" && (e.Kind == river.EventKindJobCompleted || e.Kind == river.EventKindJobCancelled) {
 				runs++
 			}
 		case <-timeout:
@@ -170,6 +216,11 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE status='succeeded'`).Scan(&n); err != nil || n != 2 || posts.Load() != 1 || history.Load() != 3 {
 		t.Fatalf("got %d successful runs, %d issues and %d history requests: %v", n, posts.Load(), history.Load(), err)
+	}
+	var invalidCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM runs r JOIN hook_events e ON e.id=r.event_id
+		WHERE r.status='failed' AND e.payload = '{"_area_trigger_error":"invalid_message_encoding"}'::jsonb`).Scan(&invalidCount); err != nil || invalidCount != 1 {
+		t.Fatalf("invalid message run: count=%d, err=%v", invalidCount, err)
 	}
 	// An old poll cannot apply to a new activation, even if the workflow is enabled again.
 	source := hooks.Source{Service: "gmail", Capability: "message.received"}
@@ -185,7 +236,7 @@ func TestGmailPollingToGitHub(t *testing.T) {
 		t.Fatal("stale page committed")
 	}
 	setEnabled(false)
-	if ids, err := events.PollTargets(ctx, cfg.Pollers); err != nil || len(ids) != 0 {
+	if ids, err := events.PollTargets(ctx); err != nil || len(ids) != 0 {
 		t.Fatal("disabled workflow still polled")
 	}
 }

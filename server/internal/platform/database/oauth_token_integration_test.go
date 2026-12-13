@@ -167,3 +167,39 @@ func TestOAuthTokenRefresh(t *testing.T) {
 		t.Fatalf("disabled account: %v", err)
 	}
 }
+
+func TestRefreshRejectedPreservesNewGrant(t *testing.T) {
+	_, _, pool := migrated(t)
+	ctx := t.Context()
+	key := [32]byte{4}
+	hash := sha256.Sum256([]byte("rejected-test"))
+	var auth connections.Authorization
+	if err := pool.QueryRow(ctx, `WITH u AS (INSERT INTO users (email) VALUES ('rejected@example.test') RETURNING id)
+ INSERT INTO sessions (user_id, token_hash, expires_at) SELECT id,$1,now()+interval '1 hour' FROM u RETURNING user_id,id`, hash[:]).Scan(&auth.UserID, &auth.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	put := func(access string) {
+		t.Helper()
+		if err := connections.StoreToken(ctx, pool, key, auth, "gmail", &oauth2.Token{AccessToken: access, RefreshToken: "refresh", Expiry: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("old")
+	calls := 0
+	refresh := refreshFunc(func(_ context.Context, tok *oauth2.Token) (*oauth2.Token, error) {
+		calls++
+		if tok.Valid() {
+			t.Error("rejected token was not forced expired")
+		}
+		return &oauth2.Token{AccessToken: "renewed", Expiry: time.Now().Add(time.Hour)}, nil
+	})
+	result, err := connections.RefreshRejected(ctx, pool, key, auth.UserID, "gmail", "old", refresh)
+	if err != nil || result.AccessToken != "renewed" || result.RefreshToken != "refresh" || calls != 1 {
+		t.Fatalf("refresh: %v", err)
+	}
+	put("reconnected")
+	result, err = connections.RefreshRejected(ctx, pool, key, auth.UserID, "gmail", "old", refresh)
+	if err != nil || result.AccessToken != "reconnected" || calls != 1 {
+		t.Fatalf("late rejection: %v", err)
+	}
+}

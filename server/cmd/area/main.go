@@ -115,9 +115,13 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
+		runtime, err := connectors.WorkflowConfig(pool, os.Getenv)
+		if err != nil {
+			return err
+		}
 		checker := health.NewChecker(healthChecks(pool, providers)...)
 		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
-			WithWorkflows(pool).
+			WithWorkflows(pool).WithWorkflowPollers(runtime.Pollers).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		if len(providers) > 0 {
 			server.WithOAuthTokenKey(tokenKey)
@@ -218,6 +222,7 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 		cancel()
 	}()
 	go worker.Heartbeat(ctx, pool, logger, worker.HeartbeatInterval)
+	go worker.PollHeartbeat(ctx, pool, logger, worker.HeartbeatInterval, runs.Pollers)
 	logger.Info("worker started", "max_workers", worker.DefaultMaxWorkers)
 	runErr := worker.Run(ctx, client)
 	cancel()

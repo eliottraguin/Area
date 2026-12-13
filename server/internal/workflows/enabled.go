@@ -40,6 +40,9 @@ func (s *Store) SetEnabled(ctx context.Context, userID, id string, enabled bool)
 			return nil, err
 		}
 		if enabled {
+			if s.pollers != nil && !s.pollers[PollerKey(w.Trigger.Service, w.Trigger.Capability)] {
+				return []Problem{{Code: "trigger_unavailable", NodeID: w.Trigger.ID, Field: "capability_id"}}, nil
+			}
 			if problems, err := s.check(ctx, tx, userID, w.Definition); err != nil || len(problems) > 0 {
 				return problems, err
 			}

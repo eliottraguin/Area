@@ -1,6 +1,9 @@
 package engine
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Reaction is one effect the engine asks a connector to perform.
 type Reaction struct {
@@ -59,6 +62,9 @@ type NodeError struct {
 	// Permanent means another attempt would fail the same way, so the run is
 	// not retried.
 	Permanent bool
+	// RetryAfter postpones a provider-declared refusal without consuming
+	// normal attempts. The connector must enforce a durable time limit.
+	RetryAfter time.Duration
 }
 
 func (e *NodeError) Error() string { return e.Code + ": " + e.Message }

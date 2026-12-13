@@ -58,13 +58,24 @@ A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
 ## Delegated workflows
 
 The worker loads the workflow owner's encrypted grant for each service and
-refreshes it when necessary. A rejected token requires reconnection.
+refreshes it when necessary. An explicitly rejected token is refreshed when
+possible. A permanent provider rejection requires reconnection.
 
 River scans enabled triggers on startup and approximately once a minute.
 Each polling job carries only a workflow ID. The connector registers its
 poller by capability in `registration.Workflow.Pollers`. The hooks module
-loads the current owner, calls the poller, then commits the returned page,
-cursor, runs and jobs together. Retries reuse the last committed cursor.
+loads the current owner, calls the poller, then commits the returned events,
+cursor, runs and jobs together. Gmail stores the pending message IDs from a
+provider page in the cursor and commits each message separately. Retries
+resume from the last committed cursor.
+
+The API reports `trigger_availability` separately from `enabled`. The
+value is `unavailable` if the API lacks the trigger configuration,
+`waiting_worker` if no live worker advertises its queue, `available` if
+at least one does, and `unknown` if readiness cannot be checked. Enabling
+an unconfigured trigger is refused. When the trigger is configured but all
+workers are offline, activation is retained and polling resumes from that
+activation time when a compatible worker returns.
 
 Gmail starts with the inbox messages received since activation or the
 latest consent, whichever is later. It records the mailbox history ID
@@ -78,7 +89,9 @@ The trigger exposes `message_id`, `from`, `subject` and `body`. It prefers
 inline plain text and falls back to text extracted from HTML. It does not
 download separate attachments. If the full Gmail response exceeds 8 MiB,
 the worker fetches metadata only and supplies an empty body. A match in
-the body alone will be missed in that case. The workflow owner can read these fields
+the body alone will be missed in that case. An invalid or unsupported body
+charset produces a failed run with `invalid_message_encoding` and no message
+content, while other messages continue. The workflow owner can read valid fields
 in run history, including for the false branch of a condition.
 
 For GitHub `issue.create`, set `repository` to a test repository, `title`
@@ -88,7 +101,10 @@ The next node receives `number`, `title` and `url`. Slack delivery remains
 unavailable.
 
 Migration 00018 reserves each GitHub write by run and node before sending.
-An explicit rate limit releases the reservation for retry. A lost response,
+An explicit rate limit releases the reservation for retry. AREA respects the
+provider's retry time for at most one hour after the first refusal, including
+across worker restarts. A longer delay or exhausted window fails the run.
+A lost response,
 server error or crash can leave an unresolved reservation. Check the target
 repository manually on `issue_outcome_unknown` before starting a new run.
 

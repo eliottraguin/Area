@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/eliottraguin/area/server/internal/hooks"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
@@ -37,6 +39,35 @@ func Heartbeat(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, int
 		}
 		select {
 		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// PollHeartbeat advertises only queues this worker can actually consume.
+func PollHeartbeat(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, interval time.Duration, pollers hooks.Pollers) {
+	id := uuid.New()
+	queues := make([]string, 0, len(pollers))
+	for source := range pollers {
+		queues = append(queues, source.Queue())
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		writeCtx, cancel := context.WithTimeout(ctx, interval)
+		_, err := pool.Exec(writeCtx, `INSERT INTO poll_worker_capabilities (worker_id,queues,beat_at)
+			VALUES ($1,$2,clock_timestamp()) ON CONFLICT (worker_id)
+			DO UPDATE SET queues=excluded.queues,beat_at=excluded.beat_at`, id, queues)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("poll worker capabilities not recorded")
+		}
+		select {
+		case <-ctx.Done():
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), interval)
+			_, _ = pool.Exec(cleanupCtx, `DELETE FROM poll_worker_capabilities WHERE worker_id=$1`, id)
+			cleanupCancel()
 			return
 		case <-ticker.C:
 		}

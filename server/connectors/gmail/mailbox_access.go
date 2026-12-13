@@ -23,6 +23,10 @@ func checkMailboxAccess(access oauthflow.Access) func(context.Context, string) e
 		if err == nil {
 			return nil
 		}
+		var node *engine.NodeError
+		if errors.As(err, &node) {
+			return node
+		}
 		var response *googleapi.Error
 		permanent := errors.As(err, &response) && response.Code < 500 && response.Code != http.StatusTooManyRequests && response.Code != http.StatusForbidden
 		return &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not verify mailbox access", Permanent: permanent}

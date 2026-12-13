@@ -32,6 +32,16 @@ var (
 // are serialized with reconnections and other refreshes using a database row
 // lock. Provider errors are not returned because they may contain secrets.
 func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service string, refresher TokenRefresher) (*oauth2.Token, error) {
+	return accessToken(ctx, pool, key, userID, service, refresher, "")
+}
+
+// RefreshRejected refreshes only if the rejected token is still current.
+// A concurrent reconnection or refresh is returned without invalidating it.
+func RefreshRejected(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service, rejected string, refresher TokenRefresher) (*oauth2.Token, error) {
+	return accessToken(ctx, pool, key, userID, service, refresher, rejected)
+}
+
+func accessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, service string, refresher TokenRefresher, rejected string) (*oauth2.Token, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var result *oauth2.Token
@@ -55,7 +65,7 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 		if err != nil {
 			return err
 		}
-		if token.Valid() {
+		if token.Valid() && (rejected == "" || token.AccessToken != rejected) {
 			result = token
 			return nil
 		}
@@ -68,6 +78,10 @@ func AccessToken(ctx context.Context, pool *pgxpool.Pool, key [32]byte, userID, 
 		}
 		if refresher == nil {
 			return ErrTokenRefresh
+		}
+		if rejected != "" && token.AccessToken == rejected {
+			// oauth2.TokenSource otherwise returns an unexpired but rejected token.
+			token.Expiry = time.Unix(1, 0)
 		}
 		refreshed, err := refresher.RefreshToken(ctx, token)
 		if ctx.Err() != nil {
