@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -32,6 +33,15 @@ func TestMessageAttempts(t *testing.T) {
 	var failure *engine.NodeError
 	if err := a.reserve(t.Context(), run, "send"); !errors.As(err, &failure) || failure.Code != "message_outcome_unknown" || !failure.Permanent {
 		t.Fatalf("duplicate reserve: %v", err)
+	}
+	// The job can be cancelled during token renewal after Slack refused the post.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := a.release(ctx, run, "send"); err != nil {
+		t.Fatalf("release after cancellation: %v", err)
+	}
+	if err := a.reserve(t.Context(), run, "send"); err != nil {
+		t.Fatalf("retry after cancellation: %v", err)
 	}
 	if err := a.rateLimited(t.Context(), run, "send", 30*time.Second); !errors.As(err, &failure) || failure.Code != "rate_limited" || failure.RetryAfter != 30*time.Second {
 		t.Fatalf("rate limit: %v", err)

@@ -38,7 +38,10 @@ func (a messageAttempts) reserve(ctx context.Context, run, node string) error {
 }
 
 func (a messageAttempts) release(ctx context.Context, run, node string) error {
-	return a.store().Release(ctx, run, node)
+	// A known refusal must remain retryable even if the job was cancelled.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return a.store().Release(cleanupCtx, run, node)
 }
 
 func (a messageAttempts) rateLimited(ctx context.Context, run, node string, delay time.Duration) error {
