@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	ghapi "github.com/google/go-github/v82/github"
 
@@ -23,6 +24,29 @@ func TestIssueRequest(t *testing.T) {
 	}
 	if req.Body == nil || *req.Body != strings.Repeat("é", 499)+"…" {
 		t.Fatal("expected a bounded UTF-8 excerpt")
+	}
+}
+
+func TestIssueTitleLength(t *testing.T) {
+	tests := []struct {
+		name, title, want string
+	}{
+		{"short", "Bug", "Bug"},
+		{"exact limit", strings.Repeat("a", 256), strings.Repeat("a", 256)},
+		{"over limit", strings.Repeat("a", 257), strings.Repeat("a", 253) + "…"},
+		{"accent boundary", strings.Repeat("a", 252) + "ééé", strings.Repeat("a", 252) + "…"},
+		{"emoji boundary", strings.Repeat("a", 251) + "🐛🐛", strings.Repeat("a", 251) + "…"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, request, err := issueRequest(map[string]any{"repository": "team/repo", "title": tt.title})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := *request.Title; got != tt.want || len(got) > maxIssueTitleBytes || !utf8.ValidString(got) {
+				t.Fatalf("title = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

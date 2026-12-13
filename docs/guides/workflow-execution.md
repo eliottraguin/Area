@@ -96,7 +96,9 @@ in run history, including for the false branch of a condition.
 
 For GitHub `issue.create`, set `repository` to a test repository, `title`
 to `{{ mail.subject }}` and `body` to `{{ mail.body }}`. Use synthetic mail
-because the issue may be public. The body is limited to 500 characters.
+because the issue may be public. The body is limited to 500 characters. Titles
+longer than 256 UTF-8 bytes are shortened at a character boundary and end in
+`…`; this conservative byte limit may shorten non-ASCII titles below 256 characters.
 The next node receives `number`, `title` and `url`. Slack delivery remains
 unavailable.
 
@@ -104,9 +106,12 @@ Migration 00018 reserves each GitHub write by run and node before sending.
 An explicit rate limit releases the reservation for retry. AREA respects the
 provider's retry time for at most one hour after the first refusal, including
 across worker restarts. A longer delay or exhausted window fails the run.
-A lost response,
-server error or crash can leave an unresolved reservation. Check the target
-repository manually on `issue_outcome_unknown` before starting a new run.
+If the create request has an uncertain outcome, such as a lost network response
+or an HTTP 5xx, the node fails permanently with `issue_outcome_unknown` and AREA
+does not automatically repeat that write. GitHub may have created the issue.
+Check the target repository manually before starting a new run. A crash can
+likewise leave an unresolved reservation. Explicit rate limits and known
+pre-send access failures follow their separate retry rules.
 
 ## Test Gmail to GitHub
 

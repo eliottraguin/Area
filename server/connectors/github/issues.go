@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	ghapi "github.com/google/go-github/v82/github"
 
@@ -14,6 +15,22 @@ import (
 )
 
 var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$`)
+
+const maxIssueTitleBytes = 256
+
+// GitHub's exact counting rule is undocumented. Use a conservative UTF-8
+// byte limit and never cut in the middle of a character.
+func issueTitle(title string) string {
+	if len(title) <= maxIssueTitleBytes {
+		return title
+	}
+	const ellipsis = "…"
+	end := maxIssueTitleBytes - len(ellipsis)
+	for !utf8.RuneStart(title[end]) {
+		end--
+	}
+	return title[:end] + ellipsis
+}
 
 func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[string]any, error) {
 	owner, repo, request, err := issueRequest(r.Parameters)
@@ -69,6 +86,7 @@ func issueRequest(params map[string]any) (string, string, *ghapi.IssueRequest, e
 	if !repositoryName.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") || strings.TrimSpace(title) == "" {
 		return "", "", nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Expected owner/repository and a non-empty issue title", Permanent: true}
 	}
+	title = issueTitle(title)
 	text := []rune(body)
 	if len(text) > 500 {
 		body = string(text[:499]) + "…"
