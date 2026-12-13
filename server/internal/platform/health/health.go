@@ -15,6 +15,13 @@ import (
 // DefaultTimeout bounds each check so the whole report fits within one second.
 const DefaultTimeout = 800 * time.Millisecond
 
+// WorkerHeartbeatInterval and WorkerHeartbeatMaxAge define the shared policy
+// for worker health and polling capability availability.
+const (
+	WorkerHeartbeatInterval = 5 * time.Second
+	WorkerHeartbeatMaxAge   = 3 * WorkerHeartbeatInterval
+)
+
 // ErrStale means a dependency reports through a timestamp that is too old,
 // such as a worker that stopped writing its heartbeat.
 var ErrStale = errors.New("stale")

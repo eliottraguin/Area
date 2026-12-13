@@ -313,23 +313,31 @@ jobs:
             echo "::notice::main is now at ${head}, not ${SHA}: android-latest is left unchanged."
           fi
 
+      # One download per artifact, by name: with a pattern, download-artifact
+      # extracts a single match straight into `path` but several matches into
+      # one subfolder each, so the layout would depend on the dev build.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.head.outputs.current == 'true'
         with:
-          pattern: area-apk*-${{ github.sha }}
-          path: artifacts
+          name: area-apk-${{ github.sha }}
+          path: artifacts/main
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.head.outputs.current == 'true' && needs.android-dev.result == 'success'
+        with:
+          name: area-apk-dev-${{ github.sha }}
+          path: artifacts/dev
 
       - name: Stable asset names
         if: steps.head.outputs.current == 'true'
         env:
-          SHA: ${{ github.sha }}
+          DEV_BUILT: ${{ needs.android-dev.result == 'success' }}
         run: |
           mkdir dist
-          cp artifacts/area-apk-"$SHA"/*.apk dist/area-latest.apk
-          cp artifacts/area-apk-"$SHA"/SIGNER.txt dist/SIGNER.txt
-          if [ -d artifacts/area-apk-dev-"$SHA" ]; then
-            cp artifacts/area-apk-dev-"$SHA"/*.apk dist/area-latest-dev.apk
-            cp artifacts/area-apk-dev-"$SHA"/SIGNER.txt dist/SIGNER-dev.txt
+          cp artifacts/main/*.apk dist/area-latest.apk
+          cp artifacts/main/SIGNER.txt dist/SIGNER.txt
+          if [ "$DEV_BUILT" = "true" ]; then
+            cp artifacts/dev/*.apk dist/area-latest-dev.apk
+            cp artifacts/dev/SIGNER.txt dist/SIGNER-dev.txt
           fi
           (cd dist && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS)
 

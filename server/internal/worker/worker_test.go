@@ -36,7 +36,7 @@ func TestWorkerRunsAJobAsTheRuntimeRole(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	client, err := worker.NewClient(pool, quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{})
+	client, err := worker.NewClient(pool, quiet, [32]byte{1}, func(context.Context, string, string, time.Time) error { return nil }, engine.Config{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,20 +47,24 @@ func TestWorkerRunsAJobAsTheRuntimeRole(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- worker.Run(runCtx, client) }()
 
-	if _, err := client.Insert(ctx, worker.NoopArgs{}, nil); err != nil {
+	job, err := client.Insert(ctx, worker.NoopArgs{}, nil)
+	if err != nil {
 		t.Fatalf("insert job: %v", err)
 	}
-	select {
-	case ev := <-completed:
-		if ev.Job.Kind != "noop" {
-			t.Fatalf("completed job kind = %q, want noop", ev.Job.Kind)
+	timeout := time.After(15 * time.Second)
+	worked := false
+	for !worked {
+		select {
+		case ev := <-completed:
+			if ev.Job.ID == job.Job.ID {
+				worked = true
+			}
+		case err := <-done:
+			t.Fatalf("worker stopped early: %v", err)
+		case <-timeout:
+			t.Fatal("the job was not worked within 15s")
 		}
-	case err := <-done:
-		t.Fatalf("worker stopped early: %v", err)
-	case <-time.After(15 * time.Second):
-		t.Fatal("the job was not worked within 15s")
 	}
-
 	stop()
 	if err := <-done; err != nil {
 		t.Fatalf("Run: %v", err)
