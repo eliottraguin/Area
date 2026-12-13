@@ -49,10 +49,22 @@ export const en = {
   language: {
     label: 'Language',
   },
+  workflows: {
+    title: 'Workflows',
+    loading: 'Loading the workflows…',
+    empty: 'You have no workflow yet.',
+    signInReason: 'to see your workflows.',
+    enabled: 'Enabled',
+    disabled: 'Disabled',
+    enable: 'Enable {{name}}',
+    disable: 'Disable {{name}}',
+    notSubscribed: 'Connect the services this workflow uses before enabling it.',
+  },
   nav: {
     label: 'Main navigation',
     home: 'Home',
     services: 'Services',
+    workflows: 'Workflows',
     login: 'Sign in',
     register: 'Create an account',
   },

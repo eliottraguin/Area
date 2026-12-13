@@ -51,10 +51,22 @@ export const fr: typeof en = {
   language: {
     label: 'Langue',
   },
+  workflows: {
+    title: 'Workflows',
+    loading: 'Chargement des workflows…',
+    empty: 'Vous n’avez pas encore de workflow.',
+    signInReason: 'pour voir vos workflows.',
+    enabled: 'Activé',
+    disabled: 'Désactivé',
+    enable: 'Activer {{name}}',
+    disable: 'Désactiver {{name}}',
+    notSubscribed: 'Connectez les services utilisés par ce workflow avant de l’activer.',
+  },
   nav: {
     label: 'Navigation principale',
     home: 'Accueil',
     services: 'Services',
+    workflows: 'Workflows',
     login: 'Se connecter',
     register: 'Créer un compte',
   },
