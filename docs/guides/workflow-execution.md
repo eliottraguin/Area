@@ -122,16 +122,17 @@ Check the target repository manually before starting a new run. A crash can
 likewise leave an unresolved reservation. Explicit rate limits and known
 pre-send access failures follow their separate retry rules.
 
-## Test Gmail to GitHub
+## Test Gmail to GitHub to Slack
 
-Use a test inbox and a repository where the connected GitHub account can
-create issues. Connect both services to the same confirmed AREA account
-using the [OAuth setup](development.md). Keep the existing OAuth keys.
-From the repository root, with Bash 4+, curl, jq and OpenSSL available:
+Connect Gmail, GitHub and Slack to the same confirmed AREA account using
+the [OAuth setup](development.md). Use a test inbox, a repository where you
+can create issues and a Slack channel where you can post. Replace `OWNER/REPO`
+and `C0123456789` with the repository and channel ID. The script requires
+Bash 4+, curl, jq and OpenSSL. Run it from the repository root.
 
 ```sh
 docker compose up -d --build migrate api worker web
-bash scripts/test-gmail-github.sh OWNER/REPO
+bash scripts/test-gmail-github.sh OWNER/REPO C0123456789
 ```
 
 Set `AREA_WEB_PORT` in your shell if the public port differs from 8000.
@@ -140,18 +141,19 @@ enables it with `PATCH /workflows/{workflow_id}` and prints a unique subject.
 Send an unrelated message first, then one message with that exact subject
 from another account. Leave both in the inbox. The unrelated message takes
 the `else` branch. The matching message creates a **real GitHub issue** with
-that subject and a fixed test description. No email body is published.
+that subject and a fixed test description, then posts the issue title and
+URL to **the specified Slack channel**. No email body is published.
 
-The script prints the run ID and issue URL. It attempts to disable the
+The script prints the run ID and issue URL. It reports success only when
+the same run also records a Slack message ID for the requested channel.
+Check the title and link in Slack. The script attempts to disable the
 test workflow and close its session on exit, including Ctrl+C or a five-minute
 timeout. The workflow and run history remain available for inspection.
-If the test times out, check `docker compose logs --since 10m worker` and the
-repository before retrying. A timeout does not cancel queued runs.
+If the test times out, check `docker compose logs --since 10m worker`, the
+repository and the Slack channel before retrying. Queued runs can still finish.
 
-For the MVP condition use `contains_word` with `{{ mail.subject }} {{ mail.body }}`
-on the left and `bug` on the right. The existing script tests Gmail and GitHub
-only; it does not send a Slack message. The integration test
-`TestGmailPollingToGitHub` uses PostgreSQL, River and simulated provider responses.
+The separate Go integration test `TestGmailPollingToGitHub` covers the Gmail
+and GitHub steps with PostgreSQL, River and simulated provider responses.
 
 ## MVP: Gmail to GitHub to Slack
 
