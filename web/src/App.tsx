@@ -3,12 +3,15 @@ import { NavLink, Route, Routes } from 'react-router'
 import { useTranslation } from '@area/i18n'
 import Home from './Home'
 import LanguageSwitch from './LanguageSwitch'
+import Login from './Login'
 import NotFound from './NotFound'
 import Register from './Register'
 import ServiceList from './ServiceList'
+import { useSession } from './session'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   const { t, i18n } = useTranslation()
+  const { session, signOut } = useSession()
 
   // Screen readers pick their voice from the language of the page.
   useEffect(() => {
@@ -23,15 +26,30 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <NavLink to="/" end>
             {t('nav.home')}
           </NavLink>{' '}
-          <NavLink to="/services">{t('nav.services')}</NavLink>{' '}
-          <NavLink to="/register">{t('nav.register')}</NavLink>
+          <NavLink to="/services">{t('nav.services')}</NavLink>
+          {!session && (
+            <>
+              {' '}
+              <NavLink to="/login">{t('nav.login')}</NavLink>{' '}
+              <NavLink to="/register">{t('nav.register')}</NavLink>
+            </>
+          )}
         </nav>
+        {session && (
+          <p>
+            {t('session.signedInAs', { email: session.account.email })}{' '}
+            <button type="button" onClick={signOut}>
+              {t('session.signOut')}
+            </button>
+          </p>
+        )}
         <LanguageSwitch />
       </header>
       <main>
         <Routes>
           <Route path="/" element={<Home apiBaseUrl={apiBaseUrl} />} />
           <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} />} />
           <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

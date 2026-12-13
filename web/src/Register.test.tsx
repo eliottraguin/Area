@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import Register from './Register'
 
@@ -29,7 +30,9 @@ const problem = (status: number, errors?: { code: string; field: string }[]) =>
 function renderRegister() {
   render(
     <I18nextProvider i18n={createI18n('en')}>
-      <Register apiBaseUrl="http://api.test" />
+      <MemoryRouter>
+        <Register apiBaseUrl="http://api.test" />
+      </MemoryRouter>
     </I18nextProvider>,
   )
 }
@@ -57,6 +60,7 @@ test('registers, then confirms with the code and the same password', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Confirm the account' }))
 
   expect(await screen.findByText('Your account is confirmed.')).toBeDefined()
+  expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login')
   expect(calls).toEqual([
     { path: '/accounts', body: { email: 'ada@example.test', password: 'correct horse battery' } },
     {

@@ -27,6 +27,7 @@ export const fr: typeof en = {
     label: 'Navigation principale',
     home: 'Accueil',
     services: 'Services',
+    login: 'Se connecter',
     register: 'Créer un compte',
   },
   register: {
@@ -47,6 +48,7 @@ export const fr: typeof en = {
     submitting: 'Confirmation…',
     back: 'Retour',
     done: 'Votre compte est confirmé.',
+    signIn: 'Se connecter',
   },
   formErrors: {
     required: 'Ce champ est obligatoire.',
@@ -56,6 +58,20 @@ export const fr: typeof en = {
     rejected: 'Cette valeur est refusée.',
     rateLimit: 'Trop de tentatives. Patientez une minute, puis réessayez.',
     busy: 'Le serveur est occupé. Réessayez dans un instant.',
+    credentials: 'L’adresse e-mail ou le mot de passe est incorrect, ou le compte n’est pas encore confirmé.',
+  },
+  login: {
+    title: 'Connexion',
+    email: 'Adresse e-mail',
+    password: 'Mot de passe',
+    submit: 'Se connecter',
+    submitting: 'Connexion…',
+    expired: 'Votre session a expiré. Connectez-vous de nouveau.',
+    noAccount: 'Pas encore de compte ?',
+  },
+  session: {
+    signedInAs: 'Connecté en tant que {{email}}',
+    signOut: 'Se déconnecter',
   },
   home: {
     title: 'Accueil',

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider, type Language } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
 import App from './App'
+import SessionProvider from './SessionProvider'
 import { initialLanguage } from './language'
 
 afterEach(() => {
@@ -29,7 +30,9 @@ function renderApp(language: Language = 'en', path = '/services') {
   render(
     <I18nextProvider i18n={createI18n(language)}>
       <MemoryRouter initialEntries={[path]}>
-        <App apiBaseUrl="http://api.test" />
+        <SessionProvider apiBaseUrl="http://api.test">
+          <App apiBaseUrl="http://api.test" />
+        </SessionProvider>
       </MemoryRouter>
     </I18nextProvider>,
   )

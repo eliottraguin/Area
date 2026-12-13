@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link } from 'react-router'
 import { createApiClient, toResult } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import Field from './Field'
@@ -66,6 +67,9 @@ export default function Register({ apiBaseUrl }: { apiBaseUrl: string }) {
           {t('register.title')}
         </h2>
         <p role="status">{t('confirm.done')}</p>
+        <p>
+          <Link to="/login">{t('confirm.signIn')}</Link>
+        </p>
       </section>
     )
   }

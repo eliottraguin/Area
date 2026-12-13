@@ -25,6 +25,7 @@ export const en = {
     label: 'Main navigation',
     home: 'Home',
     services: 'Services',
+    login: 'Sign in',
     register: 'Create an account',
   },
   register: {
@@ -45,6 +46,7 @@ export const en = {
     submitting: 'Confirming…',
     back: 'Back',
     done: 'Your account is confirmed.',
+    signIn: 'Sign in',
   },
   formErrors: {
     required: 'This field is required.',
@@ -54,6 +56,20 @@ export const en = {
     rejected: 'This value is rejected.',
     rateLimit: 'Too many attempts. Wait a minute, then try again.',
     busy: 'The server is busy. Try again in a moment.',
+    credentials: 'The email address or the password is wrong, or the account is not confirmed yet.',
+  },
+  login: {
+    title: 'Sign in',
+    email: 'Email address',
+    password: 'Password',
+    submit: 'Sign in',
+    submitting: 'Signing in…',
+    expired: 'Your session has expired. Sign in again.',
+    noAccount: 'No account yet?',
+  },
+  session: {
+    signedInAs: 'Signed in as {{email}}',
+    signOut: 'Sign out',
   },
   home: {
     title: 'Home',
