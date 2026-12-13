@@ -50,6 +50,7 @@ export const en = {
     label: 'Language',
   },
   workflows: {
+    create: 'Create a workflow',
     title: 'Workflows',
     loading: 'Loading the workflows…',
     empty: 'You have no workflow yet.',
@@ -59,6 +60,20 @@ export const en = {
     enable: 'Enable {{name}}',
     disable: 'Disable {{name}}',
     notSubscribed: 'Connect the services this workflow uses before enabling it.',
+  },
+  editor: {
+    title: 'New workflow',
+    signInReason: 'to create a workflow.',
+    name: 'Name',
+    trigger: 'Trigger',
+    reaction: 'Reaction',
+    choose: 'Choose…',
+    optional: '{{name}} (optional)',
+    yes: 'Yes',
+    no: 'No',
+    save: 'Save the workflow',
+    saving: 'Saving…',
+    rejected: 'The workflow is refused. Check the values you entered.',
   },
   nav: {
     label: 'Main navigation',

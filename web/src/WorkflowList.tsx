@@ -16,7 +16,12 @@ export default function WorkflowList({ apiBaseUrl }: { apiBaseUrl: string }) {
     <section aria-labelledby="workflows-title">
       <h2 id="workflows-title">{t('workflows.title')}</h2>
       {session ? (
-        <Workflows key={session.token} apiBaseUrl={apiBaseUrl} token={session.token} />
+        <>
+          <p>
+            <Link to="/workflows/new">{t('workflows.create')}</Link>
+          </p>
+          <Workflows key={session.token} apiBaseUrl={apiBaseUrl} token={session.token} />
+        </>
       ) : (
         <p>
           <Link to="/login">{t('subscriptions.signIn')}</Link> {t('workflows.signInReason')}

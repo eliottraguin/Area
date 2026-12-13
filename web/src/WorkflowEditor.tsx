@@ -1,0 +1,125 @@
+import { useCallback, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
+import { useTranslation } from '@area/i18n'
+import Field from './Field'
+import NodeFields from './NodeFields'
+import { emptyNode, options, toNode } from './nodeDraft'
+import { useSession } from './session'
+import { useApi } from './useApi'
+import { useSubmit } from './useSubmit'
+
+export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
+  const { t } = useTranslation()
+  const { session } = useSession()
+  const { result, retry } = useApi(
+    useCallback(
+      (signal: AbortSignal) =>
+        toResult(createApiClient(apiBaseUrl).GET('/services', { signal }), {
+          isValid: (data) =>
+            Array.isArray(data.services) &&
+            data.services.every((service) =>
+              [service?.actions, service?.reactions].every(
+                (list) =>
+                  Array.isArray(list) && list.every((item) => Array.isArray(item?.parameters)),
+              ),
+            ),
+        }),
+      [apiBaseUrl],
+    ),
+  )
+
+  return (
+    <section aria-labelledby="editor-title">
+      <h2 id="editor-title">{t('editor.title')}</h2>
+      {!session ? (
+        <p>
+          <Link to="/login">{t('subscriptions.signIn')}</Link> {t('editor.signInReason')}
+        </p>
+      ) : !result ? (
+        <p role="status">{t('services.loading')}</p>
+      ) : !result.ok ? (
+        <>
+          <p role="alert">
+            {result.error.kind === 'http'
+              ? t('errors.http', { status: result.error.status })
+              : t(`errors.${result.error.kind}`)}
+          </p>
+          <button type="button" onClick={retry}>
+            {t('services.retry')}
+          </button>
+        </>
+      ) : (
+        <Form apiBaseUrl={apiBaseUrl} token={session.token} services={result.data.services} />
+      )}
+    </section>
+  )
+}
+
+type FormProps = { apiBaseUrl: string; token: string; services: Schemas['Service'][] }
+
+function Form({ apiBaseUrl, token, services }: FormProps) {
+  const { t } = useTranslation()
+  const { expire } = useSession()
+  const navigate = useNavigate()
+  const { pending, problem, submit } = useSubmit()
+  const [error, setError] = useState<ApiError>()
+  const [name, setName] = useState('')
+  const [trigger, setTrigger] = useState(emptyNode)
+  const [reaction, setReaction] = useState(emptyNode)
+  const actions = options(services, 'actions')
+  const reactions = options(services, 'reactions')
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    const first = toNode('trigger', trigger, actions)
+    const then = toNode('step1', reaction, reactions)
+    if (!first || !then) return
+    const saved = await submit(async () => {
+      setError(undefined)
+      const result = await toResult(
+        createApiClient(apiBaseUrl).POST('/workflows', {
+          body: { name, trigger: first, reactions: [then] },
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      )
+      if (!result.ok) {
+        setError(result.error)
+        if (result.error.kind === 'http' && result.error.status === 401) expire()
+      }
+      return result
+    })
+    if (saved) navigate('/workflows')
+  }
+
+  return (
+    <form onSubmit={save} aria-busy={pending}>
+      <Field
+        label={t('editor.name')}
+        required
+        maxLength={100}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={setTrigger} />
+      <NodeFields legend={t('editor.reaction')} choices={reactions} draft={reaction} onChange={setReaction} />
+      {problem && <p role="alert">{failure()}</p>}
+      <button type="submit" disabled={pending}>
+        {pending ? t('editor.saving') : t('editor.save')}
+      </button>
+    </form>
+  )
+
+  function failure() {
+    if (error?.kind === 'http' && error.status === 422) {
+      const details = error.problem as { errors?: { code?: string }[] } | undefined
+      const notSubscribed =
+        Array.isArray(details?.errors) &&
+        details.errors.some((item) => item?.code === 'not_subscribed')
+      return t(notSubscribed ? 'workflows.notSubscribed' : 'editor.rejected')
+    }
+    const form = problem?.form
+    if (!form) return t('editor.rejected')
+    return form.key === 'errors.http' ? t(form.key, form.values) : t(form.key)
+  }
+}

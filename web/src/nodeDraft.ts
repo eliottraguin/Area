@@ -1,0 +1,44 @@
+import type { Schemas } from '@area/api-client'
+
+/** A trigger or a reaction being filled in: every value is the text typed. */
+export type NodeDraft = {
+  /** `service/capability`, empty until one is chosen. */
+  choice: string
+  values: Record<string, string>
+}
+
+export const emptyNode: NodeDraft = { choice: '', values: {} }
+
+export type Option = {
+  choice: string
+  label: string
+  service_id: string
+  capability: Schemas['Capability']
+}
+
+export function options(services: Schemas['Service'][], kind: 'actions' | 'reactions'): Option[] {
+  return services.flatMap((service) =>
+    service[kind].map((capability) => ({
+      choice: `${service.id}/${capability.id}`,
+      label: `${service.name}: ${capability.description}`,
+      service_id: service.id,
+      capability,
+    })),
+  )
+}
+
+/** The node to send, with each value in the type its parameter declares. */
+export function toNode(id: string, draft: NodeDraft, choices: Option[]): Schemas['Node'] | undefined {
+  const option = choices.find((item) => item.choice === draft.choice)
+  if (!option) return undefined
+  const parameters: Record<string, unknown> = {}
+  for (const { name, type } of option.capability.parameters) {
+    const value = draft.values[name] ?? ''
+    // An optional parameter left empty is not sent.
+    if (value === '') continue
+    if (type === 'integer' || type === 'number') parameters[name] = Number(value)
+    else if (type === 'boolean') parameters[name] = value === 'true'
+    else parameters[name] = value
+  }
+  return { id, service_id: option.service_id, capability_id: option.capability.id, parameters }
+}

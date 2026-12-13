@@ -8,6 +8,7 @@ import NotFound from './NotFound'
 import Register from './Register'
 import ServiceList from './ServiceList'
 import { useSession } from './session'
+import WorkflowEditor from './WorkflowEditor'
 import WorkflowList from './WorkflowList'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
@@ -52,6 +53,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <Route path="/" element={<Home apiBaseUrl={apiBaseUrl} />} />
           <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows" element={<WorkflowList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} />} />
           <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />

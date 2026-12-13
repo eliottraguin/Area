@@ -52,6 +52,7 @@ export const fr: typeof en = {
     label: 'Langue',
   },
   workflows: {
+    create: 'Créer un workflow',
     title: 'Workflows',
     loading: 'Chargement des workflows…',
     empty: 'Vous n’avez pas encore de workflow.',
@@ -61,6 +62,20 @@ export const fr: typeof en = {
     enable: 'Activer {{name}}',
     disable: 'Désactiver {{name}}',
     notSubscribed: 'Connectez les services utilisés par ce workflow avant de l’activer.',
+  },
+  editor: {
+    title: 'Nouveau workflow',
+    signInReason: 'pour créer un workflow.',
+    name: 'Nom',
+    trigger: 'Déclencheur',
+    reaction: 'Réaction',
+    choose: 'Choisir…',
+    optional: '{{name}} (facultatif)',
+    yes: 'Oui',
+    no: 'Non',
+    save: 'Enregistrer le workflow',
+    saving: 'Enregistrement…',
+    rejected: 'Le workflow est refusé. Vérifiez les valeurs saisies.',
   },
   nav: {
     label: 'Navigation principale',
