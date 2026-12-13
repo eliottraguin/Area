@@ -8,10 +8,12 @@ type Props = {
   choices: Option[]
   draft: NodeDraft
   onChange: (draft: NodeDraft) => void
+  /** The node can be left out. */
+  optional?: boolean
 }
 
 /** Chooses an action or a REAction, then asks for the parameters it declares. */
-export default function NodeFields({ legend, choices, draft, onChange }: Props) {
+export default function NodeFields({ legend, choices, draft, onChange, optional }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const option = choices.find((item) => item.choice === draft.choice)
@@ -26,12 +28,12 @@ export default function NodeFields({ legend, choices, draft, onChange }: Props) 
         <br />
         <select
           id={id}
-          required
+          required={!optional}
           value={draft.choice}
           // Another capability has other parameters.
           onChange={(event) => onChange({ choice: event.target.value, values: {} })}
         >
-          <option value="">{t('editor.choose')}</option>
+          <option value="">{t(optional ? 'editor.none' : 'editor.choose')}</option>
           {choices.map((item) => (
             <option key={item.choice} value={item.choice}>
               {item.label}

@@ -88,3 +88,36 @@ test('keeps what was typed when the server refuses the workflow', async () => {
   ).toBeDefined()
   expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Mails to GitHub')
 })
+
+test('puts a reaction behind a condition', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Bug mails')
+  type('Trigger', 'gmail/message.received')
+  fireEvent.click(screen.getByLabelText('Add a condition'))
+  type(/^Value to test/, '{{ trigger.subject }}')
+  type('Compared with', 'bug')
+  type('Reaction if true', 'github/issue.create')
+  type('repository', 'ada/area-triage')
+  type('title', '{{ trigger.subject }}')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.reactions).toEqual([])
+  expect(sent.condition).toEqual({
+    id: 'check',
+    left: '{{ trigger.subject }}',
+    operator: 'contains_word',
+    right: 'bug',
+    then: [
+      {
+        id: 'then1',
+        service_id: 'github',
+        capability_id: 'issue.create',
+        parameters: { repository: 'ada/area-triage', title: '{{ trigger.subject }}' },
+      },
+    ],
+    else: [],
+  })
+})

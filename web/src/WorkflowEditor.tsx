@@ -2,6 +2,8 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import ConditionFields from './ConditionFields'
+import { emptyCondition, toCondition } from './conditionDraft'
 import Field from './Field'
 import NodeFields from './NodeFields'
 import { emptyNode, options, toNode } from './nodeDraft'
@@ -67,19 +69,23 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
   const [name, setName] = useState('')
   const [trigger, setTrigger] = useState(emptyNode)
   const [reaction, setReaction] = useState(emptyNode)
+  const [condition, setCondition] = useState(emptyCondition)
   const actions = options(services, 'actions')
   const reactions = options(services, 'reactions')
 
   async function save(event: FormEvent) {
     event.preventDefault()
     const first = toNode('trigger', trigger, actions)
-    const then = toNode('step1', reaction, reactions)
-    if (!first || !then) return
+    const step = toNode('step1', reaction, reactions)
+    // With a condition, the workflow may hold all its reactions in the branches.
+    if (!first || (!step && !condition.enabled)) return
+    const body: Schemas['WorkflowDraft'] = { name, trigger: first, reactions: step ? [step] : [] }
+    if (condition.enabled) body.condition = toCondition(condition, reactions)
     const saved = await submit(async () => {
       setError(undefined)
       const result = await toResult(
         createApiClient(apiBaseUrl).POST('/workflows', {
-          body: { name, trigger: first, reactions: [then] },
+          body,
           headers: { Authorization: `Bearer ${token}` },
         }),
       )
@@ -102,7 +108,21 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
         onChange={(event) => setName(event.target.value)}
       />
       <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={setTrigger} />
-      <NodeFields legend={t('editor.reaction')} choices={reactions} draft={reaction} onChange={setReaction} />
+      <NodeFields
+        legend={t('editor.reaction')}
+        choices={reactions}
+        draft={reaction}
+        onChange={setReaction}
+        optional={condition.enabled}
+      />
+      <ConditionFields
+        outputs={Object.keys(
+          actions.find((item) => item.choice === trigger.choice)?.capability.outputs ?? {},
+        )}
+        reactions={reactions}
+        draft={condition}
+        onChange={setCondition}
+      />
       {problem && <p role="alert">{failure()}</p>}
       <button type="submit" disabled={pending}>
         {pending ? t('editor.saving') : t('editor.save')}
