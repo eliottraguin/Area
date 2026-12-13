@@ -469,6 +469,7 @@ export interface components {
             id: string;
             name: string;
             enabled: boolean;
+            trigger_availability?: components["schemas"]["TriggerAvailability"];
         };
         /**
          * @description One trigger, then the reactions in order, then at most one condition.
@@ -495,10 +496,16 @@ export interface components {
             id: string;
             name: string;
             enabled: boolean;
+            trigger_availability?: components["schemas"]["TriggerAvailability"];
             trigger: components["schemas"]["Node"];
             reactions: components["schemas"]["Node"][];
             condition?: components["schemas"]["Condition"];
         };
+        /**
+         * @description Server and worker readiness for this workflow's trigger.
+         * @enum {string}
+         */
+        TriggerAvailability: "available" | "waiting_worker" | "unavailable" | "unknown";
         WorkflowState: {
             enabled: boolean;
         };

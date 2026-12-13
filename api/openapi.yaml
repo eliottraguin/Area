@@ -977,6 +977,8 @@ components:
           type: string
         enabled:
           type: boolean
+        trigger_availability:
+          $ref: "#/components/schemas/TriggerAvailability"
     WorkflowDraft:
       type: object
       description: |
@@ -1030,6 +1032,8 @@ components:
           type: string
         enabled:
           type: boolean
+        trigger_availability:
+          $ref: "#/components/schemas/TriggerAvailability"
         trigger:
           $ref: "#/components/schemas/Node"
         reactions:
@@ -1038,6 +1042,10 @@ components:
             $ref: "#/components/schemas/Node"
         condition:
           $ref: "#/components/schemas/Condition"
+    TriggerAvailability:
+      type: string
+      description: Server and worker readiness for this workflow's trigger.
+      enum: [available, waiting_worker, unavailable, unknown]
     WorkflowState:
       type: object
       additionalProperties: false

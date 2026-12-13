@@ -335,3 +335,15 @@ func TestUnknownConnector(t *testing.T) {
 		t.Fatalf("code = %s", got)
 	}
 }
+
+func TestInvalidMessageEncodingFailsTriggerBeforeEffects(t *testing.T) {
+	store := memory{}
+	connector := newProvider()
+	run := execution(bugWorkflow(), "unused")
+	run.Event = map[string]any{"_area_trigger_error": "invalid_message_encoding"}
+	err := newEngine(t, store, connector).Execute(t.Context(), run)
+	var failure *engine.NodeError
+	if !errors.As(err, &failure) || failure.Code != "invalid_message_encoding" || !failure.Permanent || len(connector.effects) != 0 {
+		t.Fatalf("failure=%v, effects=%d", err, len(connector.effects))
+	}
+}

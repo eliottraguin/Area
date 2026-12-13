@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/api"
+	"github.com/eliottraguin/area/server/internal/hooks"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
@@ -43,8 +45,9 @@ func TestWorkflowsHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := api.NewServer(health.NewChecker(), services, slog.New(slog.DiscardHandler)).
-		WithAccounts(pool, nil).WithWorkflows(pool).Handler()
+	server := api.NewServer(health.NewChecker(), services, slog.New(slog.DiscardHandler)).
+		WithAccounts(pool, nil).WithWorkflows(pool)
+	handler := server.Handler()
 	_, router := loadRouter(t)
 
 	// Two users, each with a session, and the subscriptions of the first.
@@ -346,4 +349,80 @@ func TestWorkflowsHTTP(t *testing.T) {
 		request(http.MethodGet, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", "", ada, http.StatusNotFound)
 		request(http.MethodPut, "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38", validWorkflow, ada, http.StatusNotFound)
 	})
+	t.Run("only the owner can enable a subscribed workflow", func(t *testing.T) {
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		path := "/workflows/" + created["id"].(string)
+		const on = `{"enabled":true}`
+		request(http.MethodPatch, path, on, grace, http.StatusNotFound)
+		for _, body := range []string{"{}", `{"enabled":null}`, `{"enabled":true,"other":true}`} {
+			request(http.MethodPatch, path, body, ada, http.StatusUnprocessableEntity)
+		}
+		if decode(request(http.MethodPatch, path, on, ada, http.StatusOK))["enabled"] != true {
+			t.Fatal("not enabled")
+		}
+		request(http.MethodPatch, path, `{} {}`, ada, http.StatusBadRequest)
+		if decode(request(http.MethodGet, path, "", ada, http.StatusOK))["enabled"] != true {
+			t.Fatal("malformed patch changed enabled state")
+		}
+		if _, err := pool.Exec(t.Context(), `DELETE FROM connections WHERE service='gmail'`); err != nil {
+			t.Fatal(err)
+		}
+		request(http.MethodPatch, path, `{"enabled":false}`, ada, http.StatusOK)
+		request(http.MethodPatch, path, on, ada, http.StatusUnprocessableEntity)
+		if decode(request(http.MethodGet, path, "", ada, http.StatusOK))["enabled"] != false {
+			t.Fatal("enabled without grant")
+		}
+	})
+
+	t.Run("trigger availability follows API and live worker configuration", func(t *testing.T) {
+		if _, err := pool.Exec(t.Context(), `INSERT INTO connections(user_id,service)
+			SELECT id,'gmail' FROM users WHERE email='ada@example.test' ON CONFLICT DO NOTHING`); err != nil {
+			t.Fatal(err)
+		}
+		source := hooks.Source{Service: "gmail", Capability: "message.received"}
+		server.WithWorkflowPollers(hooks.Pollers{})
+		created := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		path := "/workflows/" + created["id"].(string)
+		if created["trigger_availability"] != "unavailable" {
+			t.Fatal(created)
+		}
+		request(http.MethodPatch, path, `{"enabled":true}`, ada, http.StatusUnprocessableEntity)
+		server.WithWorkflowPollers(hooks.Pollers{source: func(context.Context, hooks.PollRequest) (hooks.Page, error) {
+			return hooks.Page{}, nil
+		}})
+		enabled := decode(request(http.MethodPatch, path, `{"enabled":true}`, ada, http.StatusOK))
+		if enabled["enabled"] != true || enabled["trigger_availability"] != "waiting_worker" {
+			t.Fatal(enabled)
+		}
+		if _, err := pool.Exec(t.Context(), `INSERT INTO poll_worker_capabilities(worker_id,queues) VALUES (uuidv7(),$1)`, []string{source.Queue()}); err != nil {
+			t.Fatal(err)
+		}
+		if got := decode(request(http.MethodGet, path, "", ada, http.StatusOK))["trigger_availability"]; got != "available" {
+			t.Fatalf("availability = %v", got)
+		}
+		second := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		assertListed := func(want string) {
+			t.Helper()
+			listed := decode(request(http.MethodGet, "/workflows", "", ada, http.StatusOK))["workflows"].([]any)
+			found := 0
+			for _, item := range listed {
+				w := item.(map[string]any)
+				if w["id"] == created["id"] || w["id"] == second["id"] {
+					found++
+					if w["trigger_availability"] != want {
+						t.Fatalf("listed availability = %v, want %s", w["trigger_availability"], want)
+					}
+				}
+			}
+			if found != 2 {
+				t.Fatalf("found %d workflows, want 2", found)
+			}
+		}
+		assertListed("available")
+		if _, err := pool.Exec(t.Context(), `UPDATE poll_worker_capabilities SET beat_at=clock_timestamp()-interval '1 minute'`); err != nil {
+			t.Fatal(err)
+		}
+		assertListed("waiting_worker")
+	})
+
 }
