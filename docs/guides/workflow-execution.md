@@ -141,8 +141,10 @@ exercises this variant with PostgreSQL, River and simulated provider responses.
 
 ## Writing a connector
 
-Implement `engine.Connector` and register it under its service identifier in
-`engine.Connectors`:
+Implement `engine.Connector` for reactions and expose it in the connector's
+`Register` function. Add the connector to the central list in
+`server/connectors/connectors.go`; `WorkflowConfig` builds `engine.Connectors`
+and the poller registry at startup:
 
 ```go
 React(ctx context.Context, reaction engine.Reaction) (map[string]any, error)
@@ -155,6 +157,12 @@ React(ctx context.Context, reaction engine.Reaction) (map[string]any, error)
 - Return an `*engine.NodeError` to give the user a code and a short message,
   with `Permanent` when a retry cannot help. The text of any other error is
   dropped, since it could hold a secret: the log only keeps its type.
+
+For GitHub, `reactions.go` routes capabilities, `issues.go` creates issues and validates their
+inputs and outputs, and `attempts.go` keeps issue reservations and rate-limit
+recovery together. A future write should share these rules only if its provider
+semantics also make a retry safe. Gmail's poller prepares cursor progress; the
+hooks service commits that progress together with accepted events and jobs.
 
 ## History
 

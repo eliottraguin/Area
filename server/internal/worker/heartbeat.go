@@ -16,11 +16,11 @@ import (
 )
 
 // HeartbeatInterval is how often a running worker records that it is alive.
-const HeartbeatInterval = 5 * time.Second
+const HeartbeatInterval = health.WorkerHeartbeatInterval
 
 // HeartbeatMaxAge is the age past which /health reports the worker as stale:
 // three missed beats, so one slow write does not raise an alarm.
-const HeartbeatMaxAge = 3 * HeartbeatInterval
+const HeartbeatMaxAge = health.WorkerHeartbeatMaxAge
 
 // Heartbeat records a beat at once, then every interval, until ctx is done.
 // A failed write is logged and retried at the next tick: the health check

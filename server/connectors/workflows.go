@@ -27,7 +27,9 @@ func OAuthConfig(getenv func(string) string) (map[string]connections.OAuthProvid
 
 type Runtime struct {
 	engine.Config
-	Pollers hooks.Pollers
+	Pollers        hooks.Pollers
+	OAuthProviders map[string]connections.OAuthProvider
+	OAuthTokenKey  [32]byte
 }
 
 // WorkflowConfig binds each connector to its own grants. Only the worker
@@ -60,5 +62,8 @@ func WorkflowConfig(pool *pgxpool.Pool, getenv func(string) string) (Runtime, er
 			triggers[id] = workflow.Trigger
 		}
 	}
-	return Runtime{Config: engine.Config{Services: services, Connector: reactions, Triggers: triggers}, Pollers: pollers}, nil
+	return Runtime{
+		Config:  engine.Config{Services: services, Connector: reactions, Triggers: triggers},
+		Pollers: pollers, OAuthProviders: providers, OAuthTokenKey: key,
+	}, nil
 }

@@ -111,22 +111,18 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		providers, tokenKey, err := connectors.OAuthConfig(os.Getenv)
-		if err != nil {
-			return err
-		}
 		runtime, err := connectors.WorkflowConfig(pool, os.Getenv)
 		if err != nil {
 			return err
 		}
-		checker := health.NewChecker(healthChecks(pool, providers)...)
+		checker := health.NewChecker(healthChecks(pool, runtime.OAuthProviders)...)
 		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
 			WithWorkflows(pool).WithWorkflowPollers(runtime.Pollers).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
-		if len(providers) > 0 {
-			server.WithOAuthTokenKey(tokenKey)
+		if len(runtime.OAuthProviders) > 0 {
+			server.WithOAuthTokenKey(runtime.OAuthTokenKey)
 		}
-		for serviceID, provider := range providers {
+		for serviceID, provider := range runtime.OAuthProviders {
 			server.WithOAuthProvider(serviceID, provider)
 		}
 	}

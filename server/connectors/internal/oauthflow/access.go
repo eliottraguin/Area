@@ -26,6 +26,13 @@ type Authorized struct {
 	owner  string
 }
 
+// These outcomes allow callers to retry a write only when it was not accepted.
+const (
+	CodeAccessUnavailable   = "access_unavailable"
+	CodeAccessRefreshFailed = "access_refresh_failed"
+	CodeAccessRenewed       = "access_renewed"
+)
+
 // NewHTTPClient binds a provider client to the owner's grant and preserves
 // destination validation, rejected-token handling and redirect protection.
 func NewHTTPClient(ctx context.Context, access Access, owner string) (*http.Client, error) {
@@ -71,7 +78,7 @@ func (c *Authorized) Do(req *http.Request) (*http.Response, error) {
 		return nil, reconnect()
 	}
 	if err != nil {
-		return nil, &engine.NodeError{Code: "access_unavailable", Message: "Could not load service access"}
+		return nil, &engine.NodeError{Code: CodeAccessUnavailable, Message: "Could not load service access"}
 	}
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	// #nosec G704 -- HTTPS origin checked against the connector constant above. Client rejects redirects.
@@ -86,9 +93,9 @@ func (c *Authorized) Do(req *http.Request) (*http.Response, error) {
 			return nil, reconnect()
 		}
 		if err != nil {
-			return nil, &engine.NodeError{Code: "access_refresh_failed", Message: "Could not renew rejected access"}
+			return nil, &engine.NodeError{Code: CodeAccessRefreshFailed, Message: "Could not renew rejected access"}
 		}
-		return nil, &engine.NodeError{Code: "access_renewed", Message: "Service access renewed; retry the request"}
+		return nil, &engine.NodeError{Code: CodeAccessRenewed, Message: "Service access renewed; retry the request"}
 	}
 	return res, nil
 }

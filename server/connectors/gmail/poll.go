@@ -49,62 +49,84 @@ func (m mailbox) poll(ctx context.Context, req hooks.PollRequest) (hooks.Page, e
 	return (gmailClient{service: service}).poll(ctx, req)
 }
 
-func (c gmailClient) poll(ctx context.Context, req hooks.PollRequest) (hooks.Page, error) {
+// readCursor preserves compatibility with previously stored cursor values.
+func readCursor(raw string) (cursor, error) {
 	var pos cursor
-	if req.Cursor != "" {
-		if json.Unmarshal([]byte(req.Cursor), &pos) != nil {
-			return hooks.Page{}, errInvalidPage
-		}
-		if len(pos.Pending) != 0 {
-			if pos.After == nil || pos.After.History == "" || pos.After.SyncedAt.IsZero() {
-				return hooks.Page{}, errInvalidPage
-			}
-		} else if pos.History == "" || pos.SyncedAt.IsZero() {
-			return hooks.Page{}, errInvalidPage
-		}
+	if raw == "" {
+		return pos, nil
 	}
-	next := pos
+	if json.Unmarshal([]byte(raw), &pos) != nil {
+		return cursor{}, errInvalidPage
+	}
+	if len(pos.Pending) != 0 {
+		if pos.After == nil || pos.After.History == "" || pos.After.SyncedAt.IsZero() {
+			return cursor{}, errInvalidPage
+		}
+	} else if pos.History == "" || pos.SyncedAt.IsZero() {
+		return cursor{}, errInvalidPage
+	}
+	return pos, nil
+}
+
+func (c gmailClient) poll(ctx context.Context, req hooks.PollRequest) (hooks.Page, error) {
+	pos, err := readCursor(req.Cursor)
+	if err != nil {
+		return hooks.Page{}, err
+	}
+	var next cursor
 	var occurrences []hooks.Occurrence
 	if len(pos.Pending) != 0 {
-		if pos.After == nil {
-			return hooks.Page{}, errInvalidPage
-		}
-		event, err := c.message(ctx, pos.Pending[0], req.Since)
-		if err != nil {
-			return hooks.Page{}, err
-		}
-		if event != nil {
-			occurrences = append(occurrences, *event)
-		}
-		next.Pending = pos.Pending[1:]
-		if len(next.Pending) == 0 {
-			next = *pos.After
-		}
+		next, occurrences, err = c.consumePending(ctx, pos, req.Since)
 	} else {
-		ids, updated, err := c.changes(ctx, pos, req.Since)
-		if err != nil {
-			return hooks.Page{}, err
-		}
-		var pending []string
-		seen := map[string]bool{}
-		for _, ref := range ids {
-			if !seen[ref.ID] {
-				seen[ref.ID] = true
-				pending = append(pending, ref.ID)
-			}
-		}
-		if len(pending) == 0 {
-			next = updated
-		} else {
-			next.Pending = pending
-			next.After = &updated
-		}
+		next, err = c.stageChanges(ctx, pos, req.Since)
+	}
+	if err != nil {
+		return hooks.Page{}, err
 	}
 	raw, err := json.Marshal(next)
 	if err != nil {
 		return hooks.Page{}, err
 	}
 	return hooks.Page{Next: string(raw), More: next.Page != "" || len(next.Pending) != 0, Occurrences: occurrences}, nil
+}
+
+// consumePending prepares progress for one message; the hooks service commits it.
+func (c gmailClient) consumePending(ctx context.Context, pos cursor, since time.Time) (cursor, []hooks.Occurrence, error) {
+	event, err := c.message(ctx, pos.Pending[0], since)
+	if err != nil {
+		return cursor{}, nil, err
+	}
+	var occurrences []hooks.Occurrence
+	if event != nil {
+		occurrences = append(occurrences, *event)
+	}
+	pos.Pending = pos.Pending[1:]
+	if len(pos.Pending) == 0 {
+		pos = *pos.After
+	}
+	return pos, occurrences, nil
+}
+
+// stageChanges prepares a page inventory before the provider cursor advances.
+func (c gmailClient) stageChanges(ctx context.Context, pos cursor, since time.Time) (cursor, error) {
+	ids, updated, err := c.changes(ctx, pos, since)
+	if err != nil {
+		return cursor{}, err
+	}
+	var pending []string
+	seen := map[string]bool{}
+	for _, ref := range ids {
+		if !seen[ref.ID] {
+			seen[ref.ID] = true
+			pending = append(pending, ref.ID)
+		}
+	}
+	if len(pending) == 0 {
+		return updated, nil
+	}
+	pos.Pending = pending
+	pos.After = &updated
+	return pos, nil
 }
 
 func (c gmailClient) changes(ctx context.Context, pos cursor, since time.Time) ([]messageRef, cursor, error) {

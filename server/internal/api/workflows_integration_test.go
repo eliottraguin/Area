@@ -400,6 +400,29 @@ func TestWorkflowsHTTP(t *testing.T) {
 		if got := decode(request(http.MethodGet, path, "", ada, http.StatusOK))["trigger_availability"]; got != "available" {
 			t.Fatalf("availability = %v", got)
 		}
+		second := decode(request(http.MethodPost, "/workflows", validWorkflow, ada, http.StatusCreated))
+		assertListed := func(want string) {
+			t.Helper()
+			listed := decode(request(http.MethodGet, "/workflows", "", ada, http.StatusOK))["workflows"].([]any)
+			found := 0
+			for _, item := range listed {
+				w := item.(map[string]any)
+				if w["id"] == created["id"] || w["id"] == second["id"] {
+					found++
+					if w["trigger_availability"] != want {
+						t.Fatalf("listed availability = %v, want %s", w["trigger_availability"], want)
+					}
+				}
+			}
+			if found != 2 {
+				t.Fatalf("found %d workflows, want 2", found)
+			}
+		}
+		assertListed("available")
+		if _, err := pool.Exec(t.Context(), `UPDATE poll_worker_capabilities SET beat_at=clock_timestamp()-interval '1 minute'`); err != nil {
+			t.Fatal(err)
+		}
+		assertListed("waiting_worker")
 	})
 
 }

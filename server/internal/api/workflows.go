@@ -10,6 +10,7 @@ import (
 
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
+	"github.com/eliottraguin/area/server/internal/platform/health"
 	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
@@ -22,35 +23,50 @@ func (s *Server) WithWorkflows(pool *pgxpool.Pool) *Server {
 	return s
 }
 
-func (s *Server) triggerAvailability(ctx context.Context, node workflows.Node) (*TriggerAvailability, error) {
-	if s.workflowPollers == nil {
+func (s *Server) activePollingQueues(ctx context.Context) (map[string]bool, error) {
+	if len(s.workflowPollers) == 0 {
 		return nil, nil
+	}
+	var queues []string
+	err := s.workflowPool.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT queue), '{}')
+		FROM poll_worker_capabilities CROSS JOIN LATERAL unnest(queues) AS queue
+		WHERE beat_at > clock_timestamp() - make_interval(secs => $1)`, health.WorkerHeartbeatMaxAge.Seconds()).Scan(&queues)
+	if err != nil {
+		return nil, err
+	}
+	active := make(map[string]bool, len(queues))
+	for _, queue := range queues {
+		active[queue] = true
+	}
+	return active, nil
+}
+
+func (s *Server) triggerAvailability(node workflows.Node, active map[string]bool, lookupErr error) *TriggerAvailability {
+	if s.workflowPollers == nil {
+		return nil
 	}
 	source := hooks.Source{Service: node.Service, Capability: node.Capability}
 	state := TriggerAvailabilityUnavailable
 	if s.workflowPollers[source] != nil {
 		state = TriggerAvailabilityWaitingWorker
-		var active bool
-		err := s.workflowPool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM poll_worker_capabilities
-			WHERE beat_at > clock_timestamp() - interval '15 seconds' AND $1 = ANY(queues))`, source.Queue()).Scan(&active)
-		if err != nil {
+		if lookupErr != nil {
 			// A readiness lookup must not turn a successfully committed
 			// create or enable request into a misleading HTTP failure.
 			state = TriggerAvailability("unknown")
-			return &state, nil
+			return &state
 		}
-		if active {
+		if active[source.Queue()] {
 			state = TriggerAvailabilityAvailable
 		}
 	}
-	return &state, nil
+	return &state
 }
 
-func (s *Server) workflowResponse(ctx context.Context, w workflows.Workflow) (Workflow, error) {
+func (s *Server) workflowResponse(ctx context.Context, w workflows.Workflow) Workflow {
 	out := workflowOf(w)
-	availability, err := s.triggerAvailability(ctx, w.Trigger)
-	out.TriggerAvailability = availability
-	return out, err
+	active, err := s.activePollingQueues(ctx)
+	out.TriggerAvailability = s.triggerAvailability(w.Trigger, active, err)
+	return out
 }
 
 // WithWorkflowPollers configures activation and exposes readiness separately
@@ -79,11 +95,9 @@ func (s *Server) ListWorkflows(ctx context.Context, _ ListWorkflowsRequestObject
 		return nil, err
 	}
 	list := WorkflowList{Workflows: make([]WorkflowSummary, 0, len(summaries))}
+	active, availabilityErr := s.activePollingQueues(ctx)
 	for _, w := range summaries {
-		state, err := s.triggerAvailability(ctx, w.Trigger)
-		if err != nil {
-			return nil, err
-		}
+		state := s.triggerAvailability(w.Trigger, active, availabilityErr)
 		list.Workflows = append(list.Workflows, WorkflowSummary{Id: uuidOf(w.ID), Name: w.Name, Enabled: w.Enabled, TriggerAvailability: state})
 	}
 	return ListWorkflows200JSONResponse(list), nil
@@ -108,8 +122,8 @@ func (s *Server) CreateWorkflow(ctx context.Context, request CreateWorkflowReque
 	if len(problems) > 0 {
 		return CreateWorkflow422ApplicationProblemPlusJSONResponse{rejected(problems)}, nil
 	}
-	out, err := s.workflowResponse(ctx, saved)
-	return CreateWorkflow201JSONResponse(out), err
+	out := s.workflowResponse(ctx, saved)
+	return CreateWorkflow201JSONResponse(out), nil
 }
 
 // GetWorkflow returns a workflow of the signed-in user with its steps.
@@ -128,8 +142,8 @@ func (s *Server) GetWorkflow(ctx context.Context, request GetWorkflowRequestObje
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.workflowResponse(ctx, saved)
-	return GetWorkflow200JSONResponse(out), err
+	out := s.workflowResponse(ctx, saved)
+	return GetWorkflow200JSONResponse(out), nil
 }
 
 // ReplaceWorkflow validates a new version of a workflow and saves it. A
@@ -155,8 +169,8 @@ func (s *Server) ReplaceWorkflow(ctx context.Context, request ReplaceWorkflowReq
 	if len(problems) > 0 {
 		return ReplaceWorkflow422ApplicationProblemPlusJSONResponse{rejected(problems)}, nil
 	}
-	out, err := s.workflowResponse(ctx, saved)
-	return ReplaceWorkflow200JSONResponse(out), err
+	out := s.workflowResponse(ctx, saved)
+	return ReplaceWorkflow200JSONResponse(out), nil
 }
 
 // uuidOf converts an identifier that the database generated.
@@ -265,8 +279,8 @@ func (s *Server) SetWorkflowEnabled(ctx context.Context, request SetWorkflowEnab
 	if len(problems) > 0 {
 		return SetWorkflowEnabled422ApplicationProblemPlusJSONResponse{rejected(problems)}, nil
 	}
-	out, err := s.workflowResponse(ctx, saved)
-	return SetWorkflowEnabled200JSONResponse(out), err
+	out := s.workflowResponse(ctx, saved)
+	return SetWorkflowEnabled200JSONResponse(out), nil
 }
 
 // DeleteWorkflow is not implemented yet.
