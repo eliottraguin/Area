@@ -146,3 +146,62 @@ func TestSharedOAuthGrant(t *testing.T) {
 		t.Fatalf("last account deletion retained the grant: %d %v", grants, err)
 	}
 }
+
+func TestConcurrentSharedGrantReplacementCleansUp(t *testing.T) {
+	_, _, pool := migrated(t)
+	ctx := t.Context()
+	var first, second, oldGrant, firstGrant, secondGrant string
+	for i, target := range []*string{&first, &second} {
+		if err := pool.QueryRow(ctx, `INSERT INTO users(email) VALUES ($1) RETURNING id::text`, fmt.Sprintf("replace%d@example.test", i)).Scan(target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, target := range []*string{&oldGrant, &firstGrant, &secondGrant} {
+		if err := pool.QueryRow(ctx, `INSERT INTO shared_oauth_grants(service,tenant_id,subject_id,token_ciphertext)
+			VALUES ('slack','workspace',$1,'encrypted') RETURNING id::text`, fmt.Sprintf("user%d", i)).Scan(target); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO connections(user_id,service,shared_grant_id) VALUES ($1,'slack',$3),($2,'slack',$3)`, first, second, oldGrant); err != nil {
+		t.Fatal(err)
+	}
+	tx1, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx1.Rollback(context.Background()) }()
+	if _, err := tx1.Exec(ctx, `UPDATE connections SET shared_grant_id=$2 WHERE user_id=$1 AND service='slack'`, first, firstGrant); err != nil {
+		t.Fatal(err)
+	}
+	tx2, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx2.Rollback(context.Background()) }()
+	started := make(chan struct{})
+	finished := make(chan error, 1)
+	go func() {
+		close(started)
+		_, err := tx2.Exec(ctx, `UPDATE connections SET shared_grant_id=$2 WHERE user_id=$1 AND service='slack'`, second, secondGrant)
+		finished <- err
+	}()
+	<-started
+	select {
+	case err := <-finished:
+		t.Fatalf("second replacement did not wait for cleanup lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := tx1.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx2.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var remains bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM shared_oauth_grants WHERE id=$1)`, oldGrant).Scan(&remains); err != nil || remains {
+		t.Fatalf("old shared grant retained: %v", err)
+	}
+}
