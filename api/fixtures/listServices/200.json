@@ -101,25 +101,7 @@
       ]
     },
     {
-      "actions": [
-        {
-          "description": "A message was posted in a channel",
-          "id": "message.posted",
-          "outputs": {
-            "channel": "string",
-            "message_id": "string",
-            "text": "string",
-            "user": "string"
-          },
-          "parameters": [
-            {
-              "name": "channel",
-              "required": true,
-              "type": "string"
-            }
-          ]
-        }
-      ],
+      "actions": [],
       "description": "Messages in a Slack workspace",
       "id": "slack",
       "name": "Slack",

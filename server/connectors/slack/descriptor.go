@@ -10,17 +10,18 @@ func Descriptor() catalog.Service {
 		ID:          "slack",
 		Name:        "Slack",
 		Description: "Messages in a Slack workspace",
-		Actions: []catalog.Capability{{
-			ID:          "message.posted",
-			Description: "A message was posted in a channel",
-			Parameters:  []catalog.Parameter{channel},
-			Outputs: map[string]catalog.ValueType{
-				"message_id": catalog.String,
-				"channel":    catalog.String,
-				"user":       catalog.String,
-				"text":       catalog.String,
-			},
-		}},
+		// TODO: Actions are not yet implemented. They will be used to trigger workflows when a message is posted in a channel.
+		// Actions: []catalog.Capability{{
+		// 	ID:          "message.posted",
+		// 	Description: "A message was posted in a channel",
+		// 	Parameters:  []catalog.Parameter{channel},
+		// 	Outputs: map[string]catalog.ValueType{
+		// 		"message_id": catalog.String,
+		// 		"channel":    catalog.String,
+		// 		"user":       catalog.String,
+		// 		"text":       catalog.String,
+		// 	},
+		// }},
 		Reactions: []catalog.Capability{{
 			ID:          "message.post",
 			Description: "Post a message",

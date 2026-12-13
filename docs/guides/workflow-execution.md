@@ -49,9 +49,10 @@ A failed node stops the run: no later node runs.
 
 A new attempt, after a failure or a killed worker, skips the nodes that
 succeeded and reads their stored outputs. Each reaction receives the key
-`run_id:node_id`, the same on every attempt. One window stays open: a crash
-after the provider accepted a call and before its checkpoint is written
-performs the effect again, unless the provider honours the key.
+`run_id:node_id`, the same on every attempt. Connectors must implement their
+own external-effect guarantees. GitHub issue creation and Slack message
+delivery reserve the write durably: an uncertain outcome stops the run for
+manual verification instead of automatically repeating that write.
 
 A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
 
@@ -99,8 +100,16 @@ to `{{ mail.subject }}` and `body` to `{{ mail.body }}`. Use synthetic mail
 because the issue may be public. The body is limited to 500 characters. Titles
 longer than 256 UTF-8 bytes are shortened at a character boundary and end in
 `…`; this conservative byte limit may shorten non-ASCII titles below 256 characters.
-The next node receives `number`, `title` and `url`. Slack delivery remains
-unavailable.
+The next node receives `number`, `title` and `url`. Slack `message.post` accepts
+a channel ID and message, posts as the connected Slack user, and returns
+`channel` and `message_id`. The user must have access to the channel. The
+message must be nonempty and contain at most 4,000 Unicode characters.
+
+Slack also reserves each write by run and node. An explicit rate-limit response
+releases the reservation and allows a retry within one hour of the first refusal.
+For a lost response or another uncertain outcome, the node fails with
+`message_outcome_unknown`; check the channel before starting another run. A
+failed GitHub node stops the run before the Slack reaction.
 
 Migration 00018 reserves each GitHub write by run and node before sending.
 An explicit rate limit releases the reservation for retry. AREA respects the
@@ -140,9 +149,46 @@ If the test times out, check `docker compose logs --since 10m worker` and the
 repository before retrying. A timeout does not cancel queued runs.
 
 For the MVP condition use `contains_word` with `{{ mail.subject }} {{ mail.body }}`
-on the left and `bug` on the right. Put `issue.create` in `then`, with empty
-`reactions` and `else` arrays. The integration test `TestGmailPollingToGitHub`
-exercises this variant with PostgreSQL, River and simulated provider responses.
+on the left and `bug` on the right. The existing script tests Gmail and GitHub
+only; it does not send a Slack message. The integration test
+`TestGmailPollingToGitHub` uses PostgreSQL, River and simulated provider responses.
+
+## MVP: Gmail to GitHub to Slack
+
+Connect Gmail, GitHub and Slack to the same AREA account. Use a test inbox,
+repository and Slack channel. The following definition can be sent as JSON to
+`POST /workflows`, then enabled with `PATCH /workflows/{id}` and
+`{"enabled":true}`. Replace the repository and channel ID with test resources:
+
+```json
+{
+  "name": "Bug triage",
+  "trigger": {"id": "mail", "service_id": "gmail", "capability_id": "message.received", "parameters": {}},
+  "reactions": [],
+  "condition": {
+    "id": "check_bug",
+    "left": "{{ mail.subject }} {{ mail.body }}",
+    "operator": "contains_word",
+    "right": "bug",
+    "then": [
+      {"id": "issue", "service_id": "github", "capability_id": "issue.create", "parameters": {
+        "repository": "OWNER/REPO", "title": "{{ mail.subject }}", "body": "{{ mail.body }}"
+      }},
+      {"id": "notify", "service_id": "slack", "capability_id": "message.post", "parameters": {
+        "channel": "C0123456789", "message": "{{ issue.title }}\n{{ issue.url }}"
+      }}
+    ],
+    "else": []
+  }
+}
+```
+
+After activation, send synthetic mail containing the whole word `bug` in its
+subject or body. Check the created issue and Slack message, and inspect the
+run using the endpoints in [History](#history). A mail without the word follows
+the empty else branch and creates neither effect. Disable the workflow after
+testing; while enabled, other matching incoming mail can also create issues.
+The mail body is published to GitHub, so never use confidential test content.
 
 ## Writing a connector
 
@@ -163,10 +209,10 @@ React(ctx context.Context, reaction engine.Reaction) (map[string]any, error)
   with `Permanent` when a retry cannot help. The text of any other error is
   dropped, since it could hold a secret: the log only keeps its type.
 
-For GitHub, `reactions.go` routes capabilities, `issues.go` creates issues and validates their
-inputs and outputs, and `attempts.go` keeps issue reservations and rate-limit
-recovery together. A future write should share these rules only if its provider
-semantics also make a retry safe. Gmail's poller prepares cursor progress; the
+For GitHub, `reactions.go` routes capabilities and `issues.go` creates issues.
+Slack uses the same registration pattern. The shared `connectors/internal/effects`
+package persists reservations and rate-limit windows; each connector interprets
+its own provider responses and decides when a retry is safe. Gmail's poller prepares cursor progress; the
 hooks service commits that progress together with accepted events and jobs.
 
 ## History

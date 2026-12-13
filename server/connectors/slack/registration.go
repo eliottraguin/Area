@@ -1,7 +1,24 @@
 package slack
 
-import "github.com/eliottraguin/area/server/connectors/internal/registration"
+import (
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
+	"github.com/eliottraguin/area/server/connectors/internal/registration"
+	"github.com/eliottraguin/area/server/internal/connections"
+)
 
 func Register() registration.Connector {
-	return registration.Connector{Descriptor: Descriptor}
+	return registration.Connector{
+		Descriptor: Descriptor,
+		OAuth:      OAuthProvider,
+		Workflow: func(pool *pgxpool.Pool, key [32]byte, provider connections.OAuthProvider) registration.Workflow {
+			if provider == nil {
+				return registration.Workflow{}
+			}
+			refresher, _ := provider.(connections.TokenRefresher)
+			access := oauthflow.Access{Pool: pool, Key: key, Service: Descriptor().ID, Host: APIHost, Refresher: refresher}
+			return registration.Workflow{Reaction: Reactions{Access: access}}
+		},
+	}
 }

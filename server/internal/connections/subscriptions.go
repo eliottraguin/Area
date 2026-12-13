@@ -31,12 +31,19 @@ func Disconnect(ctx context.Context, pool *pgxpool.Pool, key *[32]byte, userID, 
 			return fmt.Errorf("invalidate OAuth requests: %w", err)
 		}
 		var ciphertext []byte
-		err := tx.QueryRow(ctx, `SELECT token_ciphertext FROM connections WHERE user_id = $1 AND service = $2 FOR UPDATE`, userID, service).Scan(&ciphertext)
+		var sharedID *string
+		err := tx.QueryRow(ctx, `SELECT token_ciphertext, shared_grant_id::text FROM connections WHERE user_id = $1 AND service = $2 FOR UPDATE`, userID, service).Scan(&ciphertext, &sharedID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("load service connection: %w", err)
+		}
+		if sharedID != nil {
+			var locked string
+			if err := tx.QueryRow(ctx, `SELECT id::text FROM shared_oauth_grants WHERE id=$1 FOR UPDATE`, *sharedID).Scan(&locked); err != nil {
+				return fmt.Errorf("lock shared OAuth grant: %w", err)
+			}
 		}
 		if len(ciphertext) != 0 {
 			if key == nil || revoker == nil {
@@ -70,8 +77,10 @@ type ServiceStatus struct {
 // ListServices returns the services for which the user has a stored grant.
 // It does not expose the grants or contact external providers.
 func ListServices(ctx context.Context, pool *pgxpool.Pool, userID string) ([]ServiceStatus, error) {
-	rows, err := pool.Query(ctx, `SELECT service, reconnect_required, reconnect_reason FROM connections
-		WHERE user_id = $1 AND token_ciphertext IS NOT NULL ORDER BY service`, userID)
+	rows, err := pool.Query(ctx, `SELECT c.service, COALESCE(g.reconnect_required,c.reconnect_required),
+		CASE WHEN g.id IS NOT NULL THEN g.reconnect_reason ELSE c.reconnect_reason END
+		FROM connections c LEFT JOIN shared_oauth_grants g ON g.id=c.shared_grant_id
+		WHERE c.user_id = $1 AND (c.token_ciphertext IS NOT NULL OR g.id IS NOT NULL) ORDER BY c.service`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list service connections: %w", err)
 	}

@@ -91,6 +91,9 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_GITHUB_CLIENT_ID` | server (`api`, `worker`) | none | GitHub OAuth App client ID. Leave empty to disable GitHub consent |
 | `AREA_GITHUB_CLIENT_SECRET` | server (`api`, `worker`) | none | GitHub OAuth App secret for code exchange, renewal and revocation |
 | `AREA_GITHUB_REDIRECT_URL` | server (`api`, `worker`) | none | callback URL registered with GitHub |
+| `AREA_SLACK_CLIENT_ID` | server (`api`, `worker`) | none | Slack app client ID; leave empty to disable Slack consent |
+| `AREA_SLACK_CLIENT_SECRET` | server (`api`, `worker`) | none | Slack app client secret for user authorization and token renewal |
+| `AREA_SLACK_REDIRECT_URL` | server (`api`, `worker`) | none | callback URL registered with Slack |
 | `AREA_OAUTH_RETURN_URL` | server (`api`, `worker`) | none | exact client return URL allowed for web consent |
 | `AREA_OAUTH_STATE_KEY` | server (`api`, `worker`) | none | stable base64-encoded 32-byte secret shared by API instances for OAuth PKCE |
 | `AREA_OAUTH_TOKEN_KEY` | server (`api`, `worker`) | none | separate stable base64-encoded 32-byte key for encrypting service grants |
@@ -170,6 +173,44 @@ logs. Use `DELETE /sessions/current` to revoke the current session on logout.
   account. Clear it on logout or when the server rejects the session. On a server
   switch, use only the session stored for the selected server and account.
 
+### Service authorization design
+
+An AREA account and a provider connection are separate. A user first signs in
+to AREA, then optionally authorizes each service. Restarting AREA does not
+itself require the user to repeat provider consent: encrypted grants are stored
+in PostgreSQL and the worker loads the workflow owner's grant when it needs it.
+Provider expiry, revocation or a failed refresh can still require reconnection.
+
+The web authorization-code flow is shared by the connectors:
+
+1. An authenticated AREA session requests a service subscription with the
+   configured return URL. AREA generates a random, single-use state, binds it
+   to the session and service, and expires it after ten minutes. A separate
+   browser proof is stored in a cookie; hashes, rather than the state and proof,
+   are stored in the database.
+2. AREA derives the PKCE verifier using the stable state key and sends its
+   challenge to the provider. The provider redirects the browser to the AREA
+   callback with a code and state. The callback validates the state, browser
+   proof and session before exchanging the code.
+3. AREA encrypts the resulting token before persistence using the separate
+   token key. The worker retrieves the grant for the workflow owner and service;
+   tokens are not passed as workflow parameters, outputs or River arguments.
+   Row locks serialize concurrent refreshes. Permanent grant failures are
+   recorded as `reconnect_required`; transient failures can be retried.
+
+The callback uses a bounded exchange and database finalization even when the
+browser disconnects. Provider issuance and PostgreSQL are separate systems: a
+database failure after a provider issues a token can still prevent AREA from
+storing it. Do not treat them as one atomic transaction. Android callback
+handling is not implemented.
+
+Gmail requests `gmail.readonly` with offline access and consent; GitHub requests
+`public_repo`; Slack requests the user scope `chat:write` and uses rotating
+user tokens. A Slack grant is identified by workspace and Slack user: AREA
+accounts connected to the same identity share the encrypted grant and its
+refresh lock. Different Slack users or workspaces have separate grants. One
+AREA account can currently connect one Slack workspace at a time.
+
 ### Gmail consent on the web
 
 Configure the Google OAuth web client and register `AREA_GOOGLE_REDIRECT_URL`
@@ -235,6 +276,28 @@ the connections module saves both rotated tokens on refresh. GitHub's
 [`bad_refresh_token` error](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#refreshing-an-access-token-with-a-refresh-token)
 marks the connection as `reconnect_required` when AREA attempts a refresh.
 Connecting GitHub alone does not create issues.
+
+### Slack consent on the web
+
+1. In the Slack app settings, add the callback configured in
+   `AREA_SLACK_REDIRECT_URL`, for example
+   `http://localhost:8000/api/oauth/slack/callback`. Enable PKCE and token
+   rotation, and add the user scope `chat:write`.
+2. Set `AREA_SLACK_CLIENT_ID`, `AREA_SLACK_CLIENT_SECRET` and
+   `AREA_SLACK_REDIRECT_URL` in `.env`. Reuse the existing OAuth return URL
+   and stable state and token encryption keys. Rebuild and start the API and
+   worker with `docker compose up -d --build migrate api worker`.
+3. From the AREA web origin, start `PUT /api/subscriptions/slack` with an AREA
+   Bearer session and the configured `return_url`. Open the returned URL in
+   the same browser and authorize your Slack user. Check the redirect and
+   `GET /api/subscriptions` for the connection status.
+
+The `message.post` reaction takes a channel ID and a message. Slack sends it
+as the authorized user, who must have access to the channel. The reaction
+returns the channel ID and message timestamp. Disconnecting removes the AREA
+connection; it does not uninstall the Slack app or revoke another AREA user's
+shared authorization. A provider response lost after sending requires a manual
+check of the channel before trying again.
 
 ### Connect Gmail and GitHub locally
 
