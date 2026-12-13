@@ -5,7 +5,7 @@ const knownCodes = ['required', 'invalid_email', 'invalid_password', 'invalid_co
 /** The translation keys a failed submission can show. */
 export type FieldMessage = `formErrors.${(typeof knownCodes)[number] | 'rejected'}`
 export type FormMessage =
-  | { key: 'errors.network' | 'errors.invalid' | 'formErrors.rateLimit' | 'formErrors.busy' | 'formErrors.credentials' }
+  | { key: 'errors.network' | 'errors.invalid' | 'formErrors.rateLimit' | 'formErrors.busy' | 'formErrors.credentials' | 'formErrors.notFound' }
   | { key: 'errors.http'; values: { status: number } }
 
 /** What a failed form submission shows: a message per field, and one for the form. */
@@ -28,6 +28,7 @@ export function describeFormError(error: ApiError): FormProblem {
     if (Object.keys(fields).length > 0) return { fields }
   }
   if (error.status === 401) return { fields: {}, form: { key: 'formErrors.credentials' } }
+  if (error.status === 404) return { fields: {}, form: { key: 'formErrors.notFound' } }
   if (error.status === 429) return { fields: {}, form: { key: 'formErrors.rateLimit' } }
   if (error.status === 503) return { fields: {}, form: { key: 'formErrors.busy' } }
   return { fields: {}, form: { key: 'errors.http', values: { status: error.status } } }

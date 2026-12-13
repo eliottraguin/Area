@@ -28,6 +28,21 @@ export const fr: typeof en = {
       grant_invalid: 'L’accès n’est plus valide.',
     },
   },
+  connection: {
+    connect: 'Connecter {{name}}',
+    reconnect: 'Reconnecter {{name}}',
+    disconnect: 'Déconnecter {{name}}',
+    confirmDisconnect: 'Déconnecter {{name}} ? Les workflows qui l’utilisent cesseront de s’exécuter.',
+    cancel: 'Annuler',
+    working: 'Veuillez patienter…',
+    authorize: 'Autoriser {{name}} (s’ouvre dans un nouvel onglet)',
+    authorizeHelp: 'Revenez dans cet onglet une fois votre réponse donnée.',
+  },
+  oauth: {
+    connected: 'Accès accordé. Retournez dans l’onglet où vous avez commencé ; vous pouvez fermer celui-ci.',
+    denied: 'L’accès n’a pas été accordé, rien n’a donc été connecté.',
+    reconnect_required: 'Le service n’a pas donné un accès durable. Essayez de le connecter de nouveau.',
+  },
   errors: {
     network: 'Le serveur est injoignable.',
     http: 'Le serveur a répondu avec une erreur ({{status}}).',
@@ -72,6 +87,7 @@ export const fr: typeof en = {
     rateLimit: 'Trop de tentatives. Patientez une minute, puis réessayez.',
     busy: 'Le serveur est occupé. Réessayez dans un instant.',
     credentials: 'L’adresse e-mail ou le mot de passe est incorrect, ou le compte n’est pas encore confirmé.',
+    notFound: 'Ce service ne peut pas être connecté.',
   },
   login: {
     title: 'Connexion',

@@ -26,6 +26,21 @@ export const en = {
       grant_invalid: 'The access is no longer valid.',
     },
   },
+  connection: {
+    connect: 'Connect {{name}}',
+    reconnect: 'Reconnect {{name}}',
+    disconnect: 'Disconnect {{name}}',
+    confirmDisconnect: 'Disconnect {{name}}? The workflows that use it will stop running.',
+    cancel: 'Cancel',
+    working: 'Please wait…',
+    authorize: 'Authorize {{name}} (opens in a new tab)',
+    authorizeHelp: 'Come back to this tab once you have answered.',
+  },
+  oauth: {
+    connected: 'Access granted. Go back to the tab where you started; you can close this one.',
+    denied: 'Access was not granted, so nothing was connected.',
+    reconnect_required: 'The service did not give a lasting access. Try connecting it again.',
+  },
   errors: {
     network: 'The server cannot be reached.',
     http: 'The server answered with an error ({{status}}).',
@@ -70,6 +85,7 @@ export const en = {
     rateLimit: 'Too many attempts. Wait a minute, then try again.',
     busy: 'The server is busy. Try again in a moment.',
     credentials: 'The email address or the password is wrong, or the account is not confirmed yet.',
+    notFound: 'This service cannot be connected.',
   },
   login: {
     title: 'Sign in',
