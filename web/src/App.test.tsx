@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider, type Language } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
 import App from './App'
@@ -24,18 +25,43 @@ function stubServices(services: () => Promise<Response>) {
 
 const answer = (response: Response) => () => Promise.resolve(response)
 
-function renderApp(language: Language = 'en') {
+function renderApp(language: Language = 'en', path = '/services') {
   render(
     <I18nextProvider i18n={createI18n(language)}>
-      <App apiBaseUrl="http://api.test" />
+      <MemoryRouter initialEntries={[path]}>
+        <App apiBaseUrl="http://api.test" />
+      </MemoryRouter>
     </I18nextProvider>,
   )
 }
 
-test('shows the server version and the services', async () => {
+test('shows the server version on the home page', async () => {
+  stubServices(answer(Response.json(catalogue)))
+  renderApp('en', '/')
+  expect(await screen.findByText('Server v1.2.3 (9f1731e)')).toBeDefined()
+})
+
+test('shows the services on their own page', async () => {
   stubServices(answer(Response.json(catalogue)))
   renderApp()
   expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeDefined()
+})
+
+test('moves between pages from the navigation', async () => {
+  stubServices(answer(Response.json(catalogue)))
+  renderApp('en', '/')
+  const navigation = screen.getByRole('navigation', { name: 'Main navigation' })
+  expect(within(navigation).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe('page')
+  fireEvent.click(within(navigation).getByRole('link', { name: 'Services' }))
+  expect(await screen.findByRole('heading', { name: 'GitHub' })).toBeDefined()
+  expect(within(navigation).getByRole('link', { name: 'Services' }).getAttribute('aria-current')).toBe('page')
+})
+
+test('tells when a page does not exist and offers the way back', async () => {
+  stubServices(answer(Response.json(catalogue)))
+  renderApp('en', '/nowhere')
+  expect(screen.getByRole('heading', { name: 'Page not found' })).toBeDefined()
+  fireEvent.click(screen.getByRole('link', { name: 'Back to the home page' }))
   expect(await screen.findByText('Server v1.2.3 (9f1731e)')).toBeDefined()
 })
 

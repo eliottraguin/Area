@@ -1,22 +1,13 @@
-import { useCallback, useEffect } from 'react'
-import { createApiClient, toResult } from '@area/api-client'
+import { useEffect } from 'react'
+import { NavLink, Route, Routes } from 'react-router'
 import { useTranslation } from '@area/i18n'
+import Home from './Home'
 import LanguageSwitch from './LanguageSwitch'
+import NotFound from './NotFound'
 import ServiceList from './ServiceList'
-import { useApi } from './useApi'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   const { t, i18n } = useTranslation()
-  const { result } = useApi(
-    useCallback(
-      (signal: AbortSignal) =>
-        toResult(
-          createApiClient(apiBaseUrl).GET('/version', { signal }),
-          { isValid: (data) => typeof data.commit === 'string' },
-        ),
-      [apiBaseUrl],
-    ),
-  )
 
   // Screen readers pick their voice from the language of the page.
   useEffect(() => {
@@ -24,18 +15,24 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   }, [i18n.language])
 
   return (
-    <main>
-      <h1>AREA</h1>
-      <LanguageSwitch />
-      <p role="status">
-        {!result && t('server.loading')}
-        {result && !result.ok && t('server.unreachable')}
-        {result?.ok &&
-          t('server.version', {
-            version: `${result.data.version} (${result.data.commit.slice(0, 7)})`,
-          })}
-      </p>
-      <ServiceList apiBaseUrl={apiBaseUrl} />
-    </main>
+    <>
+      <header>
+        <h1>AREA</h1>
+        <nav aria-label={t('nav.label')}>
+          <NavLink to="/" end>
+            {t('nav.home')}
+          </NavLink>{' '}
+          <NavLink to="/services">{t('nav.services')}</NavLink>
+        </nav>
+        <LanguageSwitch />
+      </header>
+      <main>
+        <Routes>
+          <Route path="/" element={<Home apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </main>
+    </>
   )
 }

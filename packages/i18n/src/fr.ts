@@ -23,4 +23,17 @@ export const fr: typeof en = {
   language: {
     label: 'Langue',
   },
+  nav: {
+    label: 'Navigation principale',
+    home: 'Accueil',
+    services: 'Services',
+  },
+  home: {
+    title: 'Accueil',
+  },
+  notFound: {
+    title: 'Page introuvable',
+    text: 'Cette page n’existe pas.',
+    back: 'Retour à l’accueil',
+  },
 }

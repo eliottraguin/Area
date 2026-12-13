@@ -21,4 +21,17 @@ export const en = {
   language: {
     label: 'Language',
   },
+  nav: {
+    label: 'Main navigation',
+    home: 'Home',
+    services: 'Services',
+  },
+  home: {
+    title: 'Home',
+  },
+  notFound: {
+    title: 'Page not found',
+    text: 'This page does not exist.',
+    back: 'Back to the home page',
+  },
 }
