@@ -77,15 +77,20 @@ func TestRedeliveredJobs(t *testing.T) {
 	}()
 
 	jobs := []string{interrupted, succeeded, cancelled, deleted}
+	waiting := make(map[int64]bool)
 	for _, runID := range jobs {
-		if _, err := client.Insert(ctx, engine.RunArgs{RunID: runID}, nil); err != nil {
+		job, err := client.Insert(ctx, engine.RunArgs{RunID: runID}, nil)
+		if err != nil {
 			t.Fatal(err)
 		}
+		waiting[job.Job.ID] = true
 	}
-	for range jobs {
+	timeout := time.After(15 * time.Second)
+	for len(waiting) > 0 {
 		select {
-		case <-completed:
-		case <-time.After(15 * time.Second):
+		case event := <-completed:
+			delete(waiting, event.Job.ID)
+		case <-timeout:
 			t.Fatal("the jobs were not completed within 15s")
 		}
 	}

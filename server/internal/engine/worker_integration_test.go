@@ -114,13 +114,20 @@ func (h harness) accept(t *testing.T, subject string) string {
 
 func (h harness) wait(t *testing.T, kind river.EventKind) {
 	t.Helper()
-	select {
-	case event := <-h.events:
-		if event.Kind != kind {
-			t.Fatalf("job event = %s, want %s", event.Kind, kind)
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case event := <-h.events:
+			if event.Job.Kind != "workflow_run" {
+				continue
+			}
+			if event.Kind != kind {
+				t.Fatalf("job event = %s, want %s", event.Kind, kind)
+			}
+			return
+		case <-timeout:
+			t.Fatalf("no %s event within 20s", kind)
 		}
-	case <-time.After(20 * time.Second):
-		t.Fatalf("no %s event within 20s", kind)
 	}
 }
 

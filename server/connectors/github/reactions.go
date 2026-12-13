@@ -43,6 +43,15 @@ func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[stri
 	if !ok || node == "" {
 		return nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Missing workflow step identifier", Permanent: true}
 	}
+	var expired bool
+	err = c.Access.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM github_rate_limit_windows
+		WHERE run_id=$1 AND node_key=$2 AND started_at + interval '1 hour' <= clock_timestamp())`, run, node).Scan(&expired)
+	if err != nil {
+		return nil, err
+	}
+	if expired {
+		return nil, &engine.NodeError{Code: "rate_limit_timeout", Message: "GitHub rate limit exceeds the one-hour retry window", Permanent: true}
+	}
 	tag, err := c.Access.Pool.Exec(ctx, `INSERT INTO github_issue_attempts(run_id,node_key)
 		VALUES ($1,$2) ON CONFLICT DO NOTHING`, run, node)
 	if err != nil {
@@ -53,7 +62,7 @@ func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[stri
 	}
 	issue, res, err := api.Issues.Create(ctx, owner, repo, request)
 	var failure *engine.NodeError
-	if errors.As(err, &failure) && (failure.Code == "access_renewed" || failure.Code == "access_refresh_failed") {
+	if errors.As(err, &failure) && (failure.Code == "access_renewed" || failure.Code == "access_refresh_failed" || failure.Code == "access_unavailable") {
 		if _, dbErr := c.Access.Pool.Exec(ctx, `DELETE FROM github_issue_attempts WHERE run_id=$1 AND node_key=$2`, run, node); dbErr != nil {
 			return nil, dbErr
 		}

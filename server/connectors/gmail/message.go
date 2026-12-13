@@ -68,8 +68,12 @@ func text(p *gmailapi.MessagePart, kind string) (string, error) {
 		if err != nil {
 			return "", errInvalidCharset
 		}
+		name, err := htmlindex.Name(encoding)
+		if err != nil || (name == "utf-8" && !utf8.Valid(raw)) {
+			return "", errInvalidCharset
+		}
 		decoded, err := io.ReadAll(encoding.NewDecoder().Reader(strings.NewReader(string(raw))))
-		if err != nil || !utf8.Valid(decoded) || strings.ContainsRune(string(decoded), '\uFFFD') {
+		if err != nil || !utf8.Valid(decoded) || (name != "utf-8" && strings.ContainsRune(string(decoded), '\uFFFD')) {
 			return "", errInvalidCharset
 		}
 		if kind == "text/html" {

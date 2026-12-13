@@ -140,6 +140,13 @@ func TestMessageCharsets(t *testing.T) {
 	if err != nil || got != "café" {
 		t.Fatalf("got %q, %v", got, err)
 	}
+	got, err = text(mk("utf-8", []byte("bug �")), "text/plain")
+	if err != nil || got != "bug �" {
+		t.Fatalf("valid replacement character: got %q, %v", got, err)
+	}
+	if _, err = text(mk("utf-8", []byte{0xff}), "text/plain"); !errors.Is(err, errInvalidCharset) {
+		t.Fatalf("malformed UTF-8: got %v", err)
+	}
 	_, err = text(mk("unknown-charset", []byte("abc")), "text/plain")
 	if !errors.Is(err, errInvalidCharset) {
 		t.Fatalf("got %v", err)

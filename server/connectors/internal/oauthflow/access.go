@@ -71,7 +71,7 @@ func (c *Authorized) Do(req *http.Request) (*http.Response, error) {
 		return nil, reconnect()
 	}
 	if err != nil {
-		return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not load service access"}
+		return nil, &engine.NodeError{Code: "access_unavailable", Message: "Could not load service access"}
 	}
 	req.Header.Set("Authorization", "Bearer "+token.AccessToken)
 	// #nosec G704 -- HTTPS origin checked against the connector constant above. Client rejects redirects.

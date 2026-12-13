@@ -33,12 +33,17 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestDelegatedWorkflow(t *testing.T) {
-	_, runtimeURL := dbtest.New(t)
+	ownerURL, runtimeURL := dbtest.New(t)
 	pool, err := database.Open(t.Context(), runtimeURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pool.Close()
+	ownerPool, err := database.Open(t.Context(), ownerURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ownerPool.Close()
 	key := [32]byte{8}
 	cfg := testRuntime(t, pool, key)
 	var logs bytes.Buffer
@@ -224,6 +229,15 @@ func TestDelegatedWorkflow(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT status FROM runs WHERE id=$1`, cumulative).Scan(&status); err != nil || status != "failed" {
 		t.Fatalf("cumulative limit: status %q, err %v", status, err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE github_rate_limit_windows SET started_at=clock_timestamp()-interval '2 hours' WHERE run_id=$1`, cumulative); err != nil {
+		t.Fatal(err)
+	}
+	beforePosts := posts
+	githubStatus = http.StatusCreated
+	_, err = cfg.Connector.React(ctx, engine.Reaction{UserID: alice.UserID, Service: "github", Capability: "issue.create", IdempotencyKey: cumulative + ":issue", Parameters: map[string]any{"repository": "team/triage", "title": "Bug report"}})
+	if !errors.As(err, &failure) || failure.Code != "rate_limit_timeout" || !failure.Permanent || posts != beforePosts {
+		t.Fatalf("expired retry sent a request or returned wrong error: %v", err)
+	}
 	// A 401 for a token replaced while the request was in flight must not
 	// invalidate the newer connection or leave the write reservation stuck.
 	githubStatus, retryAfter = http.StatusUnauthorized, ""
@@ -242,8 +256,42 @@ func TestDelegatedWorkflow(t *testing.T) {
 	if err := work(reconnected, 2); err != nil {
 		t.Fatalf("retry after reconnection: %v", err)
 	}
+	// Simulate token storage becoming unreadable between authorization and
+	// sending. No request reached GitHub, so the reservation must be released.
+	_, err = ownerPool.Exec(ctx, `CREATE FUNCTION test_break_access() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.node_key = 'unavailable' THEN
+				UPDATE connections SET token_ciphertext=decode('00', 'hex')
+				WHERE service='github' AND user_id=(SELECT w.user_id FROM runs r JOIN workflows w ON w.id=r.workflow_id WHERE r.id=NEW.run_id);
+			END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER test_break_access AFTER INSERT ON github_issue_attempts FOR EACH ROW EXECUTE FUNCTION test_break_access()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforePosts = posts
+	_, err = cfg.Connector.React(ctx, engine.Reaction{UserID: alice.UserID, Service: "github", Capability: "issue.create", IdempotencyKey: reconnected + ":unavailable", Parameters: map[string]any{"repository": "team/triage", "title": "Bug report"}})
+	if !errors.As(err, &failure) || failure.Code != "access_unavailable" || failure.Permanent || posts != beforePosts {
+		t.Fatalf("pre-send access failure: %v", err)
+	}
+	var reserved bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM github_issue_attempts WHERE run_id=$1 AND node_key='unavailable')`, reconnected).Scan(&reserved); err != nil || reserved {
+		t.Fatalf("pre-send reservation retained: %v", err)
+	}
+	if err := connections.StoreToken(ctx, pool, key, alice, "github", &oauth2.Token{AccessToken: githubAccessOverride}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ownerPool.Exec(ctx, `DROP TRIGGER test_break_access ON github_issue_attempts`); err != nil {
+		t.Fatal(err)
+	}
+	_, err = cfg.Connector.React(ctx, engine.Reaction{UserID: alice.UserID, Service: "github", Capability: "issue.create", IdempotencyKey: reconnected + ":unavailable", Parameters: map[string]any{"repository": "team/triage", "title": "Bug report", "body": "Mail excerpt"}})
+	if err != nil || posts != beforePosts+1 {
+		t.Fatalf("retry after pre-send failure: %v", err)
+	}
+	beforePosts = posts
 	gmailStatus = http.StatusUnauthorized
-	if work(accept(first, "two"), 1) == nil || posts != 10 {
+	if work(accept(first, "two"), 1) == nil || posts != beforePosts {
 		t.Fatal("reaction ran after mailbox access was rejected")
 	}
 	var leaked bool
