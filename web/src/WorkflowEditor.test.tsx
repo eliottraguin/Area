@@ -77,14 +77,14 @@ test('creates a workflow from the catalogue', async () => {
 test('keeps what was typed when the server refuses the workflow', async () => {
   renderEditor(() =>
     Response.json(
-      { title: 'Rejected', status: 422, errors: [{ code: 'not_subscribed', field: 'service_id' }] },
+      { title: 'Rejected', status: 422, errors: [{ code: 'not_subscribed', field: 'service_id', node_id: 'step1' }] },
       { status: 422 },
     ),
   )
   await fill()
 
   expect(
-    await screen.findByText('Connect the services this workflow uses before enabling it.'),
+    await screen.findByText('Connect this service before using it in a workflow.'),
   ).toBeDefined()
   expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Mails to GitHub')
 })
@@ -177,4 +177,29 @@ test('offers only the values of the trigger and of earlier steps', async () => {
   expect(step('step2').getByLabelText<HTMLInputElement>('title').value).toBe(
     '{{ trigger.subject }} {{ step1.url }}',
   )
+})
+
+test('shows each refusal at its field and goes to the first one', async () => {
+  renderEditor(() =>
+    Response.json(
+      {
+        title: 'Rejected',
+        status: 422,
+        errors: [
+          { code: 'unknown_reference', field: 'title', node_id: 'step1', reference: '{{ x.y }}' },
+          { code: 'too_long', field: 'name' },
+        ],
+      },
+      { status: 422 },
+    ),
+  )
+  await fill()
+
+  expect(
+    await screen.findByText('This reference names nothing that exists. ({{ x.y }})'),
+  ).toBeDefined()
+  expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('title').getAttribute('aria-invalid')).toBe('true')
+  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  expect(screen.getByLabelText<HTMLInputElement>('title').value).toBe('A mail')
 })

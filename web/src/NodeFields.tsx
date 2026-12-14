@@ -2,8 +2,10 @@ import { useId } from 'react'
 import { useTranslation } from '@area/i18n'
 import Field from './Field'
 import InsertValue from './InsertValue'
+import IssueList from './IssueList'
 import type { NodeDraft, Option } from './nodeDraft'
 import { fitting, type Value } from './values'
+import { useIssues } from './workflowIssues'
 
 const reference = String.raw`\{\{.*\}\}`
 const numberOrReference = {
@@ -26,6 +28,7 @@ type Props = {
 export default function NodeFields({ legend, choices, draft, onChange, optional, values = [] }: Props) {
   const { t } = useTranslation()
   const id = useId()
+  const issues = useIssues(draft.id)
   const option = choices.find((item) => item.choice === draft.choice)
   const set = (name: string, value: string) =>
     onChange({ ...draft, values: { ...draft.values, [name]: value } })
@@ -33,6 +36,9 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
   return (
     <fieldset>
       <legend>{legend}</legend>
+      <IssueList
+        messages={issues.others(option?.capability.parameters.map(({ name }) => name) ?? [])}
+      />
       <p>
         <label htmlFor={id}>{legend}</label>
         <br />
@@ -62,7 +68,12 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
             <p key={key}>
               <label>
                 {label}{' '}
-                <select required={required} value={value} onChange={(e) => set(name, e.target.value)}>
+                <select
+                  required={required}
+                  value={value}
+                  aria-invalid={issues.of(name) ? true : undefined}
+                  onChange={(e) => set(name, e.target.value)}
+                >
                   <option value="">{t('editor.choose')}</option>
                   <option value="true">{t('editor.yes')}</option>
                   <option value="false">{t('editor.no')}</option>
@@ -73,6 +84,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
                   ))}
                 </select>
               </label>
+              {issues.of(name) && <small role="alert"> {issues.of(name)}</small>}
             </p>
           )
         }
@@ -81,6 +93,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
             <Field
               label={label}
               hint={description}
+              error={issues.of(name)}
               // Not a number input: it could not hold a reference.
               type="text"
               inputMode={type === 'string' ? undefined : 'decimal'}

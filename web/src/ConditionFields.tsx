@@ -3,9 +3,11 @@ import { useTranslation } from '@area/i18n'
 import { operators, type ConditionDraft } from './conditionDraft'
 import Field from './Field'
 import InsertValue from './InsertValue'
+import IssueList from './IssueList'
 import ReactionList from './ReactionList'
 import type { Option } from './nodeDraft'
 import type { Value } from './values'
+import { useIssues } from './workflowIssues'
 
 type Props = {
   /** What the trigger and the reactions before the condition give. */
@@ -19,6 +21,7 @@ type Props = {
 export default function ConditionFields({ values, reactions, draft, onChange }: Props) {
   const { t } = useTranslation()
   const operatorId = useId()
+  const issues = useIssues('check')
   const set = (change: Partial<ConditionDraft>) => onChange({ ...draft, ...change })
   const append = (text: string, reference: string) => (text ? `${text} ${reference}` : reference)
 
@@ -37,8 +40,10 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
       {draft.enabled && (
         <fieldset>
           <legend>{t('editor.condition')}</legend>
+          <IssueList messages={issues.others(['left', 'right'])} />
           <Field
             label={t('editor.left')}
+            error={issues.of('left')}
             required
             value={draft.left}
             onChange={(event) => set({ left: event.target.value })}
@@ -67,6 +72,7 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
           </p>
           <Field
             label={t('editor.right')}
+            error={issues.of('right')}
             required
             value={draft.right}
             onChange={(event) => set({ right: event.target.value })}

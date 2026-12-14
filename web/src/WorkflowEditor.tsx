@@ -1,10 +1,11 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import ConditionFields from './ConditionFields'
 import { emptyCondition, toCondition } from './conditionDraft'
 import Field from './Field'
+import IssueList from './IssueList'
 import NodeFields from './NodeFields'
 import { emptyNode, options, toNode, toNodes } from './nodeDraft'
 import ReactionList from './ReactionList'
@@ -12,6 +13,7 @@ import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
 import { outputsOf } from './values'
+import { IssuesContext, issuesOf, useIssues } from './workflowIssues'
 
 export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
@@ -72,6 +74,13 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
   const [trigger, setTrigger] = useState(() => emptyNode('trigger'))
   const [steps, setSteps] = useState(() => [emptyNode('step1')])
   const [condition, setCondition] = useState(emptyCondition)
+  const issues = issuesOf(error)
+  const form = useRef<HTMLFormElement>(null)
+  // A refused save brings the reader to the first thing to correct.
+  useEffect(() => {
+    if (issuesOf(error).length === 0) return
+    form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-issue]')?.focus()
+  }, [error])
   const actions = options(services, 'actions')
   const reactions = options(services, 'reactions')
 
@@ -101,49 +110,60 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
   }
 
   return (
-    <form onSubmit={save} aria-busy={pending}>
-      <Field
-        label={t('editor.name')}
-        required
-        maxLength={100}
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-      />
-      <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={setTrigger} />
-      <ReactionList
-        legend={t('editor.reactions')}
-        prefix="step"
-        choices={reactions}
-        nodes={steps}
-        onChange={setSteps}
-        // With a condition, its branches may hold all the reactions.
-        minimum={condition.enabled ? 0 : 1}
-        optional={condition.enabled}
-        values={outputsOf([trigger], actions)}
-      />
-      <ConditionFields
-        values={[...outputsOf([trigger], actions), ...outputsOf(steps, reactions)]}
-        reactions={reactions}
-        draft={condition}
-        onChange={setCondition}
-      />
-      {problem && <p role="alert">{failure()}</p>}
-      <button type="submit" disabled={pending}>
-        {pending ? t('editor.saving') : t('editor.save')}
-      </button>
-    </form>
+    <IssuesContext value={issues}>
+      <form ref={form} onSubmit={save} aria-busy={pending}>
+        <WorkflowName value={name} onChange={setName} />
+        <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={setTrigger} />
+        <ReactionList
+          legend={t('editor.reactions')}
+          prefix="step"
+          choices={reactions}
+          nodes={steps}
+          onChange={setSteps}
+          // With a condition, its branches may hold all the reactions.
+          minimum={condition.enabled ? 0 : 1}
+          optional={condition.enabled}
+          values={outputsOf([trigger], actions)}
+        />
+        <ConditionFields
+          values={[...outputsOf([trigger], actions), ...outputsOf(steps, reactions)]}
+          reactions={reactions}
+          draft={condition}
+          onChange={setCondition}
+        />
+        {problem && <p role="alert">{failure()}</p>}
+        <button type="submit" disabled={pending}>
+          {pending ? t('editor.saving') : t('editor.save')}
+        </button>
+      </form>
+    </IssuesContext>
   )
 
   function failure() {
-    if (error?.kind === 'http' && error.status === 422) {
-      const details = error.problem as { errors?: { code?: string }[] } | undefined
-      const notSubscribed =
-        Array.isArray(details?.errors) &&
-        details.errors.some((item) => item?.code === 'not_subscribed')
-      return t(notSubscribed ? 'workflows.notSubscribed' : 'editor.rejected')
-    }
-    const form = problem?.form
-    if (!form) return t('editor.rejected')
-    return form.key === 'errors.http' ? t(form.key, form.values) : t(form.key)
+    if (issues.length > 0) return t('editor.rejected')
+    const problemForm = problem?.form
+    if (!problemForm) return t('editor.rejected')
+    return problemForm.key === 'errors.http'
+      ? t(problemForm.key, problemForm.values)
+      : t(problemForm.key)
   }
+}
+
+/** The name, and the refusals that concern the workflow as a whole. */
+function WorkflowName({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+  const { t } = useTranslation()
+  const issues = useIssues()
+  return (
+    <>
+      <IssueList messages={issues.others(['name'])} />
+      <Field
+        label={t('editor.name')}
+        error={issues.of('name')}
+        required
+        maxLength={100}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </>
+  )
 }
