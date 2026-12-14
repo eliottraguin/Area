@@ -29,16 +29,23 @@ Every push to main that passes CI is deployed by the
    catalogue;
 4. only when step 3 passes is the commit promoted as the *last good* one,
    with a copy of the configuration it ran with;
-5. if step 2 or 3 fails, the last good configuration is restored, the last
-   good commit is redeployed and checked, and the run fails, so the failure is
+5. if step 2 or 3 fails and a last good commit exists, its configuration is
+   restored, it is redeployed and checked, and the run fails, so the failure is
    visible on main.
+
+The very first deployment has no last good commit: if it fails, the run fails
+without rolling back. Fix the cause (the run log shows the failing service,
+`AREA_ENV_FILE` or the VPS setup), then run the workflow again with
+`gh workflow run deploy.yml -f version=main`.
 
 An automatic run only deploys the head of main: rerunning an older commit's
 CI does not replace a newer deployment. Going back is always explicit, in one
-command, with a release tag or a commit of main:
+command, with a release tag or a commit of main whose CI published its images
+(a release tag always has them):
 
 ```sh
-gh release list                                  # or: git log --oneline origin/main
+gh release list
+gh run list --workflow ci.yml --branch main --event push --status success   # commits with images
 gh workflow run deploy.yml -f version=<vX.Y.Z or commit>
 ```
 
@@ -167,6 +174,10 @@ an empty volume.
 - Keys (`AREA_CONFIRMATION_KEY`, `AREA_OAUTH_STATE_KEY`,
   `AREA_OAUTH_TOKEN_KEY`): `openssl rand -base64 32`, three different values;
   the token key must be exactly 32 bytes.
+- **Never change `AREA_OAUTH_TOKEN_KEY` once users have connected services.**
+  It encrypts the stored OAuth grants and key rotation is not implemented: a
+  new key makes every existing grant unreadable, and users must connect their
+  services again. Keep it identical in every `AREA_ENV_FILE` update.
 
 On top of the development variables, production needs:
 
@@ -190,18 +201,18 @@ stay in Mailpit, reachable through an SSH tunnel to port 8025.
 ## Check or diagnose by hand
 
 From anywhere, the same check the workflow runs, against the commit that
-should be running (after a rollback or a manual redeploy, it is not the head
-of main):
+should be running: the version you deployed, or after a rollback the last
+good commit (neither is necessarily the head of main):
 
 ```sh
-expected=$(ssh <admin>@vps-15debcd3.vps.ovh.net sudo cat /home/deploy/.config/area/deployed)
-scripts/deploy-check.sh https://vps-15debcd3.vps.ovh.net "$expected"
+expected=$(ssh <admin>@vps-15debcd3.vps.ovh.net sudo cat /home/deploy/.config/area/last-good)
+scripts/deploy-check.sh https://vps-15debcd3.vps.ovh.net "${expected:?could not read the expected commit}"
 ```
 
 On the VPS, as `deploy`:
 
 ```sh
-cat ~/.config/area/deployed            # commit started last
+cat ~/.config/area/deployed            # last commit started healthy
 cat ~/.config/area/last-good           # last commit that passed the external check
 cd ~/area && alias dc='docker compose --env-file ~/.config/area/.env -f compose.yaml -f compose.prod.yaml'
 AREA_IMAGE_TAG=$(cat ~/.config/area/deployed) dc ps -a     # all healthy, migrate exited (0)

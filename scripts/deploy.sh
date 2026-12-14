@@ -8,14 +8,16 @@
 #    Compose files and the database init scripts of that version;
 # 2. pulls the images CI published for it and starts them with --wait, which
 #    fails if a service does not become healthy or the migration fails;
-# 3. records the commit in ~/.config/area/deployed (what is running now).
+# 3. once every service is healthy, records the commit in
+#    ~/.config/area/deployed (what is running now).
 #
 # The workflow then checks the product from outside. Only when that check
-# passes does it run `--promote <SHA>`, which records the commit as the last
-# good one (~/.config/area/last-good) and keeps a copy of the configuration
-# that worked (.env.last-good). A rollback runs `--restore-config`, then deploys
-# `--last-good`, so neither a rejected commit nor a broken configuration can
-# become the recovery target.
+# passes does it run `--promote <SHA>`: it copies the configuration that
+# worked to ~/.config/area/good/<SHA>.env, then switches the last-good pointer
+# to that SHA with an atomic rename, so the recovery commit and its
+# configuration always match, even after a crash in between. A rollback runs
+# `--restore-config`, then deploys `--last-good`, so neither a rejected commit
+# nor a broken configuration can become the recovery target.
 #
 # Configuration: ~/.config/area/.env (mode 600), written by the workflow from
 # the AREA_ENV_FILE secret, or by hand. AREA_IMAGE_TAG is set here.
@@ -36,15 +38,22 @@ case "${1:-}" in
 --promote)
 	sha="${2:?usage: deploy.sh --promote <full commit SHA>}"
 	valid_sha "$sha"
-	install -m 600 "$env_file" "$state/.env.last-good"
-	echo "$sha" > "$state/last-good"
+	install -d -m 700 "$state/good"
+	install -m 600 "$env_file" "$state/good/$sha.env.tmp"
+	mv -f "$state/good/$sha.env.tmp" "$state/good/$sha.env"
+	echo "$sha" > "$state/last-good.tmp"
+	mv -f "$state/last-good.tmp" "$state/last-good"
+	# Keep the five most recent snapshots.
+	ls -1t "$state/good"/*.env | tail -n +6 | xargs -r rm -f --
 	echo "promoted $sha as the last good deployment"
 	exit 0
 	;;
 --restore-config)
-	[ -f "$state/.env.last-good" ] || { echo "no last good configuration" >&2; exit 1; }
-	install -m 600 "$state/.env.last-good" "$env_file"
-	echo "restored the last good configuration"
+	good="$(cat "$state/last-good" 2>/dev/null || true)"
+	[ -n "$good" ] && [ -f "$state/good/$good.env" ] \
+		|| { echo "no last good configuration" >&2; exit 1; }
+	install -m 600 "$state/good/$good.env" "$env_file"
+	echo "restored the configuration of $good"
 	exit 0
 	;;
 esac
@@ -70,7 +79,6 @@ export AREA_IMAGE_TAG="$sha"
 compose=(docker compose --env-file "$env_file" -f compose.yaml -f compose.prod.yaml)
 
 echo "deploying $sha"
-echo "$sha" > "$state/deployed"
 "${compose[@]}" pull --quiet
 if ! "${compose[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180; then
 	"${compose[@]}" ps -a >&2 || true
@@ -78,6 +86,7 @@ if ! "${compose[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180
 	exit 1
 fi
 "${compose[@]}" ps
+echo "$sha" > "$state/deployed"
 
 # Old images stay until they are a week old, so a rollback rarely re-pulls.
 docker image prune -af --filter 'until=168h' >/dev/null
