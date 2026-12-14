@@ -13,20 +13,27 @@ a web client and an Android client, sharing one API contract.
 · [versioned releases](https://github.com/eliottraguin/Area/releases) ·
 [install guide](docs/guides/android.md#install-it)
 
+**Deployed:** <https://vps-15debcd3.vps.ovh.net/> · API reference on
+[`/api/docs`](https://vps-15debcd3.vps.ovh.net/api/docs)
+
 ## Status
 
-Early stage. Available today:
+MVP. Available today:
 
-- the API contract of the MVP (accounts, sessions, services, subscriptions,
-  workflows, runs), served with a browsable reference on `/docs`, with example
-  responses for the clients; health, version, service discovery, and the local
-  account and session API are available. Service discovery answers with the
-  Gmail, GitHub and Slack catalogue. [Configure PostgreSQL and confirmation
-  mail](docs/guides/development.md#local-accounts-and-confirmation-mail) to
-  enable local accounts;
-- the Go server, the React web client and the Expo Android client, wired to
-  the generated API client;
-- CI, container images, releases with the APK, and security scanning.
+- local accounts confirmed by mail, and revocable sessions;
+- Gmail, GitHub and Slack connected through OAuth2, with encrypted grants;
+- workflows with one trigger, reactions and an optional condition, run by a
+  worker with retries and a history of each node. The trigger available today
+  is a new Gmail message; the reactions create or comment on a GitHub issue
+  and post a Slack message;
+- a web client for accounts, service connections and building workflows, and an
+  Android client that shows the service catalogue;
+- health checks, CI, published images, automatic deployment and releases with
+  the APK.
+
+Not there yet: the run history in the web client, sign-in and workflow screens
+on Android, and sign-in with OIDC. The [MVP guide](docs/guides/mvp.md) shows how
+to build the MVP workflow and read its runs.
 
 The architecture and its roadmap are in the
 [architecture choice](docs/technical_choices/architecture-choice.md).
@@ -99,6 +106,11 @@ If startup fails, `docker compose logs migrate` shows why. Details are in
 
 | Document | Read it to |
 | --- | --- |
+| [MVP guide](docs/guides/mvp.md) | understand the architecture and reproduce the MVP workflow |
+| [Workflow execution](docs/guides/workflow-execution.md) | know how a run executes, fails and is recorded |
+| [Health checks](docs/guides/health.md) | find which dependency is failing |
+| [Database](docs/guides/database.md) | know the schema, the roles and the migrations |
+| [Delivery plan](docs/technical_choices/additional-requirements.md) | see the selected features and the delivery schedule |
 | [Development guide](docs/guides/development.md) | set up a machine, configure, run each part, run the checks |
 | [Building and running the images](docs/guides/building.md) | build the server binary and the images, run them, use the published ones |
 | [Android guide](docs/guides/android.md) | build, sign, install and check the APK |
