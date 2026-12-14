@@ -1,8 +1,13 @@
 # ADR-0004: Use React with Vite for the web client and React Native with Expo for Android
 
-- **Status:** Proposed
+- **Status:** Accepted
+- **Accepted on:** 2026-12-14
 - **Date:** 2026-12-01
 - **Deciders:** AREA team (four people)
+
+## Why this record
+
+Two clients share one generated API client and one set of translations. Replacing either framework later means rewriting that client and possibly giving up the shared packages.
 
 ## Context
 
