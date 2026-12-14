@@ -48,7 +48,9 @@ export function toNode(draft: NodeDraft, choices: Option[]): Schemas['Node'] | u
     const value = draft.values[name] ?? ''
     // An optional parameter left empty is not sent.
     if (value === '') continue
-    if (type === 'integer' || type === 'number') parameters[name] = Number(value)
+    // A reference is sent as typed; the server replaces it at each run.
+    if (value.includes('{{')) parameters[name] = value.trim()
+    else if (type === 'integer' || type === 'number') parameters[name] = Number(value)
     else if (type === 'boolean') parameters[name] = value === 'true'
     else parameters[name] = value
   }

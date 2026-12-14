@@ -2,23 +2,25 @@ import { useId } from 'react'
 import { useTranslation } from '@area/i18n'
 import { operators, type ConditionDraft } from './conditionDraft'
 import Field from './Field'
+import InsertValue from './InsertValue'
 import ReactionList from './ReactionList'
 import type { Option } from './nodeDraft'
+import type { Value } from './values'
 
 type Props = {
-  /** Names of the values the trigger gives. */
-  outputs: string[]
+  /** What the trigger and the reactions before the condition give. */
+  values: Value[]
   reactions: Option[]
   draft: ConditionDraft
   onChange: (draft: ConditionDraft) => void
 }
 
 /** The one optional branch of a workflow. */
-export default function ConditionFields({ outputs, reactions, draft, onChange }: Props) {
+export default function ConditionFields({ values, reactions, draft, onChange }: Props) {
   const { t } = useTranslation()
   const operatorId = useId()
   const set = (change: Partial<ConditionDraft>) => onChange({ ...draft, ...change })
-  const values = outputs.map((output) => `{{ trigger.${output} }}`).join(', ')
+  const append = (text: string, reference: string) => (text ? `${text} ${reference}` : reference)
 
   return (
     <>
@@ -37,10 +39,14 @@ export default function ConditionFields({ outputs, reactions, draft, onChange }:
           <legend>{t('editor.condition')}</legend>
           <Field
             label={t('editor.left')}
-            hint={values ? t('editor.leftHint', { values }) : undefined}
             required
             value={draft.left}
             onChange={(event) => set({ left: event.target.value })}
+          />
+          <InsertValue
+            field={t('editor.left')}
+            values={values}
+            onInsert={(reference) => set({ left: append(draft.left, reference) })}
           />
           <p>
             <label htmlFor={operatorId}>{t('editor.operator')}</label>
@@ -65,6 +71,11 @@ export default function ConditionFields({ outputs, reactions, draft, onChange }:
             value={draft.right}
             onChange={(event) => set({ right: event.target.value })}
           />
+          <InsertValue
+            field={t('editor.right')}
+            values={values}
+            onInsert={(reference) => set({ right: append(draft.right, reference) })}
+          />
           <ReactionList
             legend={t('editor.then')}
             prefix="then"
@@ -72,6 +83,7 @@ export default function ConditionFields({ outputs, reactions, draft, onChange }:
             nodes={draft.then}
             onChange={(then) => set({ then })}
             minimum={1}
+            values={values}
           />
           <ReactionList
             legend={t('editor.otherwise')}
@@ -79,6 +91,7 @@ export default function ConditionFields({ outputs, reactions, draft, onChange }:
             choices={reactions}
             nodes={draft.otherwise}
             onChange={(otherwise) => set({ otherwise })}
+            values={values}
           />
         </fieldset>
       )}

@@ -159,3 +159,22 @@ test('moves the focus to a neighbour when a reaction is removed', async () => {
   // The last reaction of a workflow without a condition stays.
   expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove step2' }).disabled).toBe(true)
 })
+
+test('offers only the values of the trigger and of earlier steps', async () => {
+  renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Trigger', 'gmail/message.received')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+  type('Reaction step1', 'github/issue.create')
+  type('Reaction step2', 'github/issue.create')
+  const step = (id: string) =>
+    within(screen.getByLabelText(`Reaction ${id}`).closest('fieldset')!)
+  const fromStep1 = { name: 'Insert {{ step1.url }} into title' }
+
+  expect(step('step1').queryByRole('button', fromStep1)).toBeNull()
+  fireEvent.click(step('step2').getByRole('button', { name: 'Insert {{ trigger.subject }} into title' }))
+  fireEvent.click(step('step2').getByRole('button', fromStep1))
+  expect(step('step2').getByLabelText<HTMLInputElement>('title').value).toBe(
+    '{{ trigger.subject }} {{ step1.url }}',
+  )
+})

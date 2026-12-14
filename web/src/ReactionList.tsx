@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '@area/i18n'
 import NodeFields from './NodeFields'
 import { nextNode, type NodeDraft, type Option } from './nodeDraft'
+import { outputsOf, type Value } from './values'
 
 type Props = {
   legend: string
@@ -14,6 +15,8 @@ type Props = {
   minimum?: number
   /** Steps can be left without a choice. */
   optional?: boolean
+  /** What the nodes before this list give. */
+  values: Value[]
 }
 
 /** Reactions that run one after the other. */
@@ -25,6 +28,7 @@ export default function ReactionList({
   onChange,
   minimum = 0,
   optional,
+  values,
 }: Props) {
   const { t } = useTranslation()
   const container = useRef<HTMLFieldSetElement>(null)
@@ -77,6 +81,7 @@ export default function ReactionList({
               onChange(nodes.map((item) => (item.id === node.id ? changed : item)))
             }
             optional={optional}
+            values={[...values, ...outputsOf(nodes.slice(0, index), choices)]}
           />
           <button
             type="button"

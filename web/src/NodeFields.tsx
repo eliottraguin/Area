@@ -1,7 +1,15 @@
 import { useId } from 'react'
 import { useTranslation } from '@area/i18n'
 import Field from './Field'
+import InsertValue from './InsertValue'
 import type { NodeDraft, Option } from './nodeDraft'
+import { fitting, type Value } from './values'
+
+const reference = String.raw`\{\{.*\}\}`
+const numberOrReference = {
+  integer: String.raw`-?\d+|` + reference,
+  number: String.raw`-?\d+(\.\d+)?|` + reference,
+}
 
 type Props = {
   legend: string
@@ -10,10 +18,12 @@ type Props = {
   onChange: (draft: NodeDraft) => void
   /** The node can be left out. */
   optional?: boolean
+  /** What earlier nodes give. */
+  values?: Value[]
 }
 
 /** Chooses an action or a REAction, then asks for the parameters it declares. */
-export default function NodeFields({ legend, choices, draft, onChange, optional }: Props) {
+export default function NodeFields({ legend, choices, draft, onChange, optional, values = [] }: Props) {
   const { t } = useTranslation()
   const id = useId()
   const option = choices.find((item) => item.choice === draft.choice)
@@ -46,6 +56,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional 
         const label = required ? name : t('editor.optional', { name })
         const value = draft.values[name] ?? ''
         const key = `${draft.choice}/${name}`
+        const usable = fitting(values, type)
         if (type === 'boolean') {
           return (
             <p key={key}>
@@ -55,22 +66,38 @@ export default function NodeFields({ legend, choices, draft, onChange, optional 
                   <option value="">{t('editor.choose')}</option>
                   <option value="true">{t('editor.yes')}</option>
                   <option value="false">{t('editor.no')}</option>
+                  {usable.map(({ reference }) => (
+                    <option key={reference} value={reference}>
+                      {reference}
+                    </option>
+                  ))}
                 </select>
               </label>
             </p>
           )
         }
         return (
-          <Field
-            key={key}
-            label={label}
-            hint={description}
-            type={type === 'string' ? 'text' : 'number'}
-            step={type === 'integer' ? 1 : 'any'}
-            required={required}
-            value={value}
-            onChange={(event) => set(name, event.target.value)}
-          />
+          <div key={key}>
+            <Field
+              label={label}
+              hint={description}
+              // Not a number input: it could not hold a reference.
+              type="text"
+              inputMode={type === 'string' ? undefined : 'decimal'}
+              pattern={type === 'string' ? undefined : numberOrReference[type]}
+              required={required}
+              value={value}
+              onChange={(event) => set(name, event.target.value)}
+            />
+            <InsertValue
+              field={label}
+              values={usable}
+              // A text can hold several values; a number is only one.
+              onInsert={(reference) =>
+                set(name, type === 'string' && value ? `${value} ${reference}` : reference)
+              }
+            />
+          </div>
         )
       })}
     </fieldset>

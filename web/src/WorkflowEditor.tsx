@@ -11,6 +11,7 @@ import ReactionList from './ReactionList'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
+import { outputsOf } from './values'
 
 export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
@@ -118,11 +119,10 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
         // With a condition, its branches may hold all the reactions.
         minimum={condition.enabled ? 0 : 1}
         optional={condition.enabled}
+        values={outputsOf([trigger], actions)}
       />
       <ConditionFields
-        outputs={Object.keys(
-          actions.find((item) => item.choice === trigger.choice)?.capability.outputs ?? {},
-        )}
+        values={[...outputsOf([trigger], actions), ...outputsOf(steps, reactions)]}
         reactions={reactions}
         draft={condition}
         onChange={setCondition}
