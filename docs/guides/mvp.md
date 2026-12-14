@@ -130,30 +130,25 @@ after seven days: reconnect Gmail before a demonstration.
 
 ## Reproduce both branches
 
-The web client registers accounts and connects services. It cannot build a
-workflow yet, so that part uses the API. You need `curl` and `jq`.
+The workflow is built in the web client. Reading the run history uses the API,
+with `curl` and `jq`.
 
 1. In the web client, create an account, confirm it with the code received by
-   mail, sign in, and connect Gmail, GitHub and Slack on **Services**.
-2. Open an API session. `AREA` is the API address.
+   mail, sign in, and connect Gmail, GitHub and Slack on **Services**. Stay in
+   that tab: a reload signs you out.
+2. On **Workflows**, choose **Create a workflow**. Give it a name and pick the
+   Gmail trigger *A mail was received*.
+3. Check **Add a condition**. In **Value to test**, insert the mail's `subject`
+   then its `body`. Choose the comparison **contains the word** and enter `bug`
+   in **Compared with**. Then, under **Reaction if true**:
 
-   ```sh
-   AREA=http://localhost:8000/api      # or https://vps-15debcd3.vps.ovh.net/api
-   read -r EMAIL; read -rs PASSWORD
-   TOKEN=$(jq -n --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}' |
-     curl -sS "$AREA/sessions" -H 'Content-Type: application/json' -d @- | jq -r .token)
-   auth="Authorization: Bearer $TOKEN"
-   ```
+   | Reaction | Fields |
+   | --- | --- |
+   | GitHub *Create an issue* | `repository`: your test repository; `title`: insert the mail's `subject`; `body`: insert the mail's `body` |
+   | Slack *Post a message* | `channel`: the channel ID; `message`: insert the issue's `title` and `url` |
 
-3. Save the [workflow definition](workflow-execution.md#mvp-gmail-to-github-to-slack)
-   as `bug.json` with your repository and channel ID, then create and enable it.
-
-   ```sh
-   ID=$(curl -sS "$AREA/workflows" -H "$auth" -H 'Content-Type: application/json' \
-     -d @bug.json | jq -r .id)
-   curl -sS -X PATCH "$AREA/workflows/$ID" -H "$auth" \
-     -H 'Content-Type: application/json' -d '{"enabled":true}'
-   ```
+   Leave **Reaction if false** empty. Save, then enable the workflow on the
+   **Workflows** page.
 
 4. From the second address, send two mails to the connected inbox. Use invented
    text only: the body is published in a public issue.
@@ -163,20 +158,30 @@ workflow yet, so that part uses the API. You need `curl` and `jq`.
    | `Debug logs` (no standalone `bug` anywhere) | run `succeeded`, both reactions `skipped`, no issue, no message |
    | `Bug on the sign-in page` | one issue titled with the subject, then one Slack message with its title and URL |
 
-5. Wait up to two minutes, then read the runs.
+5. Wait up to two minutes, then read the runs. The web client does not show
+   them yet, so open an API session. `AREA` is the API address, and the
+   workflow ID is the last part of the address of its edit page.
 
    ```sh
+   AREA=http://localhost:8000/api      # or https://vps-15debcd3.vps.ovh.net/api
+   ID=<workflow id>
+   read -r EMAIL; read -rs PASSWORD
+   TOKEN=$(jq -n --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}' |
+     curl -sS "$AREA/sessions" -H 'Content-Type: application/json' -d @- | jq -r .token)
+   auth="Authorization: Bearer $TOKEN"
    curl -sS "$AREA/workflows/$ID/runs" -H "$auth" | jq
    curl -sS "$AREA/runs/<run id>" -H "$auth" | jq
    ```
 
-6. Disable the workflow and close the session.
+6. Disable the workflow on the **Workflows** page, then close the API session.
 
    ```sh
-   curl -sS -X PATCH "$AREA/workflows/$ID" -H "$auth" \
-     -H 'Content-Type: application/json' -d '{"enabled":false}'
    curl -sS -X DELETE "$AREA/sessions/current" -H "$auth"
    ```
+
+The same workflow can be created without the web client: its
+[JSON definition](workflow-execution.md#mvp-gmail-to-github-to-slack) is sent
+to `POST /workflows`.
 
 [`scripts/test-gmail-github.sh`](../../scripts/test-gmail-github.sh) automates a
 shorter check of the same chain, with a condition on a unique subject
@@ -188,8 +193,8 @@ message of a real execution in the MVP release evidence
 
 ## Known limits
 
-- **Clients.** No workflow editor on the web and no sign-in or workflow screens
-  on Android.
+- **Clients.** The web client shows no run history. Android has no sign-in or
+  workflow screens.
 - **Sign-in.** Email and password only; OIDC is not implemented. A web reload
   signs the user out.
 - **Triggers.** Only Gmail `message.received` is polled. GitHub `issue.opened`
