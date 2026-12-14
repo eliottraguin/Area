@@ -3,6 +3,7 @@ import { useTranslation } from '@area/i18n'
 import Field from './Field'
 import InsertValue from './InsertValue'
 import IssueList from './IssueList'
+import ServiceIcon from './ServiceIcon'
 import type { NodeDraft, Option } from './nodeDraft'
 import { fitting, type Value } from './values'
 import { useIssues } from './workflowIssues'
@@ -34,8 +35,11 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
     onChange({ ...draft, values: { ...draft.values, [name]: value } })
 
   return (
-    <fieldset>
-      <legend>{legend}</legend>
+    <fieldset className="step">
+      <legend>
+        {option && <ServiceIcon id={option.service_id} />}
+        {legend}
+      </legend>
       <IssueList
         messages={issues.others(option?.capability.parameters.map(({ name }) => name) ?? [])}
       />
