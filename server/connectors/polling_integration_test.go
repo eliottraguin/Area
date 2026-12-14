@@ -147,7 +147,7 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	}
 	// The leader may lack this trigger. A second worker advertises the
 	// Gmail queue and must still process jobs scheduled by the first.
-	firstWorker, err := worker.NewClient(pool, logger, key, nil, cfg.Config, nil)
+	firstWorker, err := worker.NewClient(pool, logger, key, nil, cfg.Config, nil, worker.DefaultMaxWorkers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestGmailPollingToGitHub(t *testing.T) {
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	jobs, err := worker.NewClient(pool, logger, key, nil, cfg.Config, cfg.Pollers)
+	jobs, err := worker.NewClient(pool, logger, key, nil, cfg.Config, cfg.Pollers, worker.DefaultMaxWorkers)
 	if err != nil {
 		t.Fatal(err)
 	}

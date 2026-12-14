@@ -56,6 +56,42 @@ manual verification instead of automatically repeating that write.
 
 A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
 
+## Worker outages and capacity
+
+The API and the worker are separate processes. An accepted event is
+acknowledged once its event, run and River job are committed in one
+transaction, before any reaction runs: River stores its jobs in the PostgreSQL
+database AREA already has, which is why it was chosen
+([ADR-0003](../adr/0003-job-queue.md)). While the worker is stopped or busy,
+accepted runs wait as `queued`. Events currently come from polling, which runs
+in the worker: mail received during an outage is accepted when it returns.
+
+| What happens to the worker | What happens to its runs |
+| --- | --- |
+| Stopped while idle | Queued runs start when it returns. |
+| Stopped during a reaction | It has 10 seconds to finish, then is cancelled, which counts as an attempt. The run resumes after its last checkpoint. |
+| Killed during a reaction | The run stays `running` until River rescues the job, 10 minutes after it started plus up to 30 seconds. |
+
+In both interrupted cases, the reaction that was in progress is called again.
+A GitHub or Slack write that may already have happened is not repeated: the run
+fails with `issue_outcome_unknown` or `message_outcome_unknown`. A run whose
+fourth and last attempt is killed stays `running`, because no worker is left to
+mark it `failed`.
+
+`AREA_WORKER_CONCURRENCY` sets how many runs one worker process executes at a
+time, from 1 to 100 (default 10). Polling and confirmation mail have their own
+queues.
+
+| Limit | Value |
+| --- | --- |
+| Call to a connector | 30 seconds |
+| Attempt of a run | 10 minutes |
+| Other jobs (polling, confirmation mail) | 1 minute |
+| Attempts of a run | 4 |
+
+The outage, interruption and slow connector cases are tested in
+[`outage_integration_test.go`](../../server/internal/engine/outage_integration_test.go).
+
 ## Delegated workflows
 
 The worker loads the workflow owner's encrypted grant for each service and

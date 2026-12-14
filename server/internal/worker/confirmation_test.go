@@ -81,7 +81,7 @@ func TestConfirmationDeliveryThroughRiver(t *testing.T) {
 		default:
 			return errors.New("duplicate confirmation send")
 		}
-	}, engine.Config{}, nil)
+	}, engine.Config{}, nil, worker.DefaultMaxWorkers)
 	if err != nil {
 		t.Fatal(err)
 	}
