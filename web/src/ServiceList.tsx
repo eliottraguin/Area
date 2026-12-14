@@ -1,7 +1,10 @@
 import { useCallback } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import ServiceConnection from './ServiceConnection'
 import { useApi } from './useApi'
+import { useSubscriptions, type Subscription } from './useSubscriptions'
 
 export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
@@ -22,10 +25,13 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
     ),
   )
   const services = result?.ok ? result.data.services : undefined
+  const subscriptions = useSubscriptions(apiBaseUrl)
+  const subscribed = subscriptions.list
 
   return (
     <section aria-labelledby="services-title">
       <h2 id="services-title">{t('services.title')}</h2>
+      <OAuthNotice />
       {!result && <p role="status">{t('services.loading')}</p>}
       {result && !result.ok && (
         <>
@@ -39,16 +45,68 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
           </button>
         </>
       )}
+      {!subscriptions.signedIn && (
+        <p>
+          <Link to="/login">{t('subscriptions.signIn')}</Link> {t('subscriptions.signInReason')}
+        </p>
+      )}
+      {subscriptions.result && !subscriptions.result.ok && (
+        <>
+          <p role="alert">{t('subscriptions.failed')}</p>
+          <button type="button" onClick={subscriptions.retry}>
+            {t('services.retry')}
+          </button>
+        </>
+      )}
       {services?.length === 0 && <p role="status">{t('services.empty')}</p>}
       {services?.map((service) => (
           <article key={service.id}>
             <h3>{service.name}</h3>
             <p>{service.description}</p>
+            {subscribed && (
+              <>
+                <p>
+                  <ConnectionState subscription={subscribed.find((item) => item.service_id === service.id)} />
+                </p>
+                <ServiceConnection
+                  service={service}
+                  subscription={subscribed.find((item) => item.service_id === service.id)}
+                  apiBaseUrl={apiBaseUrl}
+                  onChanged={subscriptions.retry}
+                />
+              </>
+            )}
             <Capabilities title={t('services.actions')} serviceId={service.id} items={service.actions} />
             <Capabilities title={t('services.reactions')} serviceId={service.id} items={service.reactions} />
           </article>
         ))}
     </section>
+  )
+}
+
+const outcomes = ['connected', 'denied', 'reconnect_required'] as const
+
+/**
+ * The provider sends the user back here, in the tab that opened the consent,
+ * with the outcome in the address. That tab has no session (it lives in the
+ * memory of the first one), so it only tells the user where to go on.
+ */
+function OAuthNotice() {
+  const { t } = useTranslation()
+  const [params] = useSearchParams()
+  const outcome = outcomes.find((value) => value === params.get('oauth'))
+  return outcome && <p role="status">{t(`oauth.${outcome}`)}</p>
+}
+
+function ConnectionState({ subscription }: { subscription?: Subscription }) {
+  const { t } = useTranslation()
+  if (!subscription) return t('subscriptions.notConnected')
+  if (subscription.status === 'active') return t('subscriptions.active')
+  return (
+    <>
+      {t('subscriptions.reconnectRequired')}
+      {subscription.reason && ` ${t(`subscriptions.reasons.${subscription.reason}`)}`}
+    </>
   )
 }
 
