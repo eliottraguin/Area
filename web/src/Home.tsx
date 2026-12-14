@@ -17,9 +17,9 @@ export default function Home({ apiBaseUrl }: { apiBaseUrl: string }) {
   )
 
   return (
-    <section aria-labelledby="home-title">
+    <section className="narrow" aria-labelledby="home-title">
       <h2 id="home-title">{t('home.title')}</h2>
-      <p role="status">
+      <p className="box" role="status">
         {!result && t('server.loading')}
         {result && !result.ok && t('server.unreachable')}
         {result?.ok &&

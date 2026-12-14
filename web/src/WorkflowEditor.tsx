@@ -184,9 +184,10 @@ function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: Fo
 
   return (
     <IssuesContext value={issues}>
-      <form ref={form} onSubmit={save} aria-busy={pending}>
+      <form className="editor" ref={form} onSubmit={save} aria-busy={pending}>
         <WorkflowName value={name} onChange={(name) => set({ name })} />
         <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={(trigger) => set({ trigger })} />
+        <div className="connector" aria-hidden="true" />
         <ReactionList
           legend={t('editor.reactions')}
           prefix="step"

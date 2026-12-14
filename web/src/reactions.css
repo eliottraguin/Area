@@ -1,0 +1,13 @@
+/* The open reaction carries the only shadow of the app. */
+[data-step].open > div > .step {
+  box-shadow: 6px 6px 0 var(--ink);
+}
+
+/* A folded reaction is one line. */
+[data-step] > button.summary {
+  display: block;
+  width: 100%;
+  padding: 10px 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

@@ -28,7 +28,7 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
   return (
     <>
       <p>
-        <label>
+        <label className="add">
           <input
             type="checkbox"
             checked={draft.enabled}
@@ -38,7 +38,9 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
         </label>
       </p>
       {draft.enabled && (
-        <fieldset>
+        <>
+          <div className="connector" aria-hidden="true" />
+          <fieldset className="condition">
           <legend>{t('editor.condition')}</legend>
           <IssueList messages={issues.others(['left', 'right'])} />
           <Field
@@ -82,6 +84,9 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
             values={values}
             onInsert={(reference) => set({ right: append(draft.right, reference) })}
           />
+          </fieldset>
+          <div className="fork" aria-hidden="true" />
+          <div className="branches">
           <ReactionList
             legend={t('editor.then')}
             prefix="then"
@@ -99,7 +104,8 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
             onChange={(otherwise) => set({ otherwise })}
             values={values}
           />
-        </fieldset>
+          </div>
+        </>
       )}
     </>
   )

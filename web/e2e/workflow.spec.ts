@@ -186,6 +186,9 @@ for (const words of languages) {
       await expect(field(words.name)).toHaveValue('Bug mails')
       await expect(field(words.left)).toHaveValue('{{ trigger.subject }}')
       await expect(list(words.first).locator('option:checked')).toHaveText('GitHub: Create an issue')
+      // The other reactions are folded: open the second one.
+      await press(page.getByRole('button', { name: new RegExp(`^${words.second} ·`) }))
+      await expect(list(words.second)).toBeFocused()
       await expect(list(words.second).locator('option:checked')).toHaveText('Slack: Post a message')
     })
   })

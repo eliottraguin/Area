@@ -35,7 +35,7 @@ export default function Login({ apiBaseUrl }: { apiBaseUrl: string }) {
 
   const form = problem?.form
   return (
-    <section aria-labelledby="login-title">
+    <section className="narrow" aria-labelledby="login-title">
       <h2 id="login-title">{t('login.title')}</h2>
       {expired && <p role="status">{t('login.expired')}</p>}
       <form onSubmit={signInWithForm} aria-busy={pending}>
