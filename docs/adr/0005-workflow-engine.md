@@ -1,8 +1,13 @@
 # ADR-0005: Interpret saved workflows in the worker and checkpoint every node
 
-- **Status:** Proposed
+- **Status:** Accepted
+- **Accepted on:** 2026-12-14
 - **Date:** 2026-12-09
 - **Deciders:** AREA team (four people)
+
+## Why this record
+
+The subject requires a record about the workflow engine. The checkpoint format and the retry rules are stored in the database, so a later change has to deal with runs already recorded.
 
 ## Context
 

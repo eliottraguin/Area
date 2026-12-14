@@ -231,7 +231,7 @@ requests consent for each connection so Google can issue a fresh refresh token.
 Android callback handling is not implemented yet. The connections module can
 load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
 The worker polls enabled Gmail triggers every minute. See the
-[Gmail to GitHub test](workflow-execution.md#test-gmail-to-github).
+[Gmail to GitHub to Slack test](workflow-execution.md#test-gmail-to-github-to-slack).
 
 `GET /subscriptions` lists the signed-in user's stored service grants without
 returning tokens. An `active` result means AREA has not detected a permanent
@@ -301,82 +301,24 @@ cannot confirm revocation, AREA keeps the connection for a retry. A provider
 response lost after sending requires a manual check of the channel before
 trying again.
 
-### Connect Gmail and GitHub locally
+### Connect the services from the web client
 
-Start the stack with `docker compose up -d --build migrate api worker web`.
-Use a confirmed AREA account. With the default local return URL, open
-`http://localhost:8000/` and run the following snippet in that tab's developer
-console. It adds a temporary sign-in form to the page. Enter the AREA password
-in the form. Keep this tab open while authorizing both services.
+Start the stack with `docker compose up -d --build --wait` and open
+`http://localhost:8000/`.
 
-```js
-(() => {
-  if (location.hostname !== "localhost") throw Error("Use the local AREA site")
-  const dialog = document.createElement("dialog")
-  dialog.innerHTML = `<form>
-    <p>Connect a test account to AREA</p>
-    <input type="email" name="email" required placeholder="AREA email">
-    <input type="password" name="password" required placeholder="AREA password">
-    <button>Sign in</button>
-  </form><p></p>`
-  document.body.append(dialog)
-  dialog.showModal()
-  const form = dialog.querySelector("form")
-  const message = dialog.lastElementChild
-  let token
-  let signingIn = false
-  async function request(path, method, data) {
-    const headers = { "Content-Type": "application/json" }
-    if (token) headers.Authorization = "Bearer " + token
-    const res = await fetch("/api/" + path, { method, headers, body: JSON.stringify(data) })
-    if (!res.ok) throw Error(path + " returned HTTP " + res.status)
-    if (res.status !== 204) return res.json()
-  }
-  form.onsubmit = async event => {
-    event.preventDefault()
-    if (signingIn) return
-    signingIn = true
-    form.querySelector("button").disabled = true
-    try {
-      const session = await request("sessions", "POST", Object.fromEntries(new FormData(form)))
-      token = session.token
-      form.remove()
-      message.textContent = "Authorize each service in turn. Finish after both callbacks."
-      for (const service of ["gmail", "github"]) {
-        const button = document.createElement("button")
-        button.textContent = "Connect " + service
-        dialog.append(button)
-        button.onclick = async () => {
-          const tab = window.open("about:blank", "_blank")
-          if (!tab) { message.textContent = "Allow popups and try again."; return }
-          tab.opener = null
-          try {
-            const result = await request("subscriptions/" + service, "PUT",
-              { return_url: location.origin + "/services" })
-            tab.location = result.authorization_url
-          } catch (error) { tab.close(); message.textContent = error.message }
-        }
-      }
-      const finish = document.createElement("button")
-      finish.textContent = "Finish"
-      dialog.append(finish)
-      finish.onclick = async () => {
-        await request("sessions/current", "DELETE")
-        dialog.remove()
-      }
-    } catch (error) {
-      signingIn = false
-      form.querySelector("button").disabled = false
-      message.textContent = error.message
-    }
-  }
-})()
-```
+1. Register on **Create account**, read the six-digit code in Mailpit
+   (`http://127.0.0.1:8025`) and confirm, then sign in.
+2. On **Services**, click the connect button of Gmail, GitHub or Slack, then
+   the authorization link that appears. Consent opens in a new tab.
+3. Come back to the first tab: it reads the connections again when it regains
+   focus. Repeat for the other services.
 
-Click **Connect gmail**, grant access and check for `oauth=connected` in the
-return URL. Go back to the original tab and repeat with **Connect github**.
-Click **Finish** to close the temporary AREA session. The service grants
-remain connected. Follow the [Gmail to GitHub test](workflow-execution.md#test-gmail-to-github).
+Keep the first tab open: the session lives in memory, so a reload signs you
+out. The service grants stay stored. A service whose `AREA_*` variables are
+empty answers `503` when you try to connect it.
+
+Then follow the
+[Gmail to GitHub to Slack test](workflow-execution.md#test-gmail-to-github-to-slack).
 
 ### Verify the OAuth implementation
 
@@ -440,12 +382,17 @@ curl localhost:8080/openapi.json    # the API description served by the server
 
 With accounts enabled, `POST /accounts`, `POST /accounts/confirm`,
 `POST /sessions`, `GET /account`, and `DELETE /sessions/current` are also
-available. Protected routes return `401` without a valid session. With Gmail or GitHub
-OAuth configured, users can list their connections, start authorization,
-and disconnect a service. Users can also create, list, read and replace
-workflows, and read their runs (see [workflow execution](workflow-execution.md)).
-Enabling and deleting a workflow remain unimplemented and return `501` after
-authentication.
+available. Protected routes return `401` without a valid session. Signed-in
+users can create, list, read, replace, enable and disable workflows
+(`PATCH /workflows/{workflow_id}`) and read their runs (see
+[workflow execution](workflow-execution.md)). Listing, connecting and
+disconnecting services works for each of Gmail, GitHub and Slack that has its
+OAuth variables set. `DELETE /workflows/{workflow_id}` is not implemented and
+returns `501`.
+
+Gmail `message.received` is the only trigger the worker polls. GitHub
+`issue.opened` is in the catalogue, but enabling a workflow that uses it is
+refused with `trigger_unavailable`.
 
 ### API reference
 
@@ -473,9 +420,13 @@ pnpm --filter @area/web dev         # http://localhost:5173
 
 The dev server forwards `/api/*` to the server with the `/api` prefix
 removed, exactly like Caddy in production, so start the server first (or set
-`AREA_API_URL`). The page shows the server version and the list of services,
-in English or French. The language follows the browser until the user picks one,
-which the browser then remembers.
+`AREA_API_URL`). The client has a home page with the server version, account
+registration and confirmation, sign-in and sign-out, a services page where a
+signed-in user connects and disconnects services, and a workflows page where
+they build, edit, enable and disable workflows. It does not show the run
+history yet: read it through the API. It is in English or French. The language
+follows the browser until the user picks one, which the browser then
+remembers.
 
 The built client calls the API at `/api`. `VITE_API_URL` changes that address
 at build time; another origin only works if it allows cross-origin requests,

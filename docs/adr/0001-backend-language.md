@@ -4,6 +4,10 @@
 - **Date:** 2026-11-24
 - **Deciders:** AREA team (four people)
 
+## Why this record
+
+The language is shared by the API, the worker and every connector. Changing it later means rewriting the server, so the reasons must outlive the people who chose it.
+
 ## Context
 
 We are a team of four. Our backend must provide a shared API for the web and Android clients, detect events even when the clients are closed, and run the associated workflows. The brief requires at least five services and ten Actions and REActions combined. At least half of the services must require OAuth2 authorization. See the AREA brief, sections “Hooks”, “Clients & Server”, and “Deliverables and expectations”.

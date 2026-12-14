@@ -4,6 +4,10 @@
 - **Date:** YYYY-MM-DD
 - **Deciders:** <names or roles>
 
+## Why this record
+
+Why does this decision deserve a record? What is costly to change later?
+
 ## Context
 
 What problem do we need to solve, and why now?
