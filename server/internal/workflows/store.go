@@ -128,7 +128,8 @@ func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) ([]Problem, error)) ([
 func (s *Store) check(ctx context.Context, tx pgx.Tx, userID string, def Definition) ([]Problem, error) {
 	problems := Validate(def, s.services)
 
-	rows, err := tx.Query(ctx, `SELECT service FROM connections WHERE user_id = $1 AND NOT reconnect_required FOR SHARE`, userID)
+	rows, err := tx.Query(ctx, `SELECT c.service FROM connections c LEFT JOIN shared_oauth_grants g ON g.id=c.shared_grant_id
+		WHERE c.user_id = $1 AND NOT c.reconnect_required AND (g.id IS NULL OR NOT g.reconnect_required) FOR SHARE OF c`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("list subscriptions: %w", err)
 	}

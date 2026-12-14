@@ -67,6 +67,9 @@ func (f *Flow) verifier(state string) string {
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// Verifier returns the PKCE verifier for providers with a custom token response.
+func (f *Flow) Verifier(state string) string { return f.verifier(state) }
+
 func (f *Flow) AuthorizationURL(state string) string {
 	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(f.verifier(state))}
 	return f.Config.AuthCodeURL(state, append(opts, f.options...)...)
