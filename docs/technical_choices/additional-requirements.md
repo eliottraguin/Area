@@ -45,7 +45,7 @@ Why add rather than swap: every feature of the Plan already has an owner and an 
 
 What it costs:
 
-- **Volume.** 30 of the 32 points remain to complete in five weeks (2026-12-14 to 2027-01-17), against 19 with the Plan selection. An unfinished feature counts for nothing: the order below protects the features others depend on first.
+- **Volume.** 30 of the 32 points remain to complete between 2026-12-15 and the last feature target date, 2027-01-11 ([schedule](#implementation-schedule)), against 19 with the Plan selection. An unfinished feature counts for nothing: the order below protects the features others depend on first.
 - **Load per member.** The remaining points are uneven: Dimitri-Collineau holds 11, TomGatin 9, Alexis-Clemot 6 and eliottraguin 4. eliottraguin also carries the six connector issues needed for the common base (Trello, Google Drive, Google Calendar and the new Gmail, GitHub and Slack components) and OIDC sign-in. The weekly meeting checks this balance and moves work before a member falls behind.
 - **New dependencies between features.** ENG-ADMIN must link to SYS-OBS records instead of showing its own copy of the runs. AI-REVIEW resumes runs through the checkpoints of ENG-RETRY. AI-NODE and AI-MULTIMODAL share one provider interface and one deterministic implementation. SYS-OBS records fall under the retention and deletion rules of SEC-GDPR, and their history must survive the backups of SYS-BACKUP.
 - **Common base first.** The added features do not replace the open common base work (OIDC, the Android client, the web editor, the remaining services). If the schedule slips, that work comes first, because the product is evaluated on the less complete client.
@@ -102,15 +102,26 @@ The monorepo contains `server/`, `web/`, `mobile/`, shared packages, `deploy/` a
 
 The final product requires at least **five services**, with at least half requiring OAuth2 authorisation, and **ten Actions and REActions in total**. The workflow engine must support a meaningful workflow with at least four reaction nodes.
 
-| When | Verifiable outcome | Owner | Dependencies |
+Dates are the start and target dates of each issue on the [project board](https://github.com/users/eliottraguin/projects/3) on 2026-12-14. The board is the reference: when a date moves there, this table follows.
+
+| Start → target | Outcome | Owner | Depends on |
 | --- | --- | --- | --- |
-| By 2026-12-21 | Finish SYS-SECRETS, SYS-RELEASE and SEC-DEPS, whose remaining work is demonstration and evidence. | TomGatin | A release recent enough to redeploy; the SEC-DEPS evidence note. |
-| By 2027-01-03 | Make finished runs immutable and record node inputs (SYS-OBS), then add the configurable retry policy and dead letter view (ENG-RETRY). | TomGatin, Alexis-Clemot | `runs` and `run_checkpoints`; AI-REVIEW and ENG-ADMIN build on both. |
-| By 2027-01-03 | Add the provider interface and its deterministic implementation (AI-NODE), shared with AI-MULTIMODAL. | Dimitri-Collineau, eliottraguin | Agreement on the interface before either node is written. |
-| After MVP | Deliver SEC-CRYPTO before SYS-BACKUP, then align restore and retention with SEC-GDPR and SYS-OBS. | eliottraguin, TomGatin, Alexis-Clemot | Connections module, schema, key rotation and restore environment. |
-| After MVP | Complete the common flows, connector catalogue, ENG-ASYNC, ENG-ADMIN and ENG-TEMPLATES. | Backend and Frontend | Execution model, access rules, contracts and test accounts. |
-| By 2027-01-14 | Deliver AI-REVIEW, AI-MULTIMODAL, the SYS-OBS dashboard and web views, and the ENG-ADMIN links to run records. | Dimitri-Collineau, eliottraguin, TomGatin, Alexis-Clemot | Run states, Gmail attachments, the Android workflow screens for the review list. |
-| Final | Verify the common features and all 16 selected features. Complete the accessibility audit for both clients, README, HOWTOCONTRIBUTE, updated plan and post-mortem. | Team | Tests, installable release and acceptance evidence. |
+| 12-07 → 12-09, overdue | SYS-SECRETS: grep every service log over a full run ([#33](https://github.com/eliottraguin/Area/issues/33)) | TomGatin | A full workflow run |
+| 12-15 | SEC-DEPS: security evidence note ([#112](https://github.com/eliottraguin/Area/issues/112)) | TomGatin | #95 and #96 as blocking evidence |
+| 12-15 → 12-16 | ENG-ASYNC: worker outage test, capacity by configuration ([#46](https://github.com/eliottraguin/Area/issues/46)) | Dimitri-Collineau | River worker |
+| 12-16 → 12-20 | SYS-OBS: immutable records with node inputs, metrics, dashboard and web views ([#113](https://github.com/eliottraguin/Area/issues/113)) | TomGatin | Replay design shared with ENG-RETRY |
+| 12-17 → 12-20 | ENG-TEMPLATES ([#54](https://github.com/eliottraguin/Area/issues/54)) | Dimitri-Collineau | Key-path validation, connections |
+| 12-18 → 12-20 | ENG-RETRY: configurable policy, dead letter view, replay as a new run ([#47](https://github.com/eliottraguin/Area/issues/47)) | Alexis-Clemot | SYS-OBS immutability |
+| 12-19 → 12-20 | SEC-CRYPTO: key rotation and tamper evidence ([#48](https://github.com/eliottraguin/Area/issues/48)) | eliottraguin | Grants already encrypted |
+| 01-04 → 01-05 | SYS-BACKUP ([#52](https://github.com/eliottraguin/Area/issues/52)) | TomGatin | SEC-CRYPTO, so dumps only hold ciphertext |
+| 01-04 → 01-06 | ENG-ADMIN, linking to SYS-OBS run pages ([#53](https://github.com/eliottraguin/Area/issues/53)) | Alexis-Clemot | SYS-OBS |
+| 01-04 → 01-07 | AI-NODE: provider interface, deterministic implementation, cache, dry run and limits ([#114](https://github.com/eliottraguin/Area/issues/114)) | Dimitri-Collineau | A real provider and its key |
+| 01-07 → 01-10 | SEC-GDPR: export, deletion and retention, including SYS-OBS records and backups ([#55](https://github.com/eliottraguin/Area/issues/55)) | Alexis-Clemot | SYS-OBS, SYS-BACKUP |
+| 01-08 → 01-10 | AI-REVIEW ([#115](https://github.com/eliottraguin/Area/issues/115)) | Dimitri-Collineau | ENG-RETRY resume; Android workflow screens ([#120](https://github.com/eliottraguin/Area/issues/120), [#121](https://github.com/eliottraguin/Area/issues/121)) |
+| 01-10 → 01-11 | AI-MULTIMODAL ([#116](https://github.com/eliottraguin/Area/issues/116)) | eliottraguin | AI-NODE interface, Gmail attachments |
+| 12-15 → 01-10 | Common base: web OIDC and workflow deletion ([#122](https://github.com/eliottraguin/Area/issues/122), [#123](https://github.com/eliottraguin/Area/issues/123)), new Gmail, GitHub and Slack components ([#117](https://github.com/eliottraguin/Area/issues/117)–[#119](https://github.com/eliottraguin/Area/issues/119)), Trello, Google Drive and Google Calendar ([#49](https://github.com/eliottraguin/Area/issues/49)–[#51](https://github.com/eliottraguin/Area/issues/51)), Android registration and services ([#120](https://github.com/eliottraguin/Area/issues/120), [#121](https://github.com/eliottraguin/Area/issues/121)) | Team | Test accounts for each provider |
+| 01-11 → 01-16 | Verification: six services on both clients, the four-reaction workflow, accessibility audit, release candidate checks, handover, post-mortem and presentation ([#56](https://github.com/eliottraguin/Area/issues/56)–[#62](https://github.com/eliottraguin/Area/issues/62)) | Team | Every feature above |
+| 01-17 | Final release, all 16 selected features verified ([#63](https://github.com/eliottraguin/Area/issues/63)) | TomGatin | Everything above |
 
 ## Project tracking and architecture records
 
