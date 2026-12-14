@@ -62,6 +62,17 @@ function renderList(path = '/services', expire = vi.fn()) {
 const card = (name: string) => screen.getByRole('heading', { name }).closest('article')!
 const consent = (url: string) => Response.json({ authorization_url: url }, { status: 202 })
 
+/**
+ * Comes back to the tab until `check` passes. The page starts listening in an
+ * effect, which can run after the consent link shows up: a single focus event
+ * could be lost.
+ */
+const comeBackUntil = (check: () => void) =>
+  waitFor(() => {
+    fireEvent.focus(window)
+    check()
+  })
+
 test('opens the consent in a new tab, then shows the service as connected when the user comes back', async () => {
   const subscriptions: Subscription[] = []
   const sent = stubServer(subscriptions, () => consent('https://github.com/login/oauth/authorize?state=x'))
@@ -81,8 +92,7 @@ test('opens the consent in a new tab, then shows the service as connected when t
 
   // The user agreed in the other tab, then comes back to this one.
   subscriptions.push({ service_id: 'github', status: 'active' })
-  fireEvent.focus(window)
-  expect(await within(card('GitHub')).findByText('Connected')).toBeDefined()
+  await comeBackUntil(() => expect(within(card('GitHub')).getByText('Connected')).toBeDefined())
   expect(screen.queryByRole('link', { name: /Authorize GitHub/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Disconnect GitHub' })).toBeDefined()
 })
@@ -92,8 +102,7 @@ test('keeps the consent link while the list is reloaded', async () => {
   renderList()
   fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }))
   await screen.findByRole('link', { name: /Authorize GitHub/ })
-  fireEvent.focus(window)
-  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(4))
+  await comeBackUntil(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThanOrEqual(4))
   expect(screen.getByRole('link', { name: /Authorize GitHub/ })).toBeDefined()
 })
 
