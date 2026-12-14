@@ -154,6 +154,7 @@ test('moves the focus to a neighbour when a reaction is removed', async () => {
   await screen.findByLabelText('Name')
   fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
 
+  fireEvent.click(screen.getByRole('button', { name: /^Reaction step1/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Remove step1' }))
   expect(document.activeElement).toBe(screen.getByLabelText('Reaction step2'))
   // The last reaction of a workflow without a condition stays.
@@ -270,4 +271,22 @@ test('does not edit a workflow whose step left the catalogue', async () => {
   renderSaved({ ...saved, trigger: { ...saved.trigger, capability_id: 'gone' } })
   expect(await screen.findByText(/no longer offers/)).toBeDefined()
   expect(screen.queryByRole('button', { name: 'Save the workflow' })).toBeNull()
+})
+
+test('folds the other reactions, and opens one the browser finds incomplete', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Two reactions')
+  type('Trigger', 'gmail/message.received')
+  type('Reaction step1', 'github/issue.create')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+
+  // step1 is now a single line naming what it does.
+  expect(screen.getByRole('button', { name: /^Reaction step1 · GitHub/ })).toBeDefined()
+  expect(screen.queryByRole('textbox', { name: 'repository' })).toBeNull()
+
+  // Its required fields are empty: saving opens it instead of failing silently.
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+  expect(screen.getByRole('textbox', { name: 'repository' })).toBeDefined()
+  expect(requests).toHaveLength(0)
 })

@@ -22,7 +22,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
 
   return (
     <>
-      <header>
+      <header className="app-header">
         <h1>AREA</h1>
         <nav aria-label={t('nav.label')}>
           <NavLink to="/" end>
@@ -33,20 +33,24 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           {!session && (
             <>
               {' '}
-              <NavLink to="/login">{t('nav.login')}</NavLink>{' '}
+              <NavLink className="account" to="/login">{t('nav.login')}</NavLink>{' '}
               <NavLink to="/register">{t('nav.register')}</NavLink>
             </>
           )}
         </nav>
-        {session && (
-          <p>
-            {t('session.signedInAs', { email: session.account.email })}{' '}
-            <button type="button" onClick={signOut}>
-              {t('session.signOut')}
-            </button>
-          </p>
-        )}
-        <LanguageSwitch />
+        <div className="tools">
+          {session && (
+            <p className="session">
+              <span>
+                {t('session.signedInAs', { email: session.account.email })}
+              </span>
+              <button type="button" onClick={signOut}>
+                {t('session.signOut')}
+              </button>
+            </p>
+          )}
+          <LanguageSwitch />
+        </div>
       </header>
       <main>
         <Routes>
