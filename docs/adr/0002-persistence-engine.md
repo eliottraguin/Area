@@ -1,9 +1,14 @@
 # ADR-0002: Use PostgreSQL for persistence
 
-- **Status:** Proposed
+- **Status:** Accepted
+- **Accepted on:** 2026-12-14
 - **Date:** 2026-11-24
 - **Updated:** 2026-12-01 (River job queue, PostgreSQL 18, migrations, encryption and backups). The engine choice is unchanged.
 - **Deciders:** AREA team (four people)
+
+## Why this record
+
+The data model, the job queue and the atomicity of a run all rest on the database. Changing engine later means migrating stored users, grants and run history, not swapping a library.
 
 ## Context
 

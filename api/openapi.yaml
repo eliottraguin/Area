@@ -1101,7 +1101,9 @@ components:
         operator:
           type: string
           enum: [equals, not_equals, contains, contains_word, greater_than, less_than]
-          description: Text comparisons ignore case
+          description: |
+            `contains_word` ignores case. `equals`, `not_equals` and `contains`
+            are case-sensitive. `greater_than` and `less_than` compare numbers.
         right:
           type: string
           example: bug

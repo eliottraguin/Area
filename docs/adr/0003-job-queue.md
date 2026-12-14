@@ -1,8 +1,13 @@
 # ADR-0003: Use River as the job queue
 
-- **Status:** Proposed
+- **Status:** Accepted
+- **Accepted on:** 2026-12-14
 - **Date:** 2026-12-01
 - **Deciders:** AREA team (four people)
+
+## Why this record
+
+The queue decides whether an accepted run can be lost, how retries behave and what has to be operated and backed up. It also replaces the hand-made `jobs` table that ADR-0002 first considered.
 
 ## Context
 
