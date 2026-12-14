@@ -1,0 +1,273 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { createI18n, I18nextProvider } from '@area/i18n'
+import catalogue from '../../api/fixtures/listServices/200.json'
+import { SessionContext, type Session } from './session'
+import WorkflowEditor from './WorkflowEditor'
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+const session: Session = {
+  token: 'secret-token',
+  expires_at: '2099-01-01T00:00:00Z',
+  account: { id: '5f0c9d1e-8a4b-4c2f-9b6e-1d3a7e5f2c10', email: 'ada@example.test' },
+}
+
+function renderEditor(save: () => Response) {
+  const requests: Request[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      if (request.method !== 'POST') return Response.json(catalogue)
+      requests.push(request)
+      return save()
+    }),
+  )
+  render(
+    <I18nextProvider i18n={createI18n('en')}>
+      <MemoryRouter initialEntries={['/workflows/new']}>
+        <SessionContext value={{ session, expired: false, signIn() {}, signOut() {}, expire() {} }}>
+          <Routes>
+            <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl="http://api.test" />} />
+            <Route path="/workflows" element={<p>the list</p>} />
+          </Routes>
+        </SessionContext>
+      </MemoryRouter>
+    </I18nextProvider>,
+  )
+  return requests
+}
+
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+async function fill() {
+  await screen.findByLabelText('Name')
+  type('Name', 'Mails to GitHub')
+  type('Trigger', 'gmail/message.received')
+  type('Reaction step1', 'github/issue.create')
+  type('repository', 'ada/area-triage')
+  type('title', 'A mail')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+}
+
+test('creates a workflow from the catalogue', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await fill()
+
+  expect(await screen.findByText('the list')).toBeDefined()
+  expect(await requests[0].json()).toEqual({
+    name: 'Mails to GitHub',
+    trigger: { id: 'trigger', service_id: 'gmail', capability_id: 'message.received', parameters: {} },
+    reactions: [
+      {
+        id: 'step1',
+        service_id: 'github',
+        capability_id: 'issue.create',
+        parameters: { repository: 'ada/area-triage', title: 'A mail' },
+      },
+    ],
+  })
+})
+
+test('keeps what was typed when the server refuses the workflow', async () => {
+  renderEditor(() =>
+    Response.json(
+      { title: 'Rejected', status: 422, errors: [{ code: 'not_subscribed', field: 'service_id', node_id: 'step1' }] },
+      { status: 422 },
+    ),
+  )
+  await fill()
+
+  expect(
+    await screen.findByText('Connect this service before using it in a workflow.'),
+  ).toBeDefined()
+  expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('Mails to GitHub')
+})
+
+test('puts a reaction behind a condition', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Bug mails')
+  type('Trigger', 'gmail/message.received')
+  fireEvent.click(screen.getByLabelText('Add a condition'))
+  type(/^Value to test/, '{{ trigger.subject }}')
+  type('Compared with', 'bug')
+  type('Reaction then1', 'github/issue.create')
+  type('repository', 'ada/area-triage')
+  type('title', '{{ trigger.subject }}')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.reactions).toEqual([])
+  expect(sent.condition).toEqual({
+    id: 'check',
+    left: '{{ trigger.subject }}',
+    operator: 'contains_word',
+    right: 'bug',
+    then: [
+      {
+        id: 'then1',
+        service_id: 'github',
+        capability_id: 'issue.create',
+        parameters: { repository: 'ada/area-triage', title: '{{ trigger.subject }}' },
+      },
+    ],
+    else: [],
+  })
+})
+
+test('adds, reorders and removes reactions and keeps the focus on them', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  const button = (name: string) => screen.getByRole('button', { name })
+  const select = (id: string) => screen.getByLabelText(`Reaction ${id}`)
+
+  fireEvent.click(button('Add a reaction'))
+  expect(document.activeElement).toBe(select('step2'))
+
+  type('Name', 'Two reactions')
+  type('Trigger', 'gmail/message.received')
+  for (const [id, title] of [['step1', 'first'], ['step2', 'second']]) {
+    type(`Reaction ${id}`, 'github/issue.create')
+    const step = within(select(id).closest('fieldset')!)
+    fireEvent.change(step.getByLabelText('repository'), { target: { value: 'ada/area' } })
+    fireEvent.change(step.getByLabelText('title'), { target: { value: title } })
+  }
+
+  fireEvent.click(button('Move step2 up'))
+  // step2 is now first: it cannot go further up.
+  expect(document.activeElement).toBe(button('Move step2 down'))
+  fireEvent.click(button('Save the workflow'))
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.reactions.map((node: { id: string }) => node.id)).toEqual(['step2', 'step1'])
+})
+
+test('moves the focus to a neighbour when a reaction is removed', async () => {
+  renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove step1' }))
+  expect(document.activeElement).toBe(screen.getByLabelText('Reaction step2'))
+  // The last reaction of a workflow without a condition stays.
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove step2' }).disabled).toBe(true)
+})
+
+test('offers only the values of the trigger and of earlier steps', async () => {
+  renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Trigger', 'gmail/message.received')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+  type('Reaction step1', 'github/issue.create')
+  type('Reaction step2', 'github/issue.create')
+  const step = (id: string) =>
+    within(screen.getByLabelText(`Reaction ${id}`).closest('fieldset')!)
+  const fromStep1 = { name: 'Insert {{ step1.url }} into title' }
+
+  expect(step('step1').queryByRole('button', fromStep1)).toBeNull()
+  fireEvent.click(step('step2').getByRole('button', { name: 'Insert {{ trigger.subject }} into title' }))
+  fireEvent.click(step('step2').getByRole('button', fromStep1))
+  expect(step('step2').getByLabelText<HTMLInputElement>('title').value).toBe(
+    '{{ trigger.subject }} {{ step1.url }}',
+  )
+})
+
+test('shows each refusal at its field and goes to the first one', async () => {
+  renderEditor(() =>
+    Response.json(
+      {
+        title: 'Rejected',
+        status: 422,
+        errors: [
+          { code: 'unknown_reference', field: 'title', node_id: 'step1', reference: '{{ x.y }}' },
+          { code: 'too_long', field: 'name' },
+        ],
+      },
+      { status: 422 },
+    ),
+  )
+  await fill()
+
+  expect(
+    await screen.findByText('This reference names nothing that exists. ({{ x.y }})'),
+  ).toBeDefined()
+  expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('title').getAttribute('aria-invalid')).toBe('true')
+  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  expect(screen.getByLabelText<HTMLInputElement>('title').value).toBe('A mail')
+})
+
+const saved = {
+  id: '0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38',
+  name: 'Bug mails',
+  enabled: true,
+  trigger: { id: 'mail', service_id: 'gmail', capability_id: 'message.received', parameters: {} },
+  reactions: [],
+  condition: {
+    id: 'is_bug',
+    left: '{{ mail.subject }}',
+    operator: 'contains',
+    right: 'bug',
+    then: [
+      {
+        id: 'issue',
+        service_id: 'github',
+        capability_id: 'issue.create',
+        parameters: { repository: 'ada/area', title: '{{ mail.subject }}' },
+      },
+    ],
+    else: [],
+  },
+}
+
+function renderSaved(workflow: object) {
+  const requests: Request[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      if (new URL(request.url).pathname === '/services') return Response.json(catalogue)
+      requests.push(request)
+      return Response.json(workflow)
+    }),
+  )
+  render(
+    <I18nextProvider i18n={createI18n('en')}>
+      <MemoryRouter initialEntries={[`/workflows/${saved.id}`]}>
+        <SessionContext value={{ session, expired: false, signIn() {}, signOut() {}, expire() {} }}>
+          <Routes>
+            <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl="http://api.test" />} />
+            <Route path="/workflows" element={<p>the list</p>} />
+          </Routes>
+        </SessionContext>
+      </MemoryRouter>
+    </I18nextProvider>,
+  )
+  return requests
+}
+
+test('reopens a saved workflow and saves it with its structure', async () => {
+  const requests = renderSaved(saved)
+  expect((await screen.findByLabelText<HTMLInputElement>('Name')).value).toBe('Bug mails')
+  type('repository', 'ada/other')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+  await screen.findByText('the list')
+
+  const sent = requests.find((request) => request.method === 'PUT')!
+  expect(new URL(sent.url).pathname).toBe(`/workflows/${saved.id}`)
+  const { id: _id, enabled: _enabled, ...expected } = structuredClone(saved)
+  expected.condition.then[0].parameters.repository = 'ada/other'
+  expect(await sent.json()).toEqual(expected)
+})
+
+test('does not edit a workflow whose step left the catalogue', async () => {
+  renderSaved({ ...saved, trigger: { ...saved.trigger, capability_id: 'gone' } })
+  expect(await screen.findByText(/no longer offers/)).toBeDefined()
+  expect(screen.queryByRole('button', { name: 'Save the workflow' })).toBeNull()
+})
