@@ -53,11 +53,12 @@ body {
   text-transform: lowercase;
 }
 
+/* The domino: one piece falls on the next, as a trigger sets off its reactions. */
 .app-header h1::before {
   content: '';
-  width: 14px;
-  height: 14px;
-  background: var(--accent);
+  width: 28px;
+  height: 28px;
+  background: url('./assets/logo.svg') center / contain no-repeat;
 }
 
 .app-header h1::after {
