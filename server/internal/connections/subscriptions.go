@@ -19,7 +19,8 @@ type TokenRevoker interface {
 // ErrRevocationFailed means a grant could not be revoked at its provider.
 var ErrRevocationFailed = errors.New("OAuth grant revocation failed")
 
-// Disconnect invalidates pending callbacks, revokes the grant, then erases it.
+// Disconnect invalidates pending callbacks and removes the connection.
+// Only the last connection to a grant revokes it at the provider.
 // The state and connection row locks serialize this with callbacks and refreshes.
 func Disconnect(ctx context.Context, pool *pgxpool.Pool, key *[32]byte, userID, service string, revoker TokenRevoker) error {
 	// Once started, finish a bounded revocation even if the client disconnects.
@@ -39,17 +40,29 @@ func Disconnect(ctx context.Context, pool *pgxpool.Pool, key *[32]byte, userID, 
 		if err != nil {
 			return fmt.Errorf("load service connection: %w", err)
 		}
+		ownerID := userID
 		if sharedID != nil {
-			var locked string
-			if err := tx.QueryRow(ctx, `SELECT id::text FROM shared_oauth_grants WHERE id=$1 FOR UPDATE`, *sharedID).Scan(&locked); err != nil {
+			ownerID = *sharedID
+			if err := tx.QueryRow(ctx, `SELECT token_ciphertext FROM shared_oauth_grants
+				WHERE id=$1 AND service=$2 FOR UPDATE`, ownerID, service).Scan(&ciphertext); err != nil {
 				return fmt.Errorf("lock shared OAuth grant: %w", err)
 			}
+			// A separate statement sees disconnects committed while waiting for the lock.
+			var otherOwners bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (
+				SELECT 1 FROM connections WHERE shared_grant_id=$1 AND user_id<>$2
+			)`, ownerID, userID).Scan(&otherOwners); err != nil {
+				return fmt.Errorf("check shared OAuth grant references: %w", err)
+			}
+			if otherOwners {
+				ciphertext = nil
+			}
 		}
-		if len(ciphertext) != 0 {
+		if ciphertext != nil {
 			if key == nil || revoker == nil {
 				return ErrRevocationFailed
 			}
-			token, err := DecryptToken(*key, userID, service, ciphertext)
+			token, err := DecryptToken(*key, ownerID, service, ciphertext)
 			if err != nil {
 				return err
 			}

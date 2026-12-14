@@ -92,3 +92,33 @@ func TestUserOAuthRefresh(t *testing.T) {
 		t.Fatalf("invalid refresh: %v", err)
 	}
 }
+
+func TestRevokeToken(t *testing.T) {
+	p := testOAuth(t)
+	for _, tc := range []struct {
+		name, response string
+		wantErr        error
+	}{
+		{"revoked", `{"ok":true,"revoked":true}`, nil},
+		{"already revoked", `{"ok":false,"error":"token_revoked"}`, nil},
+		{"expired", `{"ok":false,"error":"token_expired"}`, nil},
+		{"unconfirmed", `{"ok":true,"revoked":false}`, connections.ErrRevocationFailed},
+		{"ambiguous authentication error", `{"ok":false,"error":"invalid_auth"}`, connections.ErrRevocationFailed},
+		{"provider failure", `{"ok":false,"error":"internal_error"}`, connections.ErrRevocationFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			ctx := oauthContext(t, tc.response, func(req *http.Request) {
+				calls++
+				if req.Method != http.MethodPost || req.URL.String() != "https://slack.com/api/auth.revoke" ||
+					req.PostForm.Get("token") != "access" {
+					t.Error("unexpected Slack revocation request")
+				}
+			})
+			err := p.RevokeToken(ctx, &oauth2.Token{AccessToken: "access", RefreshToken: "refresh"})
+			if calls != 1 || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("revocation calls=%d, error=%v, want %v", calls, err, tc.wantErr)
+			}
+		})
+	}
+}

@@ -111,8 +111,16 @@ func TestSharedOAuthGrant(t *testing.T) {
 	if err != nil || token.AccessToken != "reconnected" {
 		t.Fatalf("shared reconnection did not propagate: %v", err)
 	}
-	if err := connections.Disconnect(ctx, pool, &key, accounts[0].UserID, "slack", nil); err != nil {
-		t.Fatal(err)
+	var revocations atomic.Int32
+	revoke := revokeFunc(func(_ context.Context, token *oauth2.Token) error {
+		revocations.Add(1)
+		if token.AccessToken != "reconnected" || token.RefreshToken != "refresh-secret" {
+			t.Error("wrong shared token sent for revocation")
+		}
+		return nil
+	})
+	if err := connections.Disconnect(ctx, pool, &key, accounts[0].UserID, "slack", revoke); err != nil || revocations.Load() != 0 {
+		t.Fatalf("first disconnect: revocations=%d, err=%v", revocations.Load(), err)
 	}
 	if _, err := connections.AccessToken(ctx, pool, key, accounts[0].UserID, "slack", refresh); !errors.Is(err, connections.ErrConnectionNotFound) {
 		t.Fatalf("disconnected account retained access: %v", err)
@@ -127,11 +135,30 @@ func TestSharedOAuthGrant(t *testing.T) {
 	if err != nil || len(statuses) != 1 || !statuses[0].ReconnectRequired {
 		t.Fatalf("rejected grant did not require reconnect: %v", err)
 	}
-	if err := connections.Disconnect(ctx, pool, &key, accounts[1].UserID, "slack", nil); err != nil {
-		t.Fatal(err)
+	failed := revokeFunc(func(context.Context, *oauth2.Token) error { return errors.New("provider unavailable") })
+	if err := connections.Disconnect(ctx, pool, &key, accounts[1].UserID, "slack", failed); !errors.Is(err, connections.ErrRevocationFailed) {
+		t.Fatalf("failed shared revocation: %v", err)
+	}
+	if err := connections.Disconnect(ctx, pool, &key, accounts[1].UserID, "slack", revoke); err != nil || revocations.Load() != 1 {
+		t.Fatalf("retry last disconnect: revocations=%d, err=%v", revocations.Load(), err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM shared_oauth_grants`).Scan(&grants); err != nil || grants != 2 {
 		t.Fatalf("unused shared grant retained: %d %v", grants, err)
+	}
+	for _, auth := range accounts[:2] {
+		put(auth, identity, "reconnected", time.Now().Add(time.Hour))
+	}
+	revocations.Store(0)
+	for _, auth := range accounts[:2] {
+		wg.Go(func() {
+			if err := connections.Disconnect(ctx, pool, &key, auth.UserID, "slack", revoke); err != nil {
+				t.Errorf("concurrent disconnect: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if revocations.Load() != 1 {
+		t.Fatalf("concurrent disconnects ran %d revocations, want one", revocations.Load())
 	}
 	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, accounts[2].UserID); err != nil {
 		t.Fatal(err)

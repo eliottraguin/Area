@@ -294,10 +294,12 @@ Connecting GitHub alone does not create issues.
 
 The `message.post` reaction takes a channel ID and a message. Slack sends it
 as the authorized user, who must have access to the channel. The reaction
-returns the channel ID and message timestamp. Disconnecting removes the AREA
-connection; it does not uninstall the Slack app or revoke another AREA user's
-shared authorization. A provider response lost after sending requires a manual
-check of the channel before trying again.
+returns the channel ID and message timestamp. If several AREA accounts share
+the same Slack identity, only the last account to disconnect revokes the
+current access token through `auth.revoke`. The app stays installed. If Slack
+cannot confirm revocation, AREA keeps the connection for a retry. A provider
+response lost after sending requires a manual check of the channel before
+trying again.
 
 ### Connect Gmail and GitHub locally
 

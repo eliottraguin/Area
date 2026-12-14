@@ -84,3 +84,20 @@ func (p *oauthProvider) RefreshToken(ctx context.Context, token *oauth2.Token) (
 	return &oauth2.Token{AccessToken: r.AccessToken, TokenType: "Bearer", RefreshToken: r.RefreshToken,
 		Expiry: time.Now().Add(time.Duration(r.ExpiresIn) * time.Second)}, nil
 }
+
+// RevokeToken revokes only the current access token, leaving the app installed.
+func (p *oauthProvider) RevokeToken(ctx context.Context, token *oauth2.Token) error {
+	if token == nil || token.AccessToken == "" {
+		return connections.ErrRevocationFailed
+	}
+	client := slackapi.New(token.AccessToken, slackapi.OptionHTTPClient(oauthflow.Client(ctx)))
+	r, err := client.SendAuthRevokeContext(ctx, token.AccessToken)
+	var slackErr slackapi.SlackErrorResponse
+	if errors.As(err, &slackErr) && (slackErr.Err == "token_revoked" || slackErr.Err == "token_expired") {
+		return nil
+	}
+	if err != nil || r == nil || !r.Ok || !r.Revoked {
+		return connections.ErrRevocationFailed
+	}
+	return nil
+}
