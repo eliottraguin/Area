@@ -421,10 +421,11 @@ pnpm --filter @area/web dev         # http://localhost:5173
 The dev server forwards `/api/*` to the server with the `/api` prefix
 removed, exactly like Caddy in production, so start the server first (or set
 `AREA_API_URL`). The client has a home page with the server version, account
-registration and confirmation, sign-in and sign-out, and a services page where
-a signed-in user connects and disconnects services. It does not build
-workflows yet: create them through the API. It is in English or French. The
-language follows the browser until the user picks one, which the browser then
+registration and confirmation, sign-in and sign-out, a services page where a
+signed-in user connects and disconnects services, and a workflows page where
+they build, edit, enable and disable workflows. It does not show the run
+history yet: read it through the API. It is in English or French. The language
+follows the browser until the user picks one, which the browser then
 remembers.
 
 The built client calls the API at `/api`. `VITE_API_URL` changes that address
