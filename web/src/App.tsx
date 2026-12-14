@@ -33,7 +33,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           {!session && (
             <>
               {' '}
-              <NavLink to="/login">{t('nav.login')}</NavLink>{' '}
+              <NavLink className="account" to="/login">{t('nav.login')}</NavLink>{' '}
               <NavLink to="/register">{t('nav.register')}</NavLink>
             </>
           )}
