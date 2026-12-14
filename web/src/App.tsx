@@ -8,6 +8,8 @@ import NotFound from './NotFound'
 import Register from './Register'
 import ServiceList from './ServiceList'
 import { useSession } from './session'
+import WorkflowEditor from './WorkflowEditor'
+import WorkflowList from './WorkflowList'
 
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   const { t, i18n } = useTranslation()
@@ -26,7 +28,8 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <NavLink to="/" end>
             {t('nav.home')}
           </NavLink>{' '}
-          <NavLink to="/services">{t('nav.services')}</NavLink>
+          <NavLink to="/services">{t('nav.services')}</NavLink>{' '}
+          <NavLink to="/workflows">{t('nav.workflows')}</NavLink>
           {!session && (
             <>
               {' '}
@@ -49,6 +52,9 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
         <Routes>
           <Route path="/" element={<Home apiBaseUrl={apiBaseUrl} />} />
           <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/workflows" element={<WorkflowList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} />} />
           <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />

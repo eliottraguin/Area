@@ -79,6 +79,14 @@ pnpm lint && pnpm typecheck && pnpm test
 cd server && golangci-lint run && go test -count=1 -race ./...
 ```
 
+The web client also has a browser test, run by hand and not in CI. It simulates
+the API. Install its browser once, then run it:
+
+```sh
+pnpm --filter @area/web exec playwright install chromium
+pnpm --filter @area/web test:e2e
+```
+
 Add tests for the behaviour you change, success and failure paths. Update the
 documentation in the same pull request when a command, a variable or a
 behaviour changes.
