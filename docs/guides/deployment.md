@@ -27,13 +27,19 @@ Every push to main that passes CI is deployed by the
    product from outside: web client over HTTPS, `/api/version` reporting the
    deployed commit, `/api/health` green within one second, a non-empty
    catalogue;
-4. if step 2 or 3 fails, the previously deployed commit is redeployed and
-   checked, and the run fails, so the failure is visible on main.
+4. only when step 3 passes is the commit promoted as the *last good* one,
+   with a copy of the configuration it ran with;
+5. if step 2 or 3 fails, the last good configuration is restored, the last
+   good commit is redeployed and checked, and the run fails, so the failure is
+   visible on main.
 
-Redeploy any earlier release or commit of main, in one command:
+An automatic run only deploys the head of main: rerunning an older commit's
+CI does not replace a newer deployment. Going back is always explicit, in one
+command, with a release tag or a commit of main:
 
 ```sh
-gh workflow run deploy.yml -f version=v0.1.0
+gh release list                                  # or: git log --oneline origin/main
+gh workflow run deploy.yml -f version=<vX.Y.Z or commit>
 ```
 
 Each deployment uses the Compose files of the deployed commit, so only commits
@@ -114,28 +120,53 @@ Settings, then Secrets and variables, then Actions:
 | --- | --- | --- |
 | `AREA_DEPLOY_HOST` | variable | `vps-15debcd3.vps.ovh.net`; deployment is skipped while it is unset |
 | `AREA_DEPLOY_USER` | variable | `deploy` (the default) |
-| `AREA_DEPLOY_KNOWN_HOSTS` | variable | output of `ssh-keyscan -t ed25519 vps-15debcd3.vps.ovh.net`, checked against the VPS's own key |
+| `AREA_DEPLOY_KNOWN_HOSTS` | variable | the VPS host key, as a `known_hosts` line, verified as below |
 | `AREA_DEPLOY_SSH_KEY` | secret | content of `~/.ssh/area-deploy` (the private key) |
 | `AREA_ENV_FILE` | secret | the whole production `.env`, see below |
 | `AREA_PUBLIC_API_URL` | variable | `https://vps-15debcd3.vps.ovh.net/api`, baked into the APK |
 
+The host key tells CI it talks to the real VPS before it sends the
+configuration. A scan crosses the network, so compare its fingerprint with the
+one the VPS reports through a channel you already trust (the OVH console or
+your existing SSH session), and upload that same verified file:
+
+```sh
+# On the VPS:
+ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+# On your machine: must print the same SHA256 fingerprint.
+ssh-keyscan -t ed25519 vps-15debcd3.vps.ovh.net > vps.known_hosts
+ssh-keygen -lf vps.known_hosts
+```
+
+Then:
+
 ```sh
 gh variable set AREA_DEPLOY_HOST --body vps-15debcd3.vps.ovh.net
-ssh-keyscan -t ed25519 vps-15debcd3.vps.ovh.net | gh variable set AREA_DEPLOY_KNOWN_HOSTS
+gh variable set AREA_DEPLOY_KNOWN_HOSTS < vps.known_hosts
 gh secret set AREA_DEPLOY_SSH_KEY < ~/.ssh/area-deploy
 gh secret set AREA_ENV_FILE < prod.env && shred -u prod.env
 ```
+
+The known host line starts with the host name (`vps-15debcd3.vps.ovh.net
+ssh-ed25519 AAAA…`); it is not the deployment key's public half.
 
 ### The production configuration
 
 `AREA_ENV_FILE` holds every variable `compose.yaml` and `compose.prod.yaml`
 need, written to `~/.config/area/.env` (mode 600) on every deployment: GitHub
 is its single source, so a change is one `gh secret set` followed by a
-deployment. Start from `.env.example`. Generate every password and key with
-`openssl rand -base64 32`, never reuse the development values, and keep a copy
-in the team's password manager: GitHub secrets cannot be read back, and the
-PostgreSQL role passwords are only applied on the first start of an empty
-volume.
+deployment. Start from `.env.example`, never reuse the development values,
+and keep a copy in the team's password manager: GitHub secrets cannot be read
+back, and the PostgreSQL role passwords are only applied on the first start of
+an empty volume.
+
+- Database passwords (`POSTGRES_PASSWORD`, `AREA_MIGRATE_PASSWORD`,
+  `AREA_APP_PASSWORD`): `openssl rand -hex 24`. Compose inserts them into
+  connection URLs without escaping, so a base64 `/` or `+` breaks the
+  migration.
+- Keys (`AREA_CONFIRMATION_KEY`, `AREA_OAUTH_STATE_KEY`,
+  `AREA_OAUTH_TOKEN_KEY`): `openssl rand -base64 32`, three different values;
+  the token key must be exactly 32 bytes.
 
 On top of the development variables, production needs:
 
@@ -143,6 +174,9 @@ On top of the development variables, production needs:
 | --- | --- | --- |
 | `SITE_ADDRESS` | `vps-15debcd3.vps.ovh.net` | domain Caddy serves and gets a certificate for (`:80` in development) |
 | `AREA_CONFIRMATION_KEY` | random base64 | signs confirmation mails; the public development fallback is refused |
+| `AREA_OAUTH_RETURN_URL` | `https://<domain>/services` | page the OAuth flows return to |
+| `AREA_GOOGLE_REDIRECT_URL` | `https://<domain>/api/oauth/gmail/callback` | also an authorized redirect URI of the Google OAuth client |
+| `AREA_GITHUB_REDIRECT_URL` | `https://<domain>/api/oauth/github/callback` | also the callback URL of the GitHub OAuth App |
 | `AREA_SMTP_ADDR`, `AREA_SMTP_FROM` | `smtp.example.org:587`, `area@example.org` | real relay; STARTTLS is required |
 | `AREA_SMTP_USERNAME`, `AREA_SMTP_PASSWORD` | | relay credentials, if it needs them |
 
@@ -155,16 +189,20 @@ stay in Mailpit, reachable through an SSH tunnel to port 8025.
 
 ## Check or diagnose by hand
 
-From anywhere, the same check the workflow runs:
+From anywhere, the same check the workflow runs, against the commit that
+should be running (after a rollback or a manual redeploy, it is not the head
+of main):
 
 ```sh
-scripts/deploy-check.sh https://vps-15debcd3.vps.ovh.net "$(git rev-parse origin/main)"
+expected=$(ssh <admin>@vps-15debcd3.vps.ovh.net sudo cat /home/deploy/.config/area/deployed)
+scripts/deploy-check.sh https://vps-15debcd3.vps.ovh.net "$expected"
 ```
 
 On the VPS, as `deploy`:
 
 ```sh
-cat ~/.config/area/deployed            # commit running now
+cat ~/.config/area/deployed            # commit started last
+cat ~/.config/area/last-good           # last commit that passed the external check
 cd ~/area && alias dc='docker compose --env-file ~/.config/area/.env -f compose.yaml -f compose.prod.yaml'
 AREA_IMAGE_TAG=$(cat ~/.config/area/deployed) dc ps -a     # all healthy, migrate exited (0)
 AREA_IMAGE_TAG=$(cat ~/.config/area/deployed) dc logs --since 10m api worker web

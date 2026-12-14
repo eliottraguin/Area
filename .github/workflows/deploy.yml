@@ -53,6 +53,7 @@ jobs:
         id: commit
         env:
           VERSION: ${{ github.event.inputs.version || github.event.workflow_run.head_sha }}
+          AUTOMATIC: ${{ github.event_name == 'workflow_run' }}
         run: |
           sha=$(git rev-parse --verify --quiet "${VERSION}^{commit}") \
             || { echo "::error::Unknown version: ${VERSION}"; exit 1; }
@@ -60,11 +61,21 @@ jobs:
             echo "::error::${VERSION} (${sha}) is not on main: no image was published for it."
             exit 1
           fi
+          # An automatic run only deploys the head of main: a rerun of an older
+          # commit's CI must not replace a newer deployment. Going back to an
+          # older version is an explicit workflow_dispatch.
+          head=$(git rev-parse origin/main)
+          if [ "$AUTOMATIC" = true ] && [ "$sha" != "$head" ]; then
+            echo "Skipped: ${sha} is no longer the head of main (${head})." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git checkout -q --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "Deploying ${VERSION} (${sha}) to ${HOST}" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Configure SSH
+        if: steps.commit.outputs.skip != 'true'
         env:
           SSH_KEY: ${{ secrets.AREA_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ vars.AREA_DEPLOY_KNOWN_HOSTS }}
@@ -77,6 +88,7 @@ jobs:
           printf 'Host %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' "$HOST" > ~/.ssh/config
 
       - name: Upload the configuration
+        if: steps.commit.outputs.skip != 'true'
         env:
           ENV_FILE: ${{ secrets.AREA_ENV_FILE }}
         run: |
@@ -88,27 +100,33 @@ jobs:
             | ssh "$TARGET" 'umask 077 && mkdir -p ~/.config/area && cat > ~/.config/area/.env'
 
       - name: Deploy, check, roll back on failure
+        if: steps.commit.outputs.skip != 'true'
         env:
           SHA: ${{ steps.commit.outputs.sha }}
         run: |
-          deploy() { ssh "$TARGET" "bash -s -- $1" < scripts/deploy.sh; }
-          previous=$(ssh "$TARGET" 'cat ~/.config/area/deployed 2>/dev/null || true')
+          # The rollback runs this commit's scripts, which deploy any version.
+          remote() { ssh "$TARGET" "bash -s -- $*" < scripts/deploy.sh; }
+          check() { scripts/deploy-check.sh "https://${HOST}" "$1"; }
 
-          if deploy "$SHA" && scripts/deploy-check.sh "https://${HOST}" "$SHA"; then
+          # Promoted only after the external check, so a rejected commit never
+          # becomes the recovery target.
+          last_good=$(remote --last-good)
+
+          if remote "$SHA" && check "$SHA"; then
+            remote --promote "$SHA"
             echo "Deployed and checked ${SHA}." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
           echo "::error::Deployment of ${SHA} failed its checks."
-          if [ -z "$previous" ] || [ "$previous" = "$SHA" ]; then
-            echo "::error::No earlier deployment to roll back to."
+          if [ -z "$last_good" ]; then
+            echo "::error::No earlier good deployment to roll back to."
             exit 1
           fi
-          echo "Rolling back to ${previous}"
-          # The rollback runs this commit's scripts, which deploy any version.
-          if deploy "$previous" && scripts/deploy-check.sh "https://${HOST}" "$previous"; then
-            echo "Rolled back to ${previous} after ${SHA} failed its checks." >> "$GITHUB_STEP_SUMMARY"
+          echo "Rolling back to ${last_good} with its configuration"
+          if remote --restore-config && remote "$last_good" && check "$last_good"; then
+            echo "Rolled back to ${last_good} after ${SHA} failed its checks." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::error::Rollback to ${previous} failed too: the product is down."
+            echo "::error::Rollback to ${last_good} failed too: the product is down."
           fi
           exit 1
