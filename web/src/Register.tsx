@@ -62,7 +62,7 @@ export default function Register({ apiBaseUrl }: { apiBaseUrl: string }) {
 
   if (step === 'done') {
     return (
-      <section aria-labelledby="register-title">
+      <section className="narrow" aria-labelledby="register-title">
         <h2 id="register-title" ref={title} tabIndex={-1}>
           {t('register.title')}
         </h2>
@@ -109,7 +109,7 @@ export default function Register({ apiBaseUrl }: { apiBaseUrl: string }) {
 
   if (step === 'confirm') {
     return (
-      <section aria-labelledby="register-title">
+      <section className="narrow" aria-labelledby="register-title">
         <h2 id="register-title" ref={title} tabIndex={-1}>
           {t('confirm.title')}
         </h2>
@@ -134,7 +134,7 @@ export default function Register({ apiBaseUrl }: { apiBaseUrl: string }) {
           <button type="submit" disabled={pending}>
             {pending ? t('confirm.submitting') : t('confirm.submit')}
           </button>{' '}
-          <button type="button" disabled={pending} onClick={() => setStep('register')}>
+          <button type="button" className="quiet" disabled={pending} onClick={() => setStep('register')}>
             {t('confirm.back')}
           </button>
         </form>
@@ -143,7 +143,7 @@ export default function Register({ apiBaseUrl }: { apiBaseUrl: string }) {
   }
 
   return (
-    <section aria-labelledby="register-title">
+    <section className="narrow" aria-labelledby="register-title">
       <h2 id="register-title" ref={title} tabIndex={-1}>
         {t('register.title')}
       </h2>
@@ -158,6 +158,7 @@ export default function Register({ apiBaseUrl }: { apiBaseUrl: string }) {
       <p>
         <button
           type="button"
+          className="quiet"
           onClick={() => {
             setSentTo(undefined)
             setStep('confirm')
