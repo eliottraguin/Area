@@ -54,7 +54,7 @@ test('registers, then confirms with the code and the same password', async () =>
 
   expect(await screen.findByRole('heading', { name: 'Confirm your account' })).toBeDefined()
   expect(screen.getByText(/ada@example\.test/)).toBeDefined()
-  // The title takes the focus in an effect, after the heading appears.
+  // The focus moves in an effect, which can run after the heading shows up.
   await waitFor(() => expect(document.activeElement?.textContent).toBe('Confirm your account'))
 
   type('Confirmation code', '038451')
