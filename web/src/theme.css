@@ -309,3 +309,139 @@ a.primary {
   text-decoration: none;
   background: var(--accent);
 }
+
+/* The editor reads from top to bottom: trigger, condition, then the branches. */
+main:has(.editor) {
+  max-width: 920px;
+}
+
+/* A fieldset is otherwise as wide as its longest line. */
+.editor fieldset {
+  min-width: 0;
+  background: var(--surface);
+}
+
+.editor select {
+  width: 100%;
+}
+
+.editor > .step,
+.editor > .condition,
+.editor > p,
+.editor > .branch {
+  max-width: 560px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.editor > .step,
+.editor > .condition,
+.editor > .branch {
+  margin-bottom: 0;
+}
+
+.connector {
+  width: 2px;
+  height: 24px;
+  margin: 0 auto;
+  background: var(--ink);
+}
+
+/* The line that splits in two, above the middle of each branch. */
+.fork {
+  height: 24px;
+  margin: 0 25%;
+  border: var(--rule);
+  border-bottom: 0;
+}
+
+.branches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+.branch-then > legend {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.branch-else > legend {
+  color: var(--ink);
+  border: var(--rule);
+}
+
+.editor .branches .branch:not(:has([data-step])) {
+  background: var(--soft);
+  border-style: dashed;
+}
+
+[data-step] {
+  margin-bottom: 16px;
+}
+
+[data-step] > .step {
+  margin-bottom: 8px;
+}
+
+button.order {
+  margin: 0 4px 8px 0;
+}
+
+[data-step] button.quiet {
+  margin-left: 8px;
+}
+
+button.add {
+  width: 100%;
+  border-style: dashed;
+}
+
+label.add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 16px;
+  border: 2px dashed var(--ink);
+  cursor: pointer;
+}
+
+summary {
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+button.value {
+  min-height: 44px;
+  margin: 0 8px 8px 0;
+  padding: 0 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--bg);
+  background: var(--ink);
+}
+
+.editor > button[type='submit'] {
+  display: block;
+  margin: 24px auto 0;
+}
+
+@media (max-width: 720px) {
+  .branches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Stacked branches hang from a single line. */
+  .fork {
+    width: 2px;
+    margin: 0 auto;
+    border-width: 0 0 0 2px;
+  }
+}

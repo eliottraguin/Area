@@ -69,7 +69,7 @@ export default function ReactionList({
   }
 
   return (
-    <fieldset ref={container}>
+    <fieldset ref={container} className={`branch branch-${prefix}`}>
       <legend>{legend}</legend>
       {nodes.map((node, index) => (
         <div key={node.id} data-step={node.id}>
@@ -85,6 +85,7 @@ export default function ReactionList({
           />
           <button
             type="button"
+            className="order"
             data-action="up"
             disabled={index === 0}
             onClick={() => move(index, -1)}
@@ -93,19 +94,20 @@ export default function ReactionList({
           </button>{' '}
           <button
             type="button"
+            className="order"
             data-action="down"
             disabled={index === nodes.length - 1}
             onClick={() => move(index, 1)}
           >
             {t('editor.moveDown', { id: node.id })}
           </button>{' '}
-          <button type="button" disabled={nodes.length <= minimum} onClick={() => remove(index)}>
+          <button type="button" className="quiet" disabled={nodes.length <= minimum} onClick={() => remove(index)}>
             {t('editor.remove', { id: node.id })}
           </button>
         </div>
       ))}
       <p>
-        <button type="button" data-action="add" onClick={add}>
+        <button type="button" className="add" data-action="add" onClick={add}>
           {t('editor.addReaction')}
         </button>
       </p>

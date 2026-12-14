@@ -34,7 +34,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
     onChange({ ...draft, values: { ...draft.values, [name]: value } })
 
   return (
-    <fieldset>
+    <fieldset className="step">
       <legend>{legend}</legend>
       <IssueList
         messages={issues.others(option?.capability.parameters.map(({ name }) => name) ?? [])}

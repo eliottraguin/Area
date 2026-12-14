@@ -19,6 +19,7 @@ export default function InsertValue({ field, values, onInsert }: Props) {
         <button
           key={reference}
           type="button"
+          className="value"
           aria-label={t('editor.insert', { reference, field })}
           onClick={() => onInsert(reference)}
         >
