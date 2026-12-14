@@ -64,6 +64,12 @@ export const fr: typeof en = {
     notSubscribed: 'Connectez les services utilisés par ce workflow avant de l’activer.',
   },
   editor: {
+    reactions: 'Réactions',
+    reactionNamed: 'Réaction {{id}}',
+    addReaction: 'Ajouter une réaction',
+    remove: 'Retirer {{id}}',
+    moveUp: 'Monter {{id}}',
+    moveDown: 'Descendre {{id}}',
     none: 'Aucune',
     condition: 'Condition',
     addCondition: 'Ajouter une condition',

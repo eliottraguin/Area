@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
@@ -49,7 +49,7 @@ async function fill() {
   await screen.findByLabelText('Name')
   type('Name', 'Mails to GitHub')
   type('Trigger', 'gmail/message.received')
-  type('Reaction', 'github/issue.create')
+  type('Reaction step1', 'github/issue.create')
   type('repository', 'ada/area-triage')
   type('title', 'A mail')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
@@ -97,7 +97,7 @@ test('puts a reaction behind a condition', async () => {
   fireEvent.click(screen.getByLabelText('Add a condition'))
   type(/^Value to test/, '{{ trigger.subject }}')
   type('Compared with', 'bug')
-  type('Reaction if true', 'github/issue.create')
+  type('Reaction then1', 'github/issue.create')
   type('repository', 'ada/area-triage')
   type('title', '{{ trigger.subject }}')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
@@ -120,4 +120,42 @@ test('puts a reaction behind a condition', async () => {
     ],
     else: [],
   })
+})
+
+test('adds, reorders and removes reactions and keeps the focus on them', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  const button = (name: string) => screen.getByRole('button', { name })
+  const select = (id: string) => screen.getByLabelText(`Reaction ${id}`)
+
+  fireEvent.click(button('Add a reaction'))
+  expect(document.activeElement).toBe(select('step2'))
+
+  type('Name', 'Two reactions')
+  type('Trigger', 'gmail/message.received')
+  for (const [id, title] of [['step1', 'first'], ['step2', 'second']]) {
+    type(`Reaction ${id}`, 'github/issue.create')
+    const step = within(select(id).closest('fieldset')!)
+    fireEvent.change(step.getByLabelText('repository'), { target: { value: 'ada/area' } })
+    fireEvent.change(step.getByLabelText('title'), { target: { value: title } })
+  }
+
+  fireEvent.click(button('Move step2 up'))
+  // step2 is now first: it cannot go further up.
+  expect(document.activeElement).toBe(button('Move step2 down'))
+  fireEvent.click(button('Save the workflow'))
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.reactions.map((node: { id: string }) => node.id)).toEqual(['step2', 'step1'])
+})
+
+test('moves the focus to a neighbour when a reaction is removed', async () => {
+  renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+
+  fireEvent.click(screen.getByRole('button', { name: 'Remove step1' }))
+  expect(document.activeElement).toBe(screen.getByLabelText('Reaction step2'))
+  // The last reaction of a workflow without a condition stays.
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove step2' }).disabled).toBe(true)
 })

@@ -2,12 +2,20 @@ import type { Schemas } from '@area/api-client'
 
 /** A trigger or a reaction being filled in: every value is the text typed. */
 export type NodeDraft = {
+  /** Kept when steps move: other steps refer to it. */
+  id: string
   /** `service/capability`, empty until one is chosen. */
   choice: string
   values: Record<string, string>
 }
 
-export const emptyNode: NodeDraft = { choice: '', values: {} }
+export const emptyNode = (id: string): NodeDraft => ({ id, choice: '', values: {} })
+
+/** A new step numbered after the ones of its list. */
+export function nextNode(prefix: string, nodes: NodeDraft[]) {
+  const last = Math.max(0, ...nodes.map((node) => Number(node.id.slice(prefix.length))))
+  return emptyNode(`${prefix}${last + 1}`)
+}
 
 export type Option = {
   choice: string
@@ -27,8 +35,12 @@ export function options(services: Schemas['Service'][], kind: 'actions' | 'react
   )
 }
 
+/** The nodes to send; one left without a choice is skipped. */
+export const toNodes = (drafts: NodeDraft[], choices: Option[]) =>
+  drafts.flatMap((draft) => toNode(draft, choices) ?? [])
+
 /** The node to send, with each value in the type its parameter declares. */
-export function toNode(id: string, draft: NodeDraft, choices: Option[]): Schemas['Node'] | undefined {
+export function toNode(draft: NodeDraft, choices: Option[]): Schemas['Node'] | undefined {
   const option = choices.find((item) => item.choice === draft.choice)
   if (!option) return undefined
   const parameters: Record<string, unknown> = {}
@@ -40,5 +52,5 @@ export function toNode(id: string, draft: NodeDraft, choices: Option[]): Schemas
     else if (type === 'boolean') parameters[name] = value === 'true'
     else parameters[name] = value
   }
-  return { id, service_id: option.service_id, capability_id: option.capability.id, parameters }
+  return { id: draft.id, service_id: option.service_id, capability_id: option.capability.id, parameters }
 }

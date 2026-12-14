@@ -6,7 +6,8 @@ import ConditionFields from './ConditionFields'
 import { emptyCondition, toCondition } from './conditionDraft'
 import Field from './Field'
 import NodeFields from './NodeFields'
-import { emptyNode, options, toNode } from './nodeDraft'
+import { emptyNode, options, toNode, toNodes } from './nodeDraft'
+import ReactionList from './ReactionList'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
@@ -67,19 +68,19 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
   const { pending, problem, submit } = useSubmit()
   const [error, setError] = useState<ApiError>()
   const [name, setName] = useState('')
-  const [trigger, setTrigger] = useState(emptyNode)
-  const [reaction, setReaction] = useState(emptyNode)
+  const [trigger, setTrigger] = useState(() => emptyNode('trigger'))
+  const [steps, setSteps] = useState(() => [emptyNode('step1')])
   const [condition, setCondition] = useState(emptyCondition)
   const actions = options(services, 'actions')
   const reactions = options(services, 'reactions')
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    const first = toNode('trigger', trigger, actions)
-    const step = toNode('step1', reaction, reactions)
+    const first = toNode(trigger, actions)
+    const chain = toNodes(steps, reactions)
     // With a condition, the workflow may hold all its reactions in the branches.
-    if (!first || (!step && !condition.enabled)) return
-    const body: Schemas['WorkflowDraft'] = { name, trigger: first, reactions: step ? [step] : [] }
+    if (!first || (chain.length === 0 && !condition.enabled)) return
+    const body: Schemas['WorkflowDraft'] = { name, trigger: first, reactions: chain }
     if (condition.enabled) body.condition = toCondition(condition, reactions)
     const saved = await submit(async () => {
       setError(undefined)
@@ -108,11 +109,14 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
         onChange={(event) => setName(event.target.value)}
       />
       <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={setTrigger} />
-      <NodeFields
-        legend={t('editor.reaction')}
+      <ReactionList
+        legend={t('editor.reactions')}
+        prefix="step"
         choices={reactions}
-        draft={reaction}
-        onChange={setReaction}
+        nodes={steps}
+        onChange={setSteps}
+        // With a condition, its branches may hold all the reactions.
+        minimum={condition.enabled ? 0 : 1}
         optional={condition.enabled}
       />
       <ConditionFields

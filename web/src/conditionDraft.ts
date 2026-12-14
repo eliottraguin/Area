@@ -1,5 +1,5 @@
 import type { Schemas } from '@area/api-client'
-import { emptyNode, toNode, type NodeDraft, type Option } from './nodeDraft'
+import { emptyNode, toNodes, type NodeDraft, type Option } from './nodeDraft'
 
 export const operators = [
   'equals',
@@ -15,8 +15,8 @@ export type ConditionDraft = {
   left: string
   operator: (typeof operators)[number]
   right: string
-  then: NodeDraft
-  otherwise: NodeDraft
+  then: NodeDraft[]
+  otherwise: NodeDraft[]
 }
 
 export const emptyCondition: ConditionDraft = {
@@ -24,22 +24,18 @@ export const emptyCondition: ConditionDraft = {
   left: '',
   operator: 'contains_word',
   right: '',
-  then: emptyNode,
-  otherwise: emptyNode,
+  then: [emptyNode('then1')],
+  otherwise: [],
 }
 
 export function toCondition(draft: ConditionDraft, choices: Option[]): Schemas['Condition'] {
-  const branch = (id: string, node: NodeDraft) => {
-    const built = toNode(id, node, choices)
-    return built ? [built] : []
-  }
   const { left, operator, right } = draft
   return {
     id: 'check',
     left,
     operator,
     right,
-    then: branch('then1', draft.then),
-    else: branch('else1', draft.otherwise),
+    then: toNodes(draft.then, choices),
+    else: toNodes(draft.otherwise, choices),
   }
 }

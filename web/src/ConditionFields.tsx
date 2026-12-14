@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { useTranslation } from '@area/i18n'
 import { operators, type ConditionDraft } from './conditionDraft'
 import Field from './Field'
-import NodeFields from './NodeFields'
+import ReactionList from './ReactionList'
 import type { Option } from './nodeDraft'
 
 type Props = {
@@ -65,18 +65,20 @@ export default function ConditionFields({ outputs, reactions, draft, onChange }:
             value={draft.right}
             onChange={(event) => set({ right: event.target.value })}
           />
-          <NodeFields
+          <ReactionList
             legend={t('editor.then')}
+            prefix="then"
             choices={reactions}
-            draft={draft.then}
+            nodes={draft.then}
             onChange={(then) => set({ then })}
+            minimum={1}
           />
-          <NodeFields
+          <ReactionList
             legend={t('editor.otherwise')}
+            prefix="else"
             choices={reactions}
-            draft={draft.otherwise}
+            nodes={draft.otherwise}
             onChange={(otherwise) => set({ otherwise })}
-            optional
           />
         </fieldset>
       )}

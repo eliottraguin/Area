@@ -62,6 +62,12 @@ export const en = {
     notSubscribed: 'Connect the services this workflow uses before enabling it.',
   },
   editor: {
+    reactions: 'Reactions',
+    reactionNamed: 'Reaction {{id}}',
+    addReaction: 'Add a reaction',
+    remove: 'Remove {{id}}',
+    moveUp: 'Move {{id}} up',
+    moveDown: 'Move {{id}} down',
     none: 'None',
     condition: 'Condition',
     addCondition: 'Add a condition',

@@ -31,7 +31,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional 
           required={!optional}
           value={draft.choice}
           // Another capability has other parameters.
-          onChange={(event) => onChange({ choice: event.target.value, values: {} })}
+          onChange={(event) => onChange({ ...draft, choice: event.target.value, values: {} })}
         >
           <option value="">{t(optional ? 'editor.none' : 'editor.choose')}</option>
           {choices.map((item) => (
