@@ -22,6 +22,9 @@
 # Configuration: ~/.config/area/.env (mode 600), written by the workflow from
 # the AREA_ENV_FILE secret, or by hand. AREA_IMAGE_TAG is set here.
 set -euo pipefail
+# Name the command that stopped the script: quiet commands such as
+# `git fetch -q` can fail without printing anything.
+trap 'echo "deploy.sh: line $LINENO failed (exit $?): $BASH_COMMAND" >&2' ERR
 
 state="$HOME/.config/area"
 env_file="$state/.env"
