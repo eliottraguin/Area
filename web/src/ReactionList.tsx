@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from '@area/i18n'
 import NodeFields from './NodeFields'
 import { nextNode, type NodeDraft, type Option } from './nodeDraft'
 import { outputsOf, type Value } from './values'
+import { IssuesContext } from './workflowIssues'
+import './reactions.css'
 
 type Props = {
   legend: string
@@ -34,6 +37,24 @@ export default function ReactionList({
   const container = useRef<HTMLFieldSetElement>(null)
   // What to focus once the list has changed, best first.
   const [wanted, setWanted] = useState<string[]>()
+  // One step is open at a time. A step with something to correct stays open too.
+  const [selected, setSelected] = useState<string | undefined>(nodes[0]?.id)
+  const [incomplete, setIncomplete] = useState<string[]>([])
+  const issues = useContext(IssuesContext)
+  const isOpen = (id: string) =>
+    id === selected || incomplete.includes(id) || issues.some((issue) => issue.node_id === id)
+
+  function choose(id?: string) {
+    setSelected(id)
+    setIncomplete([])
+  }
+
+  function summary({ id, choice, values }: NodeDraft) {
+    const chosen = choices.find((item) => item.choice === choice)?.label
+    return [t('editor.reactionNamed', { id }), chosen, ...Object.values(values)]
+      .filter(Boolean)
+      .join(' · ')
+  }
 
   useEffect(() => {
     if (!wanted) return
@@ -49,6 +70,7 @@ export default function ReactionList({
   function add() {
     const node = nextNode(prefix, nodes)
     onChange([...nodes, node])
+    choose(node.id)
     setWanted([select(node.id)])
   }
 
@@ -65,6 +87,7 @@ export default function ReactionList({
     const next = nodes.filter((_, position) => position !== index)
     onChange(next)
     const neighbour = next[index] ?? next[index - 1]
+    choose(neighbour?.id)
     setWanted([neighbour ? select(neighbour.id) : '[data-action="add"]'])
   }
 
@@ -72,38 +95,60 @@ export default function ReactionList({
     <fieldset ref={container} className={`branch branch-${prefix}`}>
       <legend>{legend}</legend>
       {nodes.map((node, index) => (
-        <div key={node.id} data-step={node.id}>
-          <NodeFields
-            legend={t('editor.reactionNamed', { id: node.id })}
-            choices={choices}
-            draft={node}
-            onChange={(changed) =>
-              onChange(nodes.map((item) => (item.id === node.id ? changed : item)))
-            }
-            optional={optional}
-            values={[...values, ...outputsOf(nodes.slice(0, index), choices)]}
-          />
-          <button
-            type="button"
-            className="order"
-            data-action="up"
-            disabled={index === 0}
-            onClick={() => move(index, -1)}
-          >
-            {t('editor.moveUp', { id: node.id })}
-          </button>{' '}
-          <button
-            type="button"
-            className="order"
-            data-action="down"
-            disabled={index === nodes.length - 1}
-            onClick={() => move(index, 1)}
-          >
-            {t('editor.moveDown', { id: node.id })}
-          </button>{' '}
-          <button type="button" className="quiet" disabled={nodes.length <= minimum} onClick={() => remove(index)}>
-            {t('editor.remove', { id: node.id })}
-          </button>
+        <div
+          key={node.id}
+          data-step={node.id}
+          className={isOpen(node.id) ? 'open' : undefined}
+          // The browser cannot point at a field it does not show: open the step
+          // before it tries.
+          onInvalidCapture={() => flushSync(() => setIncomplete((ids) => [...ids, node.id]))}
+        >
+          {!isOpen(node.id) && (
+            <button
+              type="button"
+              className="summary"
+              aria-expanded={false}
+              onClick={() => {
+                choose(node.id)
+                setWanted([select(node.id)])
+              }}
+            >
+              {summary(node)}
+            </button>
+          )}
+          <div hidden={!isOpen(node.id)}>
+            <NodeFields
+              legend={t('editor.reactionNamed', { id: node.id })}
+              choices={choices}
+              draft={node}
+              onChange={(changed) =>
+                onChange(nodes.map((item) => (item.id === node.id ? changed : item)))
+              }
+              optional={optional}
+              values={[...values, ...outputsOf(nodes.slice(0, index), choices)]}
+            />
+            <button
+              type="button"
+              className="order"
+              data-action="up"
+              disabled={index === 0}
+              onClick={() => move(index, -1)}
+            >
+              {t('editor.moveUp', { id: node.id })}
+            </button>{' '}
+            <button
+              type="button"
+              className="order"
+              data-action="down"
+              disabled={index === nodes.length - 1}
+              onClick={() => move(index, 1)}
+            >
+              {t('editor.moveDown', { id: node.id })}
+            </button>{' '}
+            <button type="button" className="quiet" disabled={nodes.length <= minimum} onClick={() => remove(index)}>
+              {t('editor.remove', { id: node.id })}
+            </button>
+          </div>
         </div>
       ))}
       <p>
