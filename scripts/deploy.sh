@@ -68,7 +68,9 @@ checkout="${AREA_CHECKOUT:-$HOME/area}"
 [ -d "$checkout/.git" ] || git clone -q "$repo_url" "$checkout"
 
 cd "$checkout"
-git fetch -q --tags origin
+# CI moves the android-latest tag on every build of main: without --force the
+# fetch fails, and -q hides why.
+git fetch -q --tags --force origin
 git checkout -q --detach "$sha"
 [ -f compose.prod.yaml ] || {
 	echo "$sha predates compose.prod.yaml: only later commits can be deployed" >&2
