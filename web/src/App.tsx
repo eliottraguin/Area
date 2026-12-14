@@ -38,17 +38,19 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
             </>
           )}
         </nav>
-        {session && (
-          <p className="session">
-            <span>
-              {t('session.signedInAs', { email: session.account.email })}
-            </span>
-            <button type="button" onClick={signOut}>
-              {t('session.signOut')}
-            </button>
-          </p>
-        )}
-        <LanguageSwitch />
+        <div className="tools">
+          {session && (
+            <p className="session">
+              <span>
+                {t('session.signedInAs', { email: session.account.email })}
+              </span>
+              <button type="button" onClick={signOut}>
+                {t('session.signOut')}
+              </button>
+            </p>
+          )}
+          <LanguageSwitch />
+        </div>
       </header>
       <main>
         <Routes>
