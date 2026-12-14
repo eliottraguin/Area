@@ -1,0 +1,8 @@
+/* In ink: the theme has no colour per service. */
+.service-icon {
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 8px;
+  vertical-align: -0.15em;
+  fill: currentColor;
+}

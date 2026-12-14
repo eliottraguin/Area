@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from '@area/i18n'
 import NodeFields from './NodeFields'
+import ServiceIcon from './ServiceIcon'
 import { nextNode, type NodeDraft, type Option } from './nodeDraft'
 import { outputsOf, type Value } from './values'
 import { IssuesContext } from './workflowIssues'
@@ -113,6 +114,7 @@ export default function ReactionList({
                 setWanted([select(node.id)])
               }}
             >
+              <ServiceIcon id={node.choice.split('/')[0]} />
               {summary(node)}
             </button>
           )}

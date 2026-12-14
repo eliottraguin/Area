@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import ServiceConnection from './ServiceConnection'
+import ServiceIcon from './ServiceIcon'
 import { useApi } from './useApi'
 import { useSubscriptions, type Subscription } from './useSubscriptions'
 
@@ -61,7 +62,10 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
       {services?.length === 0 && <p role="status">{t('services.empty')}</p>}
       {services?.map((service) => (
           <article key={service.id}>
-            <h3>{service.name}</h3>
+            <h3>
+              <ServiceIcon id={service.id} />
+              {service.name}
+            </h3>
             <p>{service.description}</p>
             {subscribed && (
               <>
