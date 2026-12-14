@@ -538,7 +538,8 @@ export interface components {
             /** @example {{ mail.subject }} */
             left: string;
             /**
-             * @description Text comparisons ignore case
+             * @description `contains_word` ignores case. `equals`, `not_equals` and `contains`
+             *     are case-sensitive. `greater_than` and `less_than` compare numbers.
              * @enum {string}
              */
             operator: "equals" | "not_equals" | "contains" | "contains_word" | "greater_than" | "less_than";
