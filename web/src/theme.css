@@ -32,6 +32,84 @@ body {
   margin: 0;
 }
 
+/* Header */
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 12px 24px;
+  border-bottom: var(--rule);
+}
+
+.app-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  text-transform: lowercase;
+}
+
+.app-header h1::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+}
+
+.app-header h1::after {
+  content: '.' / '';
+  margin-left: -8px;
+}
+
+.app-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.app-header nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-header nav a[aria-current='page'] {
+  color: var(--bg);
+  background: var(--ink);
+}
+
+.session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.session span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Pushed to the right, with the language after it. */
+.session,
+.app-header nav + label {
+  margin-left: auto;
+}
+
+.session + label {
+  margin-left: 0;
+}
+
 main {
   padding: 32px 16px 64px;
   max-width: 760px;
