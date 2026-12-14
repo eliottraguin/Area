@@ -2,42 +2,41 @@ package github
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/eliottraguin/area/server/connectors/internal/effects"
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 type issueAttempts struct{ pool *pgxpool.Pool }
 
-// reserve prevents repeating an external write whose outcome is unknown.
+func (a issueAttempts) store() effects.Store {
+	return effects.New(a.pool, "github_issue_attempts", "github_rate_limit_windows")
+}
+
 func (a issueAttempts) reserve(ctx context.Context, run, node string) error {
-	var expired bool
-	err := a.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM github_rate_limit_windows
-		WHERE run_id=$1 AND node_key=$2 AND started_at + interval '1 hour' <= clock_timestamp())`, run, node).Scan(&expired)
-	if err != nil {
-		return err
-	}
-	if expired {
-		return &engine.NodeError{Code: "rate_limit_timeout", Message: "GitHub rate limit exceeds the one-hour retry window", Permanent: true}
-	}
-	tag, err := a.pool.Exec(ctx, `INSERT INTO github_issue_attempts(run_id,node_key)
-		VALUES ($1,$2) ON CONFLICT DO NOTHING`, run, node)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
+	err := a.store().Reserve(ctx, run, node)
+	switch {
+	case errors.Is(err, effects.ErrAlreadyAttempted):
 		return uncertainIssue()
+	case errors.Is(err, effects.ErrWindowExpired):
+		return rateLimitTimeout()
+	default:
+		return err
 	}
-	return nil
+}
+
+func rateLimitTimeout() *engine.NodeError {
+	return &engine.NodeError{Code: "rate_limit_timeout", Message: "GitHub rate limit exceeds the one-hour retry window", Permanent: true}
 }
 
 func (a issueAttempts) release(ctx context.Context, run, node string) error {
-	_, err := a.pool.Exec(ctx, `DELETE FROM github_issue_attempts WHERE run_id=$1 AND node_key=$2`, run, node)
-	return err
+	return a.store().Release(ctx, run, node)
 }
 
 // rateLimited records the first explicit refusal and releases the reservation
@@ -68,26 +67,12 @@ func (a issueAttempts) rateLimited(ctx context.Context, run, node string, header
 	if delay < time.Second {
 		delay = time.Second
 	}
-	tx, err := a.pool.Begin(ctx)
+	err := a.store().RateLimited(ctx, run, node, delay)
+	if errors.Is(err, effects.ErrWindowExpired) {
+		return rateLimitTimeout()
+	}
 	if err != nil {
 		return err
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	var started, now time.Time
-	err = tx.QueryRow(ctx, `INSERT INTO github_rate_limit_windows (run_id,node_key)
-		VALUES ($1,$2) ON CONFLICT (run_id,node_key) DO UPDATE SET node_key=EXCLUDED.node_key
-		RETURNING started_at,clock_timestamp()`, run, node).Scan(&started, &now)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM github_issue_attempts WHERE run_id=$1 AND node_key=$2`, run, node); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	if now.Add(delay).After(started.Add(time.Hour)) {
-		return &engine.NodeError{Code: "rate_limit_timeout", Message: "GitHub rate limit exceeds the one-hour retry window", Permanent: true}
 	}
 	return &engine.NodeError{Code: "rate_limited", Message: "GitHub rate limit reached", RetryAfter: delay}
 }
