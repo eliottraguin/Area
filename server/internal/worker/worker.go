@@ -22,8 +22,17 @@ import (
 	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
-// DefaultMaxWorkers bounds the jobs executed concurrently by one process.
+// DefaultMaxWorkers is the number of runs one process executes at a time when
+// none is configured.
 const DefaultMaxWorkers = 10
+
+// jobTimeout bounds one attempt of a job. The run worker replaces it with its
+// own longer limit.
+const jobTimeout = time.Minute
+
+// rescueAfter is how long a job stays running before River considers its
+// worker dead. River never rescues a job younger than its own timeout.
+const rescueAfter = 5 * time.Minute
 
 // stopTimeout is how long running jobs get to finish on shutdown before
 // their contexts are cancelled.
@@ -47,18 +56,19 @@ func (w *noopWorker) Work(_ context.Context, job *river.Job[NoopArgs]) error {
 }
 
 // NewClient returns a River client that works the default queue with the
-// registered jobs, over the runtime role's pool.
-func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error, runs engine.Config, pollers hooks.Pollers) (*river.Client[pgx.Tx], error) {
+// registered jobs, over the runtime role's pool. maxWorkers is the number of
+// jobs of that queue executed at a time, and must be positive.
+func NewClient(pool *pgxpool.Pool, logger *slog.Logger, key [32]byte, send func(context.Context, string, string, time.Time) error, runs engine.Config, pollers hooks.Pollers, maxWorkers int) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &noopWorker{logger: logger})
 	river.AddWorker(workers, engine.NewRunWorker(pool, logger, runs))
 	river.AddWorker(workers, &confirmationWorker{pool: pool, key: key, send: send})
 	config := &river.Config{
-		JobTimeout:           time.Minute,
-		RescueStuckJobsAfter: 5 * time.Minute,
+		JobTimeout:           jobTimeout,
+		RescueStuckJobsAfter: rescueAfter,
 		Logger:               logger,
 		Queues: map[string]river.QueueConfig{
-			river.QueueDefault: {MaxWorkers: DefaultMaxWorkers},
+			river.QueueDefault: {MaxWorkers: maxWorkers},
 			confirmationQueue:  {MaxWorkers: 2},
 		},
 		Workers: workers,

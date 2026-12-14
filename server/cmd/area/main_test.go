@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/eliottraguin/area/server/internal/worker"
+)
 
 func TestHealthURL(t *testing.T) {
 	cases := map[string]string{
@@ -41,6 +45,19 @@ func TestContainerHealthy(t *testing.T) {
 		err := containerHealthy(c.status, []byte(c.body))
 		if (err == nil) != c.healthy {
 			t.Errorf("%s: containerHealthy = %v, want healthy %v", c.name, err, c.healthy)
+		}
+	}
+}
+
+func TestWorkerConcurrency(t *testing.T) {
+	for value, want := range map[string]int{"": worker.DefaultMaxWorkers, "1": 1, "100": 100} {
+		if got, err := workerConcurrency(value); err != nil || got != want {
+			t.Errorf("workerConcurrency(%q) = %d, %v, want %d", value, got, err, want)
+		}
+	}
+	for _, value := range []string{"0", "-1", "101", "ten"} {
+		if _, err := workerConcurrency(value); err == nil {
+			t.Errorf("workerConcurrency(%q) accepted", value)
 		}
 	}
 }

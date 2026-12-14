@@ -192,7 +192,11 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	client, err := worker.NewClient(pool, logger, key, mailer.Send, runs.Config, runs.Pollers)
+	maxWorkers, err := workerConcurrency(os.Getenv("AREA_WORKER_CONCURRENCY"))
+	if err != nil {
+		return err
+	}
+	client, err := worker.NewClient(pool, logger, key, mailer.Send, runs.Config, runs.Pollers, maxWorkers)
 	if err != nil {
 		return err
 	}
@@ -219,7 +223,7 @@ func runWorker(ctx context.Context, logger *slog.Logger) error {
 	}()
 	go worker.Heartbeat(ctx, pool, logger, worker.HeartbeatInterval)
 	go worker.PollHeartbeat(ctx, pool, logger, worker.HeartbeatInterval, runs.Pollers)
-	logger.Info("worker started", "max_workers", worker.DefaultMaxWorkers)
+	logger.Info("worker started", "max_workers", maxWorkers)
 	runErr := worker.Run(ctx, client)
 	cancel()
 	return errors.Join(runErr, <-healthErr)
@@ -258,6 +262,22 @@ func serve(ctx context.Context, logger *slog.Logger, name string, handler http.H
 		return err
 	}
 	return nil
+}
+
+// maxWorkerConcurrency keeps a mistyped value from flooding the database and
+// the providers.
+const maxWorkerConcurrency = 100
+
+// workerConcurrency reads how many runs the worker executes at a time.
+func workerConcurrency(value string) (int, error) {
+	if value == "" {
+		return worker.DefaultMaxWorkers, nil
+	}
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 || n > maxWorkerConcurrency {
+		return 0, fmt.Errorf("AREA_WORKER_CONCURRENCY must be a number from 1 to %d", maxWorkerConcurrency)
+	}
+	return n, nil
 }
 
 func confirmationKey(value string) ([32]byte, error) {

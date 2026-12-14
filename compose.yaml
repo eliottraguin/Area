@@ -107,6 +107,7 @@ services:
       <<: *oauth
       # Health endpoint for `area healthcheck`; never published.
       AREA_HTTP_ADDR: :8081
+      AREA_WORKER_CONCURRENCY: ${AREA_WORKER_CONCURRENCY:-10}
       AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
       # This public fallback is for the local Mailpit stack only.
       AREA_CONFIRMATION_KEY: ${AREA_CONFIRMATION_KEY:-QVJFQSBwdWJsaWMgQ29tcG9zZSBmaXh0dXJlIG9ubHk=}

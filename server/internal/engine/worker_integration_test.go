@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,6 +38,14 @@ type harness struct {
 // its reactions to connector.
 func newHarness(t *testing.T, connector engine.Connector) harness {
 	t.Helper()
+	h := newStoppedHarness(t)
+	h.start(t, connector, worker.DefaultMaxWorkers)
+	return h
+}
+
+// newStoppedHarness saves the bug workflow, enabled, with no worker running.
+func newStoppedHarness(t *testing.T) harness {
+	t.Helper()
 	ctx := context.Background()
 	_, runtimeURL := dbtest.New(t)
 	pool, err := database.Open(ctx, runtimeURL)
@@ -65,25 +74,38 @@ func newHarness(t *testing.T, connector engine.Connector) harness {
 		t.Fatal(err)
 	}
 
-	h.client, err = worker.NewClient(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), [32]byte{1},
+	return h
+}
+
+// start runs a worker until the returned function, or the end of the test,
+// stops it.
+func (h *harness) start(t *testing.T, connector engine.Connector, maxWorkers int) func() {
+	t.Helper()
+	services, err := connectors.Catalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.client, err = worker.NewClient(h.pool, slog.New(slog.NewTextHandler(io.Discard, nil)), [32]byte{1},
 		func(context.Context, string, string, time.Time) error { return nil },
-		engine.Config{Services: services, Connector: connector}, nil)
+		engine.Config{Services: services, Connector: connector}, nil, maxWorkers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	events, unsubscribe := h.client.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
 	h.events = events
-	runCtx, stop := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- worker.Run(runCtx, h.client) }()
-	t.Cleanup(func() {
-		stop()
+	client := h.client
+	go func() { done <- worker.Run(runCtx, client) }()
+	stop := sync.OnceFunc(func() {
+		cancel()
 		if err := <-done; err != nil {
 			t.Errorf("worker: %v", err)
 		}
 		unsubscribe()
 	})
-	return h
+	t.Cleanup(stop)
+	return stop
 }
 
 func (h harness) scalar(t *testing.T, query string, args ...any) string {
