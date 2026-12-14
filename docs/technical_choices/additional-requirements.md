@@ -1,55 +1,124 @@
 # AREA Additional Requirements and Delivery Plan
 
+Written at the Plan milestone and updated at the MVP milestone on 2026-12-14.
+
 ## Selected catalogue features
 
-The four-person team selected **11 features worth 21 points** across Engineering (11), Systems (6) and Security (4). The minimum for the final milestone is 8 points. The MVP requires observable progress on at least **7 points** from the selection. The plan targets delivery of features worth **5 points**, plus observable progress on **ENG-ASYNC (3)** and **ENG-RETRY (2)**, for **10 points covered by evidence**. A feature counts as complete at the final milestone when all its acceptance criteria are observable. The selection can be revised once at the MVP milestone. [Architecture overview and sources](architecture-choice.md)
+The four-person team selected **16 features worth 32 points** across Engineering (11), Systems (9), Artificial intelligence (7) and Security (5). The minimum for the final milestone is 8 points. A feature counts as complete when all its acceptance criteria are observable. The Plan selected 11 features worth 21 points; the team used its one revision at the MVP milestone to add five features worth 11 points ([revision of the selection](#revision-of-the-selection-at-the-mvp-milestone)). The selection is now frozen. [Architecture overview and sources](architecture-choice.md)
 
-Ownership below is proposed by role. Assign a named owner and agree on reviewers for each feature.
+Owners are the ones the team agreed on for the final milestone on 2026-12-14.
 
-| Feature | Points | Learning objective and proposed owner | Acceptance evidence | Target milestone |
-| --- | ---: | --- | --- | --- |
-| SYS-SECRETS | 1 | Secret lifecycle management · Delivery | Start from a fresh clone using `.env.example`, scan the full history with Gitleaks and verify that logs redact secrets. | MVP |
-| ENG-ADR | 1 | Record architectural decisions from experiments · Backend | At least three substantive ADRs, including one about the workflow engine, covering alternatives and consequences. | MVP |
-| SYS-HEALTH | 1 | Bounded health checks and diagnosis · Delivery | `/health` reports PostgreSQL, OIDC and worker/hooks separately within one second, including when PostgreSQL is down. | MVP |
-| SYS-RELEASE | 2 | Traceable releases and rollback · Delivery | Publish the API and web images by SHA, check `/version` and `/health`, roll back automatically on failure, and attach an installable APK to the release. | MVP |
-| ENG-ASYNC | 3 | Durable asynchronous execution · Backend | Stop the worker, accept runs after commit, restart the worker and confirm the runs complete. Document capacity and timeouts. | MVP progress, final delivery |
-| ENG-RETRY | 2 | Recovery and control of external effects · Backend | Force an error, measure retry delays, verify checkpoints and check for duplicate effects. Replay a run after attempts are exhausted. | MVP progress, final delivery |
-| SEC-CRYPTO | 2 | Authenticated encryption and key rotation · Persistence | Verify ciphertext in a database dump and confirm logs contain no tokens. Test key rotation and rejection of altered ciphertext. | Final |
-| SYS-BACKUP | 2 | Encrypted backups, restoration and recovery point objective · Persistence | Restore a dump stored outside the database container after test data loss. Verify the data and how restored jobs are handled. | Final |
-| SEC-GDPR | 2 | Retention and consistent deletion · Persistence | Export and delete an account. Verify access revocation, run data purging and the documented expiry of old backups. | Final |
-| ENG-ADMIN | 2 | Role-based access, auditing and administration UI · Frontend with Backend | Verify that a non-admin is refused, disable a user and a service, and verify an audit record that contains no tokens. | Final |
-| ENG-TEMPLATES | 3 | Portability, format versioning and atomic imports · Frontend with Backend | Export and reimport a template. Alter the file or remove a required subscription and verify that no partial workflow is created. | Final |
+| Feature | Points | Learning objective | Owner | Acceptance evidence | Target |
+| --- | ---: | --- | --- | --- | --- |
+| SYS-SECRETS | 1 | Secret lifecycle management | TomGatin ([#33](https://github.com/eliottraguin/Area/issues/33)) | Start from a fresh clone using `.env.example`, scan the full history with Gitleaks and verify that logs redact secrets. | MVP |
+| ENG-ADR | 1 | Record architectural decisions from experiments | Dimitri-Collineau ([#35](https://github.com/eliottraguin/Area/issues/35)) | At least three substantive ADRs, including one about the workflow engine, covering alternatives and consequences. | MVP |
+| SYS-HEALTH | 1 | Bounded health checks and diagnosis | TomGatin ([#34](https://github.com/eliottraguin/Area/issues/34)) | `/health` reports PostgreSQL, the authentication providers and the worker separately within one second, including when PostgreSQL is down. | MVP |
+| SYS-RELEASE | 2 | Traceable releases and rollback | TomGatin ([#41](https://github.com/eliottraguin/Area/issues/41)) | Publish the API and web images by SHA, check `/version` and `/health`, roll back automatically on failure, and attach an installable APK to the release. | MVP |
+| ENG-ASYNC | 3 | Durable asynchronous execution | Dimitri-Collineau ([#46](https://github.com/eliottraguin/Area/issues/46)) | Stop the worker, accept runs after commit, restart the worker and confirm the runs complete. Document capacity and timeouts. | MVP progress, final delivery |
+| ENG-RETRY | 2 | Recovery and control of external effects | Alexis-Clemot ([#47](https://github.com/eliottraguin/Area/issues/47)) | Force an error, measure retry delays, verify checkpoints and check for duplicate effects. Replay a run after attempts are exhausted. | MVP progress, final delivery |
+| SEC-DEPS | 1 | Visible and actionable dependency vulnerabilities | TomGatin ([#112](https://github.com/eliottraguin/Area/issues/112)) | Show a contribution blocked by a known vulnerable dependency, open the current report and explain its most severe finding. | Added at MVP, final delivery |
+| SEC-CRYPTO | 2 | Authenticated encryption and key rotation | eliottraguin ([#48](https://github.com/eliottraguin/Area/issues/48)) | Verify ciphertext in a database dump and confirm logs contain no tokens. Test key rotation and rejection of altered ciphertext. | Final |
+| SYS-BACKUP | 2 | Encrypted backups and restoration | TomGatin ([#52](https://github.com/eliottraguin/Area/issues/52)) | Restore a dump stored outside the database container after test data loss. Verify the data and how restored jobs are handled. | Final |
+| SEC-GDPR | 2 | Retention and consistent deletion | Alexis-Clemot ([#55](https://github.com/eliottraguin/Area/issues/55)) | Export and delete an account. Verify access revocation, run data purging and the documented expiry of old backups. | Final |
+| ENG-ADMIN | 2 | Role-based access, auditing and administration UI | Alexis-Clemot ([#53](https://github.com/eliottraguin/Area/issues/53)) | Verify that a non-admin is refused, disable a user and a service, and verify an audit record that contains no tokens. Open a run from the administration area through its SYS-OBS record. | Final |
+| ENG-TEMPLATES | 3 | Portability, format versioning and atomic imports | Dimitri-Collineau ([#54](https://github.com/eliottraguin/Area/issues/54)) | Export and reimport a template. Alter the file or remove a required subscription and verify that no partial workflow is created. | Final |
+| SYS-OBS | 3 | Execution records, metrics and dashboards | TomGatin ([#113](https://github.com/eliottraguin/Area/issues/113)) | Inspect one run node by node, fail to edit a finished run, scrape the metrics, open the provisioned dashboard and find the AREA that fails most from the web client. | Added at MVP, final delivery |
+| AI-NODE | 3 | Provider-independent model use with bounded cost | Dimitri-Collineau ([#114](https://github.com/eliottraguin/Area/issues/114)) | Run the same workflow twice offline and compare, preview a request without sending it, serve repeated work from cache and reach each cost limit. | Added at MVP, final delivery |
+| AI-REVIEW | 2 | Durable human approval inside a workflow | Dimitri-Collineau ([#115](https://github.com/eliottraguin/Area/issues/115)) | Restart the API with a pending review, then approve an edited value, reject, and let a one-minute review expire, in separate runs. | Added at MVP, final delivery |
+| AI-MULTIMODAL | 2 | Non-text payloads in the workflow data model | eliottraguin ([#116](https://github.com/eliottraguin/Area/issues/116)) | Extract text from an image twice offline and compare, consume it in a later node, and refuse an oversized and an unsupported file. | Added at MVP, final delivery |
 
-SEC-AUTH, SEC-DEPS, SEC-SSRF, ENG-EXT, SYS-OBS, AI-NODE, AI-REVIEW and SYS-K8S are optional extensions outside the 21-point selection.
+SEC-AUTH, SEC-SSRF, SEC-THREAT, ENG-EXT, SYS-K8S, AI-EVAL, AI-GUARD and AI-PROMPT are not selected.
+
+## Revision of the selection at the MVP milestone
+
+The subject allows one revision of the selection, at the MVP milestone. The team used it on 2026-12-14 to **add** SEC-DEPS, SYS-OBS, AI-NODE, AI-REVIEW and AI-MULTIMODAL. No feature was removed.
+
+| Added feature | Points | Evidence behind the change | Cost and consequences |
+| --- | ---: | --- | --- |
+| SEC-DEPS | 1 | It was built for the MVP as part of the CI: `govulncheck`, `pnpm audit` and Trivy run on every contribution and every day ([dependency scanning](../security/dependency-scanning.md)), and the daily scan has passed since 2026-12-06. The threshold has already blocked a contribution ([#95](https://github.com/eliottraguin/Area/pull/95), fixed by [#96](https://github.com/eliottraguin/Area/pull/96)). Selecting it turns work already done into points. | Small: write the security evidence note and keep the accepted-findings table current. |
+| SYS-OBS | 3 | The engine already persists each run and the output of each node (`runs`, `run_checkpoints`). ENG-ADMIN, ENG-RETRY and AI-REVIEW all need someone to read a run after it happened; today that requires the database. | Two more containers (Prometheus, Grafana), a metrics endpoint and a web statistics view. Node inputs must be added to the records, and finished runs must become immutable. Its record retention is the one SEC-GDPR enforces. |
+| AI-NODE | 3 | The MVP workflow turns a Gmail bug report into a GitHub issue and a Slack message ([MVP workflow](../workflow/bug-report-mvp.md)). The text it copies is the raw email; a summary and a draft reply are the improvement the use case asks for. | A provider interface with a deterministic implementation, a result cache, a dry run, quotas and a real provider key managed as a secret (SYS-SECRETS). |
+| AI-REVIEW | 2 | A drafted reply should not reach a reporter unchecked. The checkpoints that ENG-RETRY uses to resume a run are also what a suspended run needs to resume after approval. | New run states (waiting, rejected, expired), a review table, a scheduled expiry job, a web review page and a read-only list on Android, which is the least advanced client. |
+| AI-MULTIMODAL | 2 | Bug reports often carry a screenshot of the error, which the MVP workflow ignores. | The Gmail trigger must expose attachments; the data model must say how binary payloads are carried; size, duration and format limits. Its deterministic implementation is shared with AI-NODE, as the subject allows. |
+
+Why add rather than swap: every feature of the Plan already has an owner and an issue, and none proved much harder than estimated at the MVP. The added features reuse what the MVP built (the CI, the run checkpoints, the MVP workflow) instead of opening new areas of the product. The team also wanted to cover the Artificial intelligence domain, which the Plan selection left out.
+
+What it costs:
+
+- **Volume.** 30 of the 32 points remain to complete in five weeks (2026-12-14 to 2027-01-17), against 19 with the Plan selection. An unfinished feature counts for nothing: the order below protects the features others depend on first.
+- **Load per member.** The remaining points are uneven: Dimitri-Collineau holds 11, TomGatin 9, Alexis-Clemot 6 and eliottraguin 4. eliottraguin also carries the six connector issues needed for the common base (Trello, Google Drive, Google Calendar and the new Gmail, GitHub and Slack components) and OIDC sign-in. The weekly meeting checks this balance and moves work before a member falls behind.
+- **New dependencies between features.** ENG-ADMIN must link to SYS-OBS records instead of showing its own copy of the runs. AI-REVIEW resumes runs through the checkpoints of ENG-RETRY. AI-NODE and AI-MULTIMODAL share one provider interface and one deterministic implementation. SYS-OBS records fall under the retention and deletion rules of SEC-GDPR, and their history must survive the backups of SYS-BACKUP.
+- **Common base first.** The added features do not replace the open common base work (OIDC, the Android client, the web editor, the remaining services). If the schedule slips, that work comes first, because the product is evaluated on the less complete client.
+
+## Progress at the MVP milestone
+
+The MVP requires observable progress on at least one third of the selected points: 7 of the 21 points of the Plan selection, or 11 of the 32 points of the revised one. Seven features worth 11 points have something to observe. Two of them, worth 2 points, meet their criteria. The four other added features have not started.
+
+| Feature | Points | State on 2026-12-14 | What is missing |
+| --- | ---: | --- | --- |
+| ENG-ADR | 1 | Met: five accepted [records](../adr/), one on the workflow engine | Every member must be able to defend a rejected option |
+| SYS-HEALTH | 1 | Met: [health checks](../guides/health.md), with failures injected in CI. The deployed server reports the Gmail and GitHub providers | No OIDC provider to report, since OIDC sign-in does not exist |
+| SYS-SECRETS | 1 | In progress: full-history secret scan in CI, `.env.example`, secrets passed by environment | A search of every service log over a full workflow run |
+| SYS-RELEASE | 2 | In progress: images tagged by commit, [automatic deployment with rollback](../guides/deployment.md), release workflow with APK | A demonstrated rollback, and a release recent enough to redeploy (`v0.1.0` cannot be) |
+| ENG-ASYNC | 3 | In progress: separate worker, River queue, documented timeouts | Worker capacity set by configuration, and the outage test |
+| ENG-RETRY | 2 | In progress: 4 attempts, checkpoints, reserved writes on GitHub and Slack | Configurable policy, a view of exhausted runs and their replay |
+| SEC-DEPS | 1 | In progress: `govulncheck`, `pnpm audit` and Trivy on every contribution and every day, [threshold and accepted findings documented](../security/dependency-scanning.md) | The security evidence note, and an explanation of the most severe open finding. The block is already in the history: [#95](https://github.com/eliottraguin/Area/pull/95) failed on the Go standard library and a high CVE in the `area-web` image, fixed by [#96](https://github.com/eliottraguin/Area/pull/96) |
+
+## Changes since the Plan milestone
+
+The project started on 2026-11-23. Planned dates are the target dates of the project board; actual dates are merge dates.
+
+| Work | Planned | Actual |
+| --- | --- | --- |
+| API contract and schema ([#21](https://github.com/eliottraguin/Area/issues/21), [#22](https://github.com/eliottraguin/Area/issues/22)) | 12-02 | 12-07 |
+| Hook events and run jobs ([#29](https://github.com/eliottraguin/Area/issues/29)) | 12-07 | 12-09 |
+| Delegated OAuth2 ([#32](https://github.com/eliottraguin/Area/issues/32)) | 12-07 | 12-10 |
+| Engine and health ([#38](https://github.com/eliottraguin/Area/issues/38), [#34](https://github.com/eliottraguin/Area/issues/34)) | 12-09 | 12-11 |
+| GitHub and Slack connectors ([#36](https://github.com/eliottraguin/Area/issues/36), [#37](https://github.com/eliottraguin/Area/issues/37)) | 12-09 | 12-13 and 12-14 |
+| Web accounts and subscriptions ([#39](https://github.com/eliottraguin/Area/issues/39)) | 12-09 | 12-14, without OIDC |
+| Automated deployment ([#41](https://github.com/eliottraguin/Area/issues/41)) | 12-14 | 12-14 |
+| Web workflow editor ([#40](https://github.com/eliottraguin/Area/issues/40)) | 12-09 | in review |
+| OIDC sign-in ([#31](https://github.com/eliottraguin/Area/issues/31)) | 12-07 | not started |
+| Secret proof ([#33](https://github.com/eliottraguin/Area/issues/33)) | 12-09 | open |
+| Real end-to-end run ([#73](https://github.com/eliottraguin/Area/issues/73), [#42](https://github.com/eliottraguin/Area/issues/42)) | 12-09 | open |
+| Android sign-in and monitoring ([#43](https://github.com/eliottraguin/Area/issues/43)) | 12-14 | open |
+
+| What changed | Why | Cost |
+| --- | --- | --- |
+| The idempotency key is not sent to GitHub or Slack. AREA reserves each write in PostgreSQL and stops on an uncertain outcome. | These two writes are not safe to repeat after a lost response. | A user has to check the provider by hand in that case, and ENG-RETRY still needs a replay. |
+| Grants are encrypted from the first connector, not after the MVP. | No token had to be stored in clear while SEC-CRYPTO was pending. | Less left for SEC-CRYPTO: key rotation, tamper demonstration and evidence. |
+| Deployment is done with Compose and our own scripts, as planned, on one OVH VPS. | It stays within Docker Compose. | We maintain the rollback ourselves. |
+| The demonstrable workflow is created through the API, not the web editor. | The editor was still in review at the milestone. | The MVP demonstration is longer to run, and the web client is behind the server. |
+| Android did not go beyond the version and catalogue screens. | Its work was scheduled after the web and server flow. | Sign-in, server address, workflow list and history all remain for the final milestone. |
+| Five features worth 11 points added to the selection: SEC-DEPS, SYS-OBS, AI-NODE, AI-REVIEW and AI-MULTIMODAL. ENG-RETRY moves to Alexis-Clemot; SEC-CRYPTO, SEC-GDPR and ENG-ADMIN get owners. | SEC-DEPS was already running in CI, and the other four extend what the MVP built. See [the revision](#revision-of-the-selection-at-the-mvp-milestone). | 30 points left to complete instead of 19, and new dependencies between features. |
+
+Remaining work before the final milestone, besides the open features: OIDC sign-in, the Android client, the web editor, two more services and five more Actions and REActions, a second component for Gmail and Slack, a trigger for GitHub `issue.opened`, and workflow deletion.
 
 ## Integration and delivery
 
-The monorepo contains `server/`, `web/`, `mobile/`, shared packages, `deploy/` and `docs/`. A contract change can ship alongside both clients. The planned GitHub Actions pipeline runs lint, tests, contract checks, builds and secret scanning on each contribution. On `main`, publish `area-server` and `area-web` to GHCR by commit SHA. The VPS pulls the images, applies migrations and checks version and health. The deployment script restores the previous images if the checks fail. Each release links the images and changelog and includes the Expo/Gradle APK. [Backend and API contract](backend-choice.md) · [Frontend and APK](frontend-choice.md) · [Deployment alternatives](#78-edge-and-deployment-on-the-vps)
+The monorepo contains `server/`, `web/`, `mobile/`, shared packages, `deploy/` and `docs/`. A contract change can ship alongside both clients. The GitHub Actions pipeline runs lint, tests, contract checks, builds and secret scanning on each contribution. On `main`, publish `area-server` and `area-web` to GHCR by commit SHA. The VPS pulls the images, applies migrations and checks version and health. The deployment script restores the previous images if the checks fail ([deployment guide](../guides/deployment.md)). Each release links the images and changelog and includes the Expo/Gradle APK. [Backend and API contract](backend-choice.md) · [Frontend and APK](frontend-choice.md) · [Deployment alternatives](#78-edge-and-deployment-on-the-vps)
 
 ## Implementation schedule
 
-The schedule and proposed owners are subject to team confirmation. The final product requires at least **five services**, with at least half requiring OAuth2 authorisation, and **ten Actions and REActions in total**. The workflow engine must support a meaningful workflow with at least four reaction nodes.
+The final product requires at least **five services**, with at least half requiring OAuth2 authorisation, and **ten Actions and REActions in total**. The workflow engine must support a meaningful workflow with at least four reaction nodes.
 
-| When | Verifiable outcome | Proposed owner | Dependencies |
+| When | Verifiable outcome | Owner | Dependencies |
 | --- | --- | --- | --- |
-| Week 1 · Plan | Complete the three technology reports, record existing evidence, assign tasks and confirm tools. | Team | Project specification, stack report, ADRs and prototypes. |
-| Weeks 1–2 | Mount the Chi route, serve the OpenAPI description and check a valid response, an error and an intentional mismatch. | Backend | Agreement on the contract location and first endpoints. |
-| Weeks 1–2 | Start PostgreSQL and apply migrations. Verify that a run and its job are inserted atomically. | Persistence with Backend | Compose version, schema and the `migrate` role. |
-| Weeks 1–2 | Set up GitHub Actions, secret scanning and the local APK build pipeline. | Delivery | Repository and registry access, Node/JDK/Android SDK environment. |
-| Weeks 2–3 | Connect web creation, the catalogue, hooks, worker and run status for a useful workflow with one trigger, at least two reactions and a condition. | Backend and Frontend | API contract, storage, test accounts and workflow scenario. |
-| Weeks 3–4 | Install the APK and integrate the initial Android flow once the web and backend flow works. Test sign-in and workflow monitoring against a configured server. | Frontend with Delivery | Available API and installable APK. An Expo development build is needed for the native OIDC redirect test. |
-| Week 4 · MVP | Deploy with Compose, verify the four MVP delivery targets and progress on ENG-ASYNC/ENG-RETRY, and update the plan based on results. | Team | End-to-end workflow, CI, worker, health and version checks. |
-| After MVP | Deliver SEC-CRYPTO before SYS-BACKUP, then align restore and retention with SEC-GDPR. | Persistence | Connections module, schema, key rotation and restore environment. |
-| After MVP | Complete the common flows, connector catalogue, ENG-ASYNC, ENG-RETRY, ENG-ADMIN and ENG-TEMPLATES. | Backend and Frontend | Execution model, access rules, contracts and test accounts. |
-| Final | Verify the common features and all 11 selected features. Complete the accessibility audit for both clients, README, HOWTOCONTRIBUTE, updated plan and post-mortem. | Team | Tests, installable release and acceptance evidence. |
+| By 2026-12-21 | Finish SYS-SECRETS, SYS-RELEASE and SEC-DEPS, whose remaining work is demonstration and evidence. | TomGatin | A release recent enough to redeploy; the SEC-DEPS evidence note. |
+| By 2027-01-03 | Make finished runs immutable and record node inputs (SYS-OBS), then add the configurable retry policy and dead letter view (ENG-RETRY). | TomGatin, Alexis-Clemot | `runs` and `run_checkpoints`; AI-REVIEW and ENG-ADMIN build on both. |
+| By 2027-01-03 | Add the provider interface and its deterministic implementation (AI-NODE), shared with AI-MULTIMODAL. | Dimitri-Collineau, eliottraguin | Agreement on the interface before either node is written. |
+| After MVP | Deliver SEC-CRYPTO before SYS-BACKUP, then align restore and retention with SEC-GDPR and SYS-OBS. | eliottraguin, TomGatin, Alexis-Clemot | Connections module, schema, key rotation and restore environment. |
+| After MVP | Complete the common flows, connector catalogue, ENG-ASYNC, ENG-ADMIN and ENG-TEMPLATES. | Backend and Frontend | Execution model, access rules, contracts and test accounts. |
+| By 2027-01-14 | Deliver AI-REVIEW, AI-MULTIMODAL, the SYS-OBS dashboard and web views, and the ENG-ADMIN links to run records. | Dimitri-Collineau, eliottraguin, TomGatin, Alexis-Clemot | Run states, Gmail attachments, the Android workflow screens for the review list. |
+| Final | Verify the common features and all 16 selected features. Complete the accessibility audit for both clients, README, HOWTOCONTRIBUTE, updated plan and post-mortem. | Team | Tests, installable release and acceptance evidence. |
 
 ## Project tracking and architecture records
 
-Git and GitHub Actions are documented in the repository and stack report. The team still needs to confirm the tracking method, task board, owners and dates. GitHub Issues and Projects are proposed for milestone tracking, with an owner, dependencies and acceptance checks on each issue. Confirm the external providers and accounts needed for integration tests.
-
-Keep the Go and PostgreSQL ADRs and assign unused numbers to the planned ADRs for the modular monolith, River and the workflow engine.
+The team works in Kanban on a GitHub project board, one issue per task ([project management](../project-management.md)). Architecture decisions are recorded in [`docs/adr/`](../adr/).
 
 ## Appendix: Detailed acceptance criteria and deployment decisions
+
+This appendix is the design as written at the Plan milestone, plus [section 6.3](#63-added-at-the-mvp-milestone) for the features added at the MVP milestone. Where the product differs, [the changes above](#changes-since-the-plan-milestone) prevail.
 
 The acceptance criteria below weigh the most on the architecture:
 
@@ -66,6 +135,11 @@ The acceptance criteria below weigh the most on the architecture:
 | ENG-TEMPLATES | Final | When an import fails because a subscription is missing or the file was tampered with, "**nothing is created**". |
 | ENG-RETRY | Final | Bounded retries with growing delays that "do not require a broker" and "never require ENG-ASYNC". No duplicate side effect during a retry. Exhausted work goes to a **dead letter store**, from which an operator can replay a run once the cause is removed. The policy is configuration. |
 | SEC-CRYPTO | Final | Third-party tokens are encrypted with an **authenticated cipher**; the key lives "outside the source, the repository and the database". Key rotation is documented. A token altered by one byte is detected and refused. |
+| SEC-DEPS | Final | A "stated severity threshold **blocks** contributions", shown in the automation history or provoked live. Accepted findings "record rationale and compensating measures". |
+| SYS-OBS | Final | "Finished runs are **never rewritten**." Metrics use a format "a monitoring tool of the market reads without adaptation". "The history, the metrics and the web views read **one single store** of execution records." |
+| AI-NODE | Final | Model access sits behind an abstraction with a real and a **deterministic** implementation, switched by configuration. "Repeated identical work is served without a second outbound call." A key path to an undeclared key is refused when the workflow is saved. |
+| AI-REVIEW | Final | "A suspended run **survives a restart** of the application server." A rejected review is "distinguishable from failed". An unanswered review reaches the configured terminal state after a delay the evaluator sets to one minute. |
+| AI-MULTIMODAL | Final | The extracted text is "published through the ordinary key path mechanism". "The documented representation of payloads that are not text **matches the data model**." An unsupported format ends the run "without bringing the chain down". |
 
 ## 6. Impact on each feature
 
@@ -91,6 +165,16 @@ The "A2 design" column describes what we will build. The "A4 cost" column descri
 | **SEC-GDPR** (2) | Export: the privacy module reads every table through the other modules' ports and writes one JSON file. Deletion: one transaction with `ON DELETE CASCADE` (POC: 0 partial users), plus a River job **inserted in the same transaction** that revokes third-party tokens (RFC 7009 where the provider supports it; local destruction otherwise, documented per provider) and retries if the provider is down. Retention: a River periodic job deletes runs older than N days. Backups: deleted data disappears when the backup rotates (stated delay = backup retention). | A saga across 5 or more services; the POC shows partial deletion without an outbox, and the outbox has to be written for every service. |
 | **ENG-ADMIN** (2) | An admin module in the same API with a role middleware. Sessions are opaque and stored in the database, so disabling a user deletes their sessions and takes effect immediately (a long-lived stateless JWT would stay valid). Disabling a service sets a flag that the hooks and the engine read from the same database, so it also takes effect immediately. Admin DTOs never include tokens, and only the connections module can decrypt them. The audit row is inserted in the same transaction as the change, so no change can exist without its audit. | The "disabled" state must be propagated to every service (events plus local caches), and audit consistency must be maintained across services. |
 | **ENG-TEMPLATES** (3) | Export: a versioned JSON file (`schema_version`) signed with HMAC-SHA256 (server key), with no credentials. Import: the workflows module validates the structure against a JSON Schema, then asks the catalog port (do the node types and keys exist?) and the connections port (is each service subscribed? if not, its name is reported). Everything happens in one transaction, so nothing is created on any error. | A distributed transaction across workflows, connections and catalog, with compensation to guarantee "nothing is created". |
+
+### 6.3 Added at the MVP milestone
+
+| Feature | A2 design (retained) | A4 additional cost |
+| --- | --- | --- |
+| **SEC-DEPS** (1) | Already running, as described in [dependency scanning](../security/dependency-scanning.md): `govulncheck` on `server/` blocks any vulnerability reachable from our code, `pnpm audit` blocks high and critical findings across `web/`, `mobile/` and `packages/`, and Trivy blocks fixable high and critical findings in `area-server` and `area-web` before they are published. The same jobs run every day on `main` and open an issue labelled `security` when they fail; Dependabot alerts complete them. Accepted findings go in both the documented table and the tool's ignore list, with an expiry date. The block is in the automation history: [#95](https://github.com/eliottraguin/Area/pull/95) failed on five Go standard library vulnerabilities and a high CVE in the `area-web` image, fixed by [#96](https://github.com/eliottraguin/Area/pull/96). Remaining: the security evidence note. | One scan per service and per image, with the same tools. |
+| **SYS-OBS** (3) | **One store**: the `runs` and `run_checkpoints` tables the engine already writes. Each run keeps a snapshot of the workflow name and owner, so the record still names its AREA and user; each checkpoint stores the node's resolved inputs next to its output, through the same redaction as the logs (SYS-SECRETS), so no token reaches a record. **Immutability** is enforced by PostgreSQL, not only by the code: a trigger refuses any `UPDATE` of a run in a final status and of its checkpoints. A run can only be deleted whole, by the retention job or account deletion (SEC-GDPR). Today runs are deleted with their workflow (`ON DELETE CASCADE`); the snapshot lets the history keep them until retention removes them. **Metrics**: `GET /metrics` on `api`, in the Prometheus text format, reachable on the internal network only. A collector computes run count, failures and a duration histogram from the same tables at scrape time, so metrics survive restarts and never disagree with the history. A `prometheus` container scrapes it, and a `grafana` container starts with its data source and dashboard provisioned from files in `deploy/`, its admin password coming from the environment. **Web**: a statistics page for a chosen period (run count, failure rate, AREA with the most failures) and a page per run, both reading the same tables; ENG-ADMIN links to these pages. | Each service exports its own metrics, and following one run across services requires distributed tracing. |
+| **AI-NODE** (3) | An `ai` module exposes one interface for model access. Two implementations: a real provider, and a deterministic one that derives its answer from the input alone, so a run is reproducible with nothing leaving the machine. `AI_PROVIDER` selects one, and the provider key is a secret like the others. Two use cases with declared shapes: summarize a bug report (input: text; output: `summary`) and draft a reply (input: the summary; output: `draft`). Output keys are declared per node instance and checked by the existing key-path validation when the workflow is saved. A cache table keyed by a hash of the provider, model, instructions and input serves repeated work without a call. A dry-run endpoint returns the exact request a node would send, without sending it. Maximum input size, call timeout and a daily quota per user are configuration; reaching one fails the node with an error that names the limit, shown in the run history. | A separate AI service adds a network hop and its own quota store; the abstraction stays the same. |
+| **AI-REVIEW** (2) | A `review` node makes no model call. When the engine reaches it, it writes a `reviews` row (run, node, proposed value, deadline) and sets the run to a new `waiting_review` status in the same transaction, then ends the River job: no later node runs, and the state, held in PostgreSQL, survives a restart of `api` or `worker`. Approval, on the web only, stores the approved or edited value as the node's checkpoint output and enqueues a job that resumes the run after its last checkpoint, as an ENG-RETRY replay does, so later nodes read the edited value through the ordinary key path. Rejection ends the run as `rejected`, a status distinct from `failed`. A River job scheduled at the deadline applies the node's configured terminal state if the review is still pending; the delay is node configuration and accepts one minute. Android lists pending reviews without acting on them. SYS-OBS treats a waiting run as unfinished. | The suspended state and the resume message cross service boundaries, and one service must own the deadline scheduler. |
+| **AI-MULTIMODAL** (2) | The Gmail trigger publishes attachment references, not bytes: identifier, media type, size and name. Binary content never enters the JSON stored with runs and checkpoints. An `extract_text` node fetches the image from Gmail when it runs, keeps it in memory only and publishes `text` through the ordinary key path; only that text is stored, in the checkpoint, under the run retention. It uses the AI-NODE interface: the real provider reads the image, and the shared deterministic implementation returns text derived from the image bytes, identical for identical input. Maximum size (checked on the metadata, before download) and processing time are configuration. A media type outside the allow list is refused at the node with a reason naming it; the run ends `failed` like any node error, and other runs are unaffected. | Binary payloads travel between services or through shared storage, which then needs its own retention. |
 
 ### 7.8 Edge and deployment on the VPS
 
@@ -122,18 +206,13 @@ The Android build container uses compatible versions of Node.js, the JDK and the
 
 If release-please creates the version tags, it needs a dedicated token: a tag pushed with the default `GITHUB_TOKEN` does not trigger the release workflow.
 
-### Optional catalogue extensions
+### Catalogue features not selected
 
-These features are suggestions, not commitments. We already have D = 21 against a minimum of 8, and the subject counts an unfinished feature for nothing. They are most useful as replacements if a selected feature turns out much harder than estimated.
+At the Plan milestone this table listed cheap extensions as possible replacements. At the MVP milestone, SEC-DEPS, SYS-OBS, AI-NODE and AI-REVIEW from it were selected, with AI-MULTIMODAL ([section 6.3](#63-added-at-the-mvp-milestone)). The selection is now frozen; the features below stay outside it.
 
 | Feature | Cat. | Why it is cheap here | Remaining work |
 | --- | --- | --- | --- |
 | **SEC-AUTH** | 2 | The common base already has a single-use server-side `state`, PKCE on both clients and an exact redirect allow list (see the [backend design](backend-choice.md)). | Rate limits on registration and login (`go-chi/httprate`, client IP from the header Caddy sets, `429` with `Retry-After`, no permanent lockout), limited attempts logged with address and time but never the password, two documented attack indicators, the same demonstrations on mobile (development build), and a security evidence note. |
 | **ENG-EXT** | 2 | The connector registry and ports in the [backend design](backend-choice.md#73-internal-structure-modules-and-ports) already describe a common interface; `about.json` is generated from the registry. HOWTOCONTRIBUTE is mandatory anyway. | Make sure the last connector's commit touches only its package and its registration; Verify the extension process by adding a minimal node. |
-| **SEC-DEPS** | 1 | The CI already exists for SYS-RELEASE. | `govulncheck` (reports only vulnerabilities reachable from our code) on `server/`, `osv-scanner` or `npm audit` on `web/` and `mobile/`, Trivy on the images, a severity threshold, and accepted-findings records. |
 | SEC-SSRF | 2 | Hooks and REActions can share an outbound HTTP policy. | Apply destination checks to connector traffic, including DNS resolution and redirects. |
-| SYS-OBS | 3 | Run records already exist in the engine, and ENG-ADMIN would link to them. | Prometheus metrics, a provisioned Grafana dashboard (two more containers), web views. Not cheap. |
-| AI-NODE / AI-REVIEW | 3 / 2 | PostgreSQL holds the execution state across restarts. | Add a provider interface and persist suspended runs for review. |
 | SYS-K8S | 3 | The API and worker already deploy from the same image in separate roles. | Add Kubernetes manifests and shared rate-limit state if running multiple API replicas with rate limiting. |
-
-SEC-DEPS and SEC-AUTH have the best value for the effort: SEC-DEPS reuses the CI, and most of SEC-AUTH is already common base work.
