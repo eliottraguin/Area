@@ -52,6 +52,7 @@ export const fr: typeof en = {
     label: 'Langue',
   },
   workflows: {
+    edit: 'Modifier {{name}}',
     create: 'Créer un workflow',
     title: 'Workflows',
     loading: 'Chargement des workflows…',
@@ -64,6 +65,8 @@ export const fr: typeof en = {
     notSubscribed: 'Connectez les services utilisés par ce workflow avant de l’activer.',
   },
   editor: {
+    editTitle: 'Modifier le workflow',
+    unsupported: 'Ce workflow utilise une étape que le serveur ne propose plus. Il ne peut pas être modifié ici.',
     errors: {
       required: 'Cette valeur est obligatoire.',
       too_long: 'Cette valeur est trop longue.',

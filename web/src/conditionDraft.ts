@@ -12,6 +12,7 @@ export const operators = [
 
 export type ConditionDraft = {
   enabled: boolean
+  id: string
   left: string
   operator: (typeof operators)[number]
   right: string
@@ -21,6 +22,7 @@ export type ConditionDraft = {
 
 export const emptyCondition: ConditionDraft = {
   enabled: false,
+  id: 'check',
   left: '',
   operator: 'contains_word',
   right: '',
@@ -31,7 +33,7 @@ export const emptyCondition: ConditionDraft = {
 export function toCondition(draft: ConditionDraft, choices: Option[]): Schemas['Condition'] {
   const { left, operator, right } = draft
   return {
-    id: 'check',
+    id: draft.id,
     left,
     operator,
     right,

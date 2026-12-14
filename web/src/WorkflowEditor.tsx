@@ -1,24 +1,58 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
-import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
+import { Link, useNavigate, useParams } from 'react-router'
+import {
+  createApiClient,
+  toResult,
+  type ApiError,
+  type ApiResult,
+  type Schemas,
+} from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import ConditionFields from './ConditionFields'
-import { emptyCondition, toCondition } from './conditionDraft'
 import Field from './Field'
 import IssueList from './IssueList'
 import NodeFields from './NodeFields'
-import { emptyNode, options, toNode, toNodes } from './nodeDraft'
+import { options, type Option } from './nodeDraft'
 import ReactionList from './ReactionList'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
 import { outputsOf } from './values'
+import { fromWorkflow, newWorkflow, toBody, type FormDraft } from './workflowDraft'
 import { IssuesContext, issuesOf, useIssues } from './workflowIssues'
 
+/** Creates a workflow, or edits the one named in the address. */
 export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
   const { session } = useSession()
-  const { result, retry } = useApi(
+  const { workflowId } = useParams()
+
+  return (
+    <section aria-labelledby="editor-title">
+      <h2 id="editor-title">{t(workflowId ? 'editor.editTitle' : 'editor.title')}</h2>
+      {session ? (
+        <Editor
+          key={workflowId ?? ''}
+          apiBaseUrl={apiBaseUrl}
+          token={session.token}
+          workflowId={workflowId}
+        />
+      ) : (
+        <p>
+          <Link to="/login">{t('subscriptions.signIn')}</Link> {t('editor.signInReason')}
+        </p>
+      )}
+    </section>
+  )
+}
+
+type EditorProps = { apiBaseUrl: string; token: string; workflowId?: string }
+
+/** Loads the catalogue, and the workflow to edit, before showing the form. */
+function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
+  const { t } = useTranslation()
+  const { expire } = useSession()
+  const catalogue = useApi(
     useCallback(
       (signal: AbortSignal) =>
         toResult(createApiClient(apiBaseUrl).GET('/services', { signal }), {
@@ -34,46 +68,86 @@ export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
       [apiBaseUrl],
     ),
   )
+  const saved = useApi(
+    useCallback(
+      async (signal: AbortSignal): Promise<ApiResult<Schemas['Workflow'] | null>> => {
+        if (!workflowId) return { ok: true, data: null }
+        return toResult(
+          createApiClient(apiBaseUrl).GET('/workflows/{workflow_id}', {
+            params: { path: { workflow_id: workflowId } },
+            headers: { Authorization: `Bearer ${token}` },
+            signal,
+          }),
+          {
+            isValid: (data) =>
+              typeof data.name === 'string' &&
+              typeof data.trigger?.parameters === 'object' &&
+              Array.isArray(data.reactions),
+          },
+        )
+      },
+      [apiBaseUrl, token, workflowId],
+    ),
+  )
+  const failed = [catalogue.result, saved.result].find((result) => result && !result.ok)
+  const refused =
+    failed && !failed.ok && failed.error.kind === 'http' && failed.error.status === 401
+  useEffect(() => {
+    if (refused) expire()
+  }, [refused, expire])
 
-  return (
-    <section aria-labelledby="editor-title">
-      <h2 id="editor-title">{t('editor.title')}</h2>
-      {!session ? (
-        <p>
-          <Link to="/login">{t('subscriptions.signIn')}</Link> {t('editor.signInReason')}
+  if (failed && !failed.ok) {
+    return (
+      <>
+        <p role="alert">
+          {failed.error.kind === 'http'
+            ? t('errors.http', { status: failed.error.status })
+            : t(`errors.${failed.error.kind}`)}
         </p>
-      ) : !result ? (
-        <p role="status">{t('services.loading')}</p>
-      ) : !result.ok ? (
-        <>
-          <p role="alert">
-            {result.error.kind === 'http'
-              ? t('errors.http', { status: result.error.status })
-              : t(`errors.${result.error.kind}`)}
-          </p>
-          <button type="button" onClick={retry}>
-            {t('services.retry')}
-          </button>
-        </>
-      ) : (
-        <Form apiBaseUrl={apiBaseUrl} token={session.token} services={result.data.services} />
-      )}
-    </section>
+        <button
+          type="button"
+          onClick={() => {
+            catalogue.retry()
+            saved.retry()
+          }}
+        >
+          {t('services.retry')}
+        </button>
+      </>
+    )
+  }
+  if (!catalogue.result?.ok || !saved.result?.ok) {
+    return <p role="status">{t(workflowId ? 'workflows.loading' : 'services.loading')}</p>
+  }
+
+  const actions = options(catalogue.result.data.services, 'actions')
+  const reactions = options(catalogue.result.data.services, 'reactions')
+  const workflow = saved.result.data
+  const initial = workflow ? fromWorkflow(workflow, actions, reactions) : newWorkflow()
+  if (!initial) return <p role="alert">{t('editor.unsupported')}</p>
+  return (
+    <Form
+      apiBaseUrl={apiBaseUrl}
+      token={token}
+      workflowId={workflowId}
+      initial={initial}
+      actions={actions}
+      reactions={reactions}
+    />
   )
 }
 
-type FormProps = { apiBaseUrl: string; token: string; services: Schemas['Service'][] }
+type FormProps = EditorProps & { initial: FormDraft; actions: Option[]; reactions: Option[] }
 
-function Form({ apiBaseUrl, token, services }: FormProps) {
+function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: FormProps) {
   const { t } = useTranslation()
   const { expire } = useSession()
   const navigate = useNavigate()
   const { pending, problem, submit } = useSubmit()
   const [error, setError] = useState<ApiError>()
-  const [name, setName] = useState('')
-  const [trigger, setTrigger] = useState(() => emptyNode('trigger'))
-  const [steps, setSteps] = useState(() => [emptyNode('step1')])
-  const [condition, setCondition] = useState(emptyCondition)
+  const [draft, setDraft] = useState(initial)
+  const { name, trigger, steps, condition } = draft
+  const set = (change: Partial<FormDraft>) => setDraft((current) => ({ ...current, ...change }))
   const issues = issuesOf(error)
   const form = useRef<HTMLFormElement>(null)
   // A refused save brings the reader to the first thing to correct.
@@ -81,24 +155,23 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
     if (issuesOf(error).length === 0) return
     form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-issue]')?.focus()
   }, [error])
-  const actions = options(services, 'actions')
-  const reactions = options(services, 'reactions')
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    const first = toNode(trigger, actions)
-    const chain = toNodes(steps, reactions)
-    // With a condition, the workflow may hold all its reactions in the branches.
-    if (!first || (chain.length === 0 && !condition.enabled)) return
-    const body: Schemas['WorkflowDraft'] = { name, trigger: first, reactions: chain }
-    if (condition.enabled) body.condition = toCondition(condition, reactions)
+    const body = toBody(draft, actions, reactions)
+    if (!body) return
     const saved = await submit(async () => {
       setError(undefined)
+      const client = createApiClient(apiBaseUrl)
+      const headers = { Authorization: `Bearer ${token}` }
       const result = await toResult(
-        createApiClient(apiBaseUrl).POST('/workflows', {
-          body,
-          headers: { Authorization: `Bearer ${token}` },
-        }),
+        workflowId
+          ? client.PUT('/workflows/{workflow_id}', {
+              params: { path: { workflow_id: workflowId } },
+              body,
+              headers,
+            })
+          : client.POST('/workflows', { body, headers }),
       )
       if (!result.ok) {
         setError(result.error)
@@ -112,14 +185,14 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
   return (
     <IssuesContext value={issues}>
       <form ref={form} onSubmit={save} aria-busy={pending}>
-        <WorkflowName value={name} onChange={setName} />
-        <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={setTrigger} />
+        <WorkflowName value={name} onChange={(name) => set({ name })} />
+        <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={(trigger) => set({ trigger })} />
         <ReactionList
           legend={t('editor.reactions')}
           prefix="step"
           choices={reactions}
           nodes={steps}
-          onChange={setSteps}
+          onChange={(steps) => set({ steps })}
           // With a condition, its branches may hold all the reactions.
           minimum={condition.enabled ? 0 : 1}
           optional={condition.enabled}
@@ -129,7 +202,7 @@ function Form({ apiBaseUrl, token, services }: FormProps) {
           values={[...outputsOf([trigger], actions), ...outputsOf(steps, reactions)]}
           reactions={reactions}
           draft={condition}
-          onChange={setCondition}
+          onChange={(condition) => set({ condition })}
         />
         {problem && <p role="alert">{failure()}</p>}
         <button type="submit" disabled={pending}>

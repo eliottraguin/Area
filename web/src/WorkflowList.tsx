@@ -128,6 +128,9 @@ function WorkflowCard({ workflow, apiBaseUrl, token, onChanged }: CardProps) {
     <article>
       <h3>{name}</h3>
       <p>{enabled ? t('workflows.enabled') : t('workflows.disabled')}</p>
+      <p>
+        <Link to={`/workflows/${id}`}>{t('workflows.edit', { name })}</Link>
+      </p>
       <button type="button" disabled={pending} onClick={toggle}>
         {t(enabled ? 'workflows.disable' : 'workflows.enable', { name })}
       </button>

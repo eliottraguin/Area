@@ -21,7 +21,7 @@ type Props = {
 export default function ConditionFields({ values, reactions, draft, onChange }: Props) {
   const { t } = useTranslation()
   const operatorId = useId()
-  const issues = useIssues('check')
+  const issues = useIssues(draft.id)
   const set = (change: Partial<ConditionDraft>) => onChange({ ...draft, ...change })
   const append = (text: string, reference: string) => (text ? `${text} ${reference}` : reference)
 

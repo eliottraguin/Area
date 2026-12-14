@@ -50,6 +50,7 @@ export const en = {
     label: 'Language',
   },
   workflows: {
+    edit: 'Edit {{name}}',
     create: 'Create a workflow',
     title: 'Workflows',
     loading: 'Loading the workflows…',
@@ -62,6 +63,8 @@ export const en = {
     notSubscribed: 'Connect the services this workflow uses before enabling it.',
   },
   editor: {
+    editTitle: 'Edit the workflow',
+    unsupported: 'This workflow uses a step that the server no longer offers. It cannot be edited here.',
     errors: {
       required: 'This value is required.',
       too_long: 'This value is too long.',

@@ -54,6 +54,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows" element={<WorkflowList apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} />} />
           <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />

@@ -13,7 +13,9 @@ export const emptyNode = (id: string): NodeDraft => ({ id, choice: '', values: {
 
 /** A new step numbered after the ones of its list. */
 export function nextNode(prefix: string, nodes: NodeDraft[]) {
-  const last = Math.max(0, ...nodes.map((node) => Number(node.id.slice(prefix.length))))
+  // A workflow saved elsewhere may name its steps otherwise.
+  const numbered = new RegExp(`^${prefix}(\\d+)$`)
+  const last = Math.max(0, ...nodes.map((node) => Number(numbered.exec(node.id)?.[1] ?? 0)))
   return emptyNode(`${prefix}${last + 1}`)
 }
 

@@ -203,3 +203,71 @@ test('shows each refusal at its field and goes to the first one', async () => {
   expect(document.activeElement).toBe(screen.getByLabelText('Name'))
   expect(screen.getByLabelText<HTMLInputElement>('title').value).toBe('A mail')
 })
+
+const saved = {
+  id: '0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38',
+  name: 'Bug mails',
+  enabled: true,
+  trigger: { id: 'mail', service_id: 'gmail', capability_id: 'message.received', parameters: {} },
+  reactions: [],
+  condition: {
+    id: 'is_bug',
+    left: '{{ mail.subject }}',
+    operator: 'contains',
+    right: 'bug',
+    then: [
+      {
+        id: 'issue',
+        service_id: 'github',
+        capability_id: 'issue.create',
+        parameters: { repository: 'ada/area', title: '{{ mail.subject }}' },
+      },
+    ],
+    else: [],
+  },
+}
+
+function renderSaved(workflow: object) {
+  const requests: Request[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (request: Request) => {
+      if (new URL(request.url).pathname === '/services') return Response.json(catalogue)
+      requests.push(request)
+      return Response.json(workflow)
+    }),
+  )
+  render(
+    <I18nextProvider i18n={createI18n('en')}>
+      <MemoryRouter initialEntries={[`/workflows/${saved.id}`]}>
+        <SessionContext value={{ session, expired: false, signIn() {}, signOut() {}, expire() {} }}>
+          <Routes>
+            <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl="http://api.test" />} />
+            <Route path="/workflows" element={<p>the list</p>} />
+          </Routes>
+        </SessionContext>
+      </MemoryRouter>
+    </I18nextProvider>,
+  )
+  return requests
+}
+
+test('reopens a saved workflow and saves it with its structure', async () => {
+  const requests = renderSaved(saved)
+  expect((await screen.findByLabelText<HTMLInputElement>('Name')).value).toBe('Bug mails')
+  type('repository', 'ada/other')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+  await screen.findByText('the list')
+
+  const sent = requests.find((request) => request.method === 'PUT')!
+  expect(new URL(sent.url).pathname).toBe(`/workflows/${saved.id}`)
+  const { id: _id, enabled: _enabled, ...expected } = structuredClone(saved)
+  expected.condition.then[0].parameters.repository = 'ada/other'
+  expect(await sent.json()).toEqual(expected)
+})
+
+test('does not edit a workflow whose step left the catalogue', async () => {
+  renderSaved({ ...saved, trigger: { ...saved.trigger, capability_id: 'gone' } })
+  expect(await screen.findByText(/no longer offers/)).toBeDefined()
+  expect(screen.queryByRole('button', { name: 'Save the workflow' })).toBeNull()
+})
