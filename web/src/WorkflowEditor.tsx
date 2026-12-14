@@ -8,6 +8,7 @@ import {
   type Schemas,
 } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import { useCatalogue } from './catalogue'
 import ConditionFields from './ConditionFields'
 import Field from './Field'
 import IssueList from './IssueList'
@@ -52,6 +53,7 @@ type EditorProps = { apiBaseUrl: string; token: string; workflowId?: string }
 function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
   const { t } = useTranslation()
   const { expire } = useSession()
+  const { capability: describe } = useCatalogue()
   const catalogue = useApi(
     useCallback(
       (signal: AbortSignal) =>
@@ -120,8 +122,8 @@ function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
     return <p role="status">{t(workflowId ? 'workflows.loading' : 'services.loading')}</p>
   }
 
-  const actions = options(catalogue.result.data.services, 'actions')
-  const reactions = options(catalogue.result.data.services, 'reactions')
+  const actions = options(catalogue.result.data.services, 'actions', describe)
+  const reactions = options(catalogue.result.data.services, 'reactions', describe)
   const workflow = saved.result.data
   const initial = workflow ? fromWorkflow(workflow, actions, reactions) : newWorkflow()
   if (!initial) return <p role="alert">{t('editor.unsupported')}</p>

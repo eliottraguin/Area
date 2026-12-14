@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import { useCatalogue } from './catalogue'
 import ServiceConnection from './ServiceConnection'
 import ServiceIcon from './ServiceIcon'
 import { useApi } from './useApi'
@@ -9,6 +10,7 @@ import { useSubscriptions, type Subscription } from './useSubscriptions'
 
 export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
+  const translate = useCatalogue()
   const { result, retry } = useApi(
     useCallback(
       (signal: AbortSignal) =>
@@ -66,7 +68,7 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
               <ServiceIcon id={service.id} />
               {service.name}
             </h3>
-            <p>{service.description}</p>
+            <p>{translate.service(service)}</p>
             {subscribed && (
               <>
                 <p className="state">
@@ -123,6 +125,7 @@ function Capabilities({
   serviceId: string
   items: Schemas['Capability'][]
 }) {
+  const { capability } = useCatalogue()
   if (items.length === 0) return null
   return (
     <>
@@ -130,7 +133,7 @@ function Capabilities({
       <ul>
         {items.map((item) => (
           <li key={item.id}>
-            {item.description} <code>{`${serviceId}/${item.id}`}</code>
+            {capability(serviceId, item)} <code>{`${serviceId}/${item.id}`}</code>
           </li>
         ))}
       </ul>

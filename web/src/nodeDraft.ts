@@ -26,11 +26,15 @@ export type Option = {
   capability: Schemas['Capability']
 }
 
-export function options(services: Schemas['Service'][], kind: 'actions' | 'reactions'): Option[] {
+export function options(
+  services: Schemas['Service'][],
+  kind: 'actions' | 'reactions',
+  describe: (serviceId: string, capability: Schemas['Capability']) => string,
+): Option[] {
   return services.flatMap((service) =>
     service[kind].map((capability) => ({
       choice: `${service.id}/${capability.id}`,
-      label: `${service.name}: ${capability.description}`,
+      label: `${service.name}: ${describe(service.id, capability)}`,
       service_id: service.id,
       capability,
     })),

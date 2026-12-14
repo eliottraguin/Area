@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { useTranslation } from '@area/i18n'
+import { useCatalogue } from './catalogue'
 import Field from './Field'
 import InsertValue from './InsertValue'
 import IssueList from './IssueList'
@@ -30,6 +31,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
   const { t } = useTranslation()
   const id = useId()
   const issues = useIssues(draft.id)
+  const translate = useCatalogue()
   const option = choices.find((item) => item.choice === draft.choice)
   const set = (name: string, value: string) =>
     onChange({ ...draft, values: { ...draft.values, [name]: value } })
@@ -62,8 +64,9 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
         </select>
       </p>
       {option?.capability.parameters.map((parameter) => {
-        const { name, type, required, description } = parameter
-        const label = required ? name : t('editor.optional', { name })
+        const { name, type, required } = parameter
+        const { label: title, hint } = translate.parameter(parameter)
+        const label = required ? title : t('editor.optional', { name: title })
         const value = draft.values[name] ?? ''
         const key = `${draft.choice}/${name}`
         const usable = fitting(values, type)
@@ -96,7 +99,7 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
           <div key={key}>
             <Field
               label={label}
-              hint={description}
+              hint={hint}
               error={issues.of(name)}
               // Not a number input: it could not hold a reference.
               type="text"

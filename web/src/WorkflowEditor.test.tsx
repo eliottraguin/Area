@@ -50,8 +50,8 @@ async function fill() {
   type('Name', 'Mails to GitHub')
   type('Trigger', 'gmail/message.received')
   type('Reaction step1', 'github/issue.create')
-  type('repository', 'ada/area-triage')
-  type('title', 'A mail')
+  type('Repository', 'ada/area-triage')
+  type('Title', 'A mail')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
 }
 
@@ -98,8 +98,8 @@ test('puts a reaction behind a condition', async () => {
   type(/^Value to test/, '{{ trigger.subject }}')
   type('Compared with', 'bug')
   type('Reaction then1', 'github/issue.create')
-  type('repository', 'ada/area-triage')
-  type('title', '{{ trigger.subject }}')
+  type('Repository', 'ada/area-triage')
+  type('Title', '{{ trigger.subject }}')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
 
   await screen.findByText('the list')
@@ -136,8 +136,8 @@ test('adds, reorders and removes reactions and keeps the focus on them', async (
   for (const [id, title] of [['step1', 'first'], ['step2', 'second']]) {
     type(`Reaction ${id}`, 'github/issue.create')
     const step = within(select(id).closest('fieldset')!)
-    fireEvent.change(step.getByLabelText('repository'), { target: { value: 'ada/area' } })
-    fireEvent.change(step.getByLabelText('title'), { target: { value: title } })
+    fireEvent.change(step.getByLabelText('Repository'), { target: { value: 'ada/area' } })
+    fireEvent.change(step.getByLabelText('Title'), { target: { value: title } })
   }
 
   fireEvent.click(button('Move step2 up'))
@@ -170,12 +170,12 @@ test('offers only the values of the trigger and of earlier steps', async () => {
   type('Reaction step2', 'github/issue.create')
   const step = (id: string) =>
     within(screen.getByLabelText(`Reaction ${id}`).closest('fieldset')!)
-  const fromStep1 = { name: 'Insert {{ step1.url }} into title' }
+  const fromStep1 = { name: 'Insert {{ step1.url }} into Title' }
 
   expect(step('step1').queryByRole('button', fromStep1)).toBeNull()
-  fireEvent.click(step('step2').getByRole('button', { name: 'Insert {{ trigger.subject }} into title' }))
+  fireEvent.click(step('step2').getByRole('button', { name: 'Insert {{ trigger.subject }} into Title' }))
   fireEvent.click(step('step2').getByRole('button', fromStep1))
-  expect(step('step2').getByLabelText<HTMLInputElement>('title').value).toBe(
+  expect(step('step2').getByLabelText<HTMLInputElement>('Title').value).toBe(
     '{{ trigger.subject }} {{ step1.url }}',
   )
 })
@@ -200,9 +200,9 @@ test('shows each refusal at its field and goes to the first one', async () => {
     await screen.findByText('This reference names nothing that exists. ({{ x.y }})'),
   ).toBeDefined()
   expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true')
-  expect(screen.getByLabelText('title').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true')
   expect(document.activeElement).toBe(screen.getByLabelText('Name'))
-  expect(screen.getByLabelText<HTMLInputElement>('title').value).toBe('A mail')
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('A mail')
 })
 
 const saved = {
@@ -256,7 +256,7 @@ function renderSaved(workflow: object) {
 test('reopens a saved workflow and saves it with its structure', async () => {
   const requests = renderSaved(saved)
   expect((await screen.findByLabelText<HTMLInputElement>('Name')).value).toBe('Bug mails')
-  type('repository', 'ada/other')
+  type('Repository', 'ada/other')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
   await screen.findByText('the list')
 
@@ -283,10 +283,10 @@ test('folds the other reactions, and opens one the browser finds incomplete', as
 
   // step1 is now a single line naming what it does.
   expect(screen.getByRole('button', { name: /^Reaction step1 · GitHub/ })).toBeDefined()
-  expect(screen.queryByRole('textbox', { name: 'repository' })).toBeNull()
+  expect(screen.queryByRole('textbox', { name: 'Repository' })).toBeNull()
 
   // Its required fields are empty: saving opens it instead of failing silently.
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
-  expect(screen.getByRole('textbox', { name: 'repository' })).toBeDefined()
+  expect(screen.getByRole('textbox', { name: 'Repository' })).toBeDefined()
   expect(requests).toHaveLength(0)
 })

@@ -123,6 +123,34 @@ export const en = {
     saving: 'Saving…',
     rejected: 'The workflow is refused. Check the values you entered.',
   },
+  catalogue: {
+    services: {
+      gmail: 'Mails of a Gmail mailbox',
+      github: 'Issues of a GitHub repository',
+      slack: 'Messages in a Slack workspace',
+    },
+    capabilities: {
+      gmail: {
+        message_received: 'A mail was received',
+      },
+      github: {
+        issue_opened: 'An issue was opened',
+        issue_create: 'Create an issue',
+        issue_comment: 'Comment on an issue',
+      },
+      slack: {
+        message_post: 'Post a message',
+      },
+    },
+    parameters: {
+      repository: { label: 'Repository', hint: 'Repository, as owner/name' },
+      title: { label: 'Title' },
+      body: { label: 'Text' },
+      number: { label: 'Number', hint: 'Issue number' },
+      channel: { label: 'Channel' },
+      message: { label: 'Message' },
+    },
+  },
   nav: {
     label: 'Main navigation',
     home: 'Home',

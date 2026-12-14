@@ -125,6 +125,34 @@ export const fr: typeof en = {
     saving: 'Enregistrement…',
     rejected: 'Le workflow est refusé. Vérifiez les valeurs saisies.',
   },
+  catalogue: {
+    services: {
+      gmail: 'Les mails d’une boîte Gmail',
+      github: 'Les issues d’un dépôt GitHub',
+      slack: 'Les messages d’un espace Slack',
+    },
+    capabilities: {
+      gmail: {
+        message_received: 'Un mail est reçu',
+      },
+      github: {
+        issue_opened: 'Une issue est ouverte',
+        issue_create: 'Créer une issue',
+        issue_comment: 'Commenter une issue',
+      },
+      slack: {
+        message_post: 'Publier un message',
+      },
+    },
+    parameters: {
+      repository: { label: 'Dépôt', hint: 'Dépôt, sous la forme propriétaire/nom' },
+      title: { label: 'Titre' },
+      body: { label: 'Texte' },
+      number: { label: 'Numéro', hint: 'Numéro de l’issue' },
+      channel: { label: 'Canal' },
+      message: { label: 'Message' },
+    },
+  },
   nav: {
     label: 'Navigation principale',
     home: 'Accueil',
