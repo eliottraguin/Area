@@ -18,7 +18,7 @@ export default function WorkflowList({ apiBaseUrl }: { apiBaseUrl: string }) {
       {session ? (
         <>
           <p>
-            <Link to="/workflows/new">{t('workflows.create')}</Link>
+            <Link className="primary" to="/workflows/new">{t('workflows.create')}</Link>
           </p>
           <Workflows key={session.token} apiBaseUrl={apiBaseUrl} token={session.token} />
         </>
@@ -127,7 +127,7 @@ function WorkflowCard({ workflow, apiBaseUrl, token, onChanged }: CardProps) {
   return (
     <article>
       <h3>{name}</h3>
-      <p>{enabled ? t('workflows.enabled') : t('workflows.disabled')}</p>
+      <p className="state">{enabled ? t('workflows.enabled') : t('workflows.disabled')}</p>
       <p>
         <Link to={`/workflows/${id}`}>{t('workflows.edit', { name })}</Link>
       </p>

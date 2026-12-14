@@ -65,7 +65,7 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
             <p>{service.description}</p>
             {subscribed && (
               <>
-                <p>
+                <p className="state">
                   <ConnectionState subscription={subscribed.find((item) => item.service_id === service.id)} />
                 </p>
                 <ServiceConnection
