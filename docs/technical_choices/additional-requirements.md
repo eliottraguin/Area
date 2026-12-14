@@ -1,55 +1,92 @@
 # AREA Additional Requirements and Delivery Plan
 
+Written at the Plan milestone and updated at the MVP milestone on 2026-12-14.
+
 ## Selected catalogue features
 
-The four-person team selected **11 features worth 21 points** across Engineering (11), Systems (6) and Security (4). The minimum for the final milestone is 8 points. The MVP requires observable progress on at least **7 points** from the selection. The plan targets delivery of features worth **5 points**, plus observable progress on **ENG-ASYNC (3)** and **ENG-RETRY (2)**, for **10 points covered by evidence**. A feature counts as complete at the final milestone when all its acceptance criteria are observable. The selection can be revised once at the MVP milestone. [Architecture overview and sources](architecture-choice.md)
+The four-person team selected **11 features worth 21 points** across Engineering (11), Systems (6) and Security (4). The minimum for the final milestone is 8 points. A feature counts as complete when all its acceptance criteria are observable. The selection could be revised once at the MVP milestone: it is kept unchanged and is now frozen. [Architecture overview and sources](architecture-choice.md)
 
-Ownership below is proposed by role. Assign a named owner and agree on reviewers for each feature.
+The owner is the assignee of the feature's issue on 2026-12-14.
 
-| Feature | Points | Learning objective and proposed owner | Acceptance evidence | Target milestone |
-| --- | ---: | --- | --- | --- |
-| SYS-SECRETS | 1 | Secret lifecycle management · Delivery | Start from a fresh clone using `.env.example`, scan the full history with Gitleaks and verify that logs redact secrets. | MVP |
-| ENG-ADR | 1 | Record architectural decisions from experiments · Backend | At least three substantive ADRs, including one about the workflow engine, covering alternatives and consequences. | MVP |
-| SYS-HEALTH | 1 | Bounded health checks and diagnosis · Delivery | `/health` reports PostgreSQL, OIDC and worker/hooks separately within one second, including when PostgreSQL is down. | MVP |
-| SYS-RELEASE | 2 | Traceable releases and rollback · Delivery | Publish the API and web images by SHA, check `/version` and `/health`, roll back automatically on failure, and attach an installable APK to the release. | MVP |
-| ENG-ASYNC | 3 | Durable asynchronous execution · Backend | Stop the worker, accept runs after commit, restart the worker and confirm the runs complete. Document capacity and timeouts. | MVP progress, final delivery |
-| ENG-RETRY | 2 | Recovery and control of external effects · Backend | Force an error, measure retry delays, verify checkpoints and check for duplicate effects. Replay a run after attempts are exhausted. | MVP progress, final delivery |
-| SEC-CRYPTO | 2 | Authenticated encryption and key rotation · Persistence | Verify ciphertext in a database dump and confirm logs contain no tokens. Test key rotation and rejection of altered ciphertext. | Final |
-| SYS-BACKUP | 2 | Encrypted backups, restoration and recovery point objective · Persistence | Restore a dump stored outside the database container after test data loss. Verify the data and how restored jobs are handled. | Final |
-| SEC-GDPR | 2 | Retention and consistent deletion · Persistence | Export and delete an account. Verify access revocation, run data purging and the documented expiry of old backups. | Final |
-| ENG-ADMIN | 2 | Role-based access, auditing and administration UI · Frontend with Backend | Verify that a non-admin is refused, disable a user and a service, and verify an audit record that contains no tokens. | Final |
-| ENG-TEMPLATES | 3 | Portability, format versioning and atomic imports · Frontend with Backend | Export and reimport a template. Alter the file or remove a required subscription and verify that no partial workflow is created. | Final |
+| Feature | Points | Learning objective | Owner | Acceptance evidence | Target |
+| --- | ---: | --- | --- | --- | --- |
+| SYS-SECRETS | 1 | Secret lifecycle management | TomGatin ([#33](https://github.com/eliottraguin/Area/issues/33)) | Start from a fresh clone using `.env.example`, scan the full history with Gitleaks and verify that logs redact secrets. | MVP |
+| ENG-ADR | 1 | Record architectural decisions from experiments | Dimitri-Collineau ([#35](https://github.com/eliottraguin/Area/issues/35)) | At least three substantive ADRs, including one about the workflow engine, covering alternatives and consequences. | MVP |
+| SYS-HEALTH | 1 | Bounded health checks and diagnosis | TomGatin ([#34](https://github.com/eliottraguin/Area/issues/34)) | `/health` reports PostgreSQL, the authentication providers and the worker separately within one second, including when PostgreSQL is down. | MVP |
+| SYS-RELEASE | 2 | Traceable releases and rollback | TomGatin ([#41](https://github.com/eliottraguin/Area/issues/41)) | Publish the API and web images by SHA, check `/version` and `/health`, roll back automatically on failure, and attach an installable APK to the release. | MVP |
+| ENG-ASYNC | 3 | Durable asynchronous execution | Dimitri-Collineau ([#46](https://github.com/eliottraguin/Area/issues/46)) | Stop the worker, accept runs after commit, restart the worker and confirm the runs complete. Document capacity and timeouts. | MVP progress, final delivery |
+| ENG-RETRY | 2 | Recovery and control of external effects | Dimitri-Collineau ([#47](https://github.com/eliottraguin/Area/issues/47)) | Force an error, measure retry delays, verify checkpoints and check for duplicate effects. Replay a run after attempts are exhausted. | MVP progress, final delivery |
+| SEC-CRYPTO | 2 | Authenticated encryption and key rotation | unassigned ([#48](https://github.com/eliottraguin/Area/issues/48)) | Verify ciphertext in a database dump and confirm logs contain no tokens. Test key rotation and rejection of altered ciphertext. | Final |
+| SYS-BACKUP | 2 | Encrypted backups and restoration | TomGatin ([#52](https://github.com/eliottraguin/Area/issues/52)) | Restore a dump stored outside the database container after test data loss. Verify the data and how restored jobs are handled. | Final |
+| SEC-GDPR | 2 | Retention and consistent deletion | unassigned ([#55](https://github.com/eliottraguin/Area/issues/55)) | Export and delete an account. Verify access revocation, run data purging and the documented expiry of old backups. | Final |
+| ENG-ADMIN | 2 | Role-based access, auditing and administration UI | unassigned ([#53](https://github.com/eliottraguin/Area/issues/53)) | Verify that a non-admin is refused, disable a user and a service, and verify an audit record that contains no tokens. | Final |
+| ENG-TEMPLATES | 3 | Portability, format versioning and atomic imports | Dimitri-Collineau ([#54](https://github.com/eliottraguin/Area/issues/54)) | Export and reimport a template. Alter the file or remove a required subscription and verify that no partial workflow is created. | Final |
 
 SEC-AUTH, SEC-DEPS, SEC-SSRF, ENG-EXT, SYS-OBS, AI-NODE, AI-REVIEW and SYS-K8S are optional extensions outside the 21-point selection.
 
+## Progress at the MVP milestone
+
+The MVP requires observable progress on at least 7 of the 21 points. Six features worth 10 points have something to observe. Two of them, worth 2 points, meet their criteria.
+
+| Feature | Points | State on 2026-12-14 | What is missing |
+| --- | ---: | --- | --- |
+| ENG-ADR | 1 | Met: five accepted [records](../adr/), one on the workflow engine | Every member must be able to defend a rejected option |
+| SYS-HEALTH | 1 | Met: [health checks](../guides/health.md), with failures injected in CI. The deployed server reports the Gmail and GitHub providers | No OIDC provider to report, since OIDC sign-in does not exist |
+| SYS-SECRETS | 1 | In progress: full-history secret scan in CI, `.env.example`, secrets passed by environment | A search of every service log over a full workflow run |
+| SYS-RELEASE | 2 | In progress: images tagged by commit, [automatic deployment with rollback](../guides/deployment.md), release workflow with APK | A demonstrated rollback, and a release recent enough to redeploy (`v0.1.0` cannot be) |
+| ENG-ASYNC | 3 | In progress: separate worker, River queue, documented timeouts | Worker capacity set by configuration, and the outage test |
+| ENG-RETRY | 2 | In progress: 4 attempts, checkpoints, reserved writes on GitHub and Slack | Configurable policy, a view of exhausted runs and their replay |
+
+## Changes since the Plan milestone
+
+The project started on 2026-11-23. Planned dates are the target dates of the project board; actual dates are merge dates.
+
+| Work | Planned | Actual |
+| --- | --- | --- |
+| API contract and schema ([#21](https://github.com/eliottraguin/Area/issues/21), [#22](https://github.com/eliottraguin/Area/issues/22)) | 12-02 | 12-07 |
+| Hook events and run jobs ([#29](https://github.com/eliottraguin/Area/issues/29)) | 12-07 | 12-09 |
+| Delegated OAuth2 ([#32](https://github.com/eliottraguin/Area/issues/32)) | 12-07 | 12-10 |
+| Engine and health ([#38](https://github.com/eliottraguin/Area/issues/38), [#34](https://github.com/eliottraguin/Area/issues/34)) | 12-09 | 12-11 |
+| GitHub and Slack connectors ([#36](https://github.com/eliottraguin/Area/issues/36), [#37](https://github.com/eliottraguin/Area/issues/37)) | 12-09 | 12-13 and 12-14 |
+| Web accounts and subscriptions ([#39](https://github.com/eliottraguin/Area/issues/39)) | 12-09 | 12-14, without OIDC |
+| Automated deployment ([#41](https://github.com/eliottraguin/Area/issues/41)) | 12-14 | 12-14 |
+| Web workflow editor ([#40](https://github.com/eliottraguin/Area/issues/40)) | 12-09 | in review |
+| OIDC sign-in ([#31](https://github.com/eliottraguin/Area/issues/31)) | 12-07 | not started |
+| Secret proof ([#33](https://github.com/eliottraguin/Area/issues/33)) | 12-09 | open |
+| Real end-to-end run ([#73](https://github.com/eliottraguin/Area/issues/73), [#42](https://github.com/eliottraguin/Area/issues/42)) | 12-09 | open |
+| Android sign-in and monitoring ([#43](https://github.com/eliottraguin/Area/issues/43)) | 12-14 | open |
+
+| What changed | Why | Cost |
+| --- | --- | --- |
+| The idempotency key is not sent to GitHub or Slack. AREA reserves each write in PostgreSQL and stops on an uncertain outcome. | These two writes are not safe to repeat after a lost response. | A user has to check the provider by hand in that case, and ENG-RETRY still needs a replay. |
+| Grants are encrypted from the first connector, not after the MVP. | No token had to be stored in clear while SEC-CRYPTO was pending. | Less left for SEC-CRYPTO: key rotation, tamper demonstration and evidence. |
+| Deployment is done with Compose and our own scripts, as planned, on one OVH VPS. | It stays within Docker Compose. | We maintain the rollback ourselves. |
+| The demonstrable workflow is created through the API, not the web editor. | The editor was still in review at the milestone. | The MVP demonstration is longer to run, and the web client is behind the server. |
+| Android did not go beyond the version and catalogue screens. | Its work was scheduled after the web and server flow. | Sign-in, server address, workflow list and history all remain for the final milestone. |
+
+Remaining work before the final milestone, besides the open features: OIDC sign-in, the Android client, the web editor, two more services and five more Actions and REActions, a second component for Gmail and Slack, a trigger for GitHub `issue.opened`, and workflow deletion.
+
 ## Integration and delivery
 
-The monorepo contains `server/`, `web/`, `mobile/`, shared packages, `deploy/` and `docs/`. A contract change can ship alongside both clients. The planned GitHub Actions pipeline runs lint, tests, contract checks, builds and secret scanning on each contribution. On `main`, publish `area-server` and `area-web` to GHCR by commit SHA. The VPS pulls the images, applies migrations and checks version and health. The deployment script restores the previous images if the checks fail. Each release links the images and changelog and includes the Expo/Gradle APK. [Backend and API contract](backend-choice.md) · [Frontend and APK](frontend-choice.md) · [Deployment alternatives](#78-edge-and-deployment-on-the-vps)
+The monorepo contains `server/`, `web/`, `mobile/`, shared packages, `deploy/` and `docs/`. A contract change can ship alongside both clients. The GitHub Actions pipeline runs lint, tests, contract checks, builds and secret scanning on each contribution. On `main`, publish `area-server` and `area-web` to GHCR by commit SHA. The VPS pulls the images, applies migrations and checks version and health. The deployment script restores the previous images if the checks fail ([deployment guide](../guides/deployment.md)). Each release links the images and changelog and includes the Expo/Gradle APK. [Backend and API contract](backend-choice.md) · [Frontend and APK](frontend-choice.md) · [Deployment alternatives](#78-edge-and-deployment-on-the-vps)
 
 ## Implementation schedule
 
-The schedule and proposed owners are subject to team confirmation. The final product requires at least **five services**, with at least half requiring OAuth2 authorisation, and **ten Actions and REActions in total**. The workflow engine must support a meaningful workflow with at least four reaction nodes.
+The final product requires at least **five services**, with at least half requiring OAuth2 authorisation, and **ten Actions and REActions in total**. The workflow engine must support a meaningful workflow with at least four reaction nodes.
 
-| When | Verifiable outcome | Proposed owner | Dependencies |
+| When | Verifiable outcome | Area | Dependencies |
 | --- | --- | --- | --- |
-| Week 1 · Plan | Complete the three technology reports, record existing evidence, assign tasks and confirm tools. | Team | Project specification, stack report, ADRs and prototypes. |
-| Weeks 1–2 | Mount the Chi route, serve the OpenAPI description and check a valid response, an error and an intentional mismatch. | Backend | Agreement on the contract location and first endpoints. |
-| Weeks 1–2 | Start PostgreSQL and apply migrations. Verify that a run and its job are inserted atomically. | Persistence with Backend | Compose version, schema and the `migrate` role. |
-| Weeks 1–2 | Set up GitHub Actions, secret scanning and the local APK build pipeline. | Delivery | Repository and registry access, Node/JDK/Android SDK environment. |
-| Weeks 2–3 | Connect web creation, the catalogue, hooks, worker and run status for a useful workflow with one trigger, at least two reactions and a condition. | Backend and Frontend | API contract, storage, test accounts and workflow scenario. |
-| Weeks 3–4 | Install the APK and integrate the initial Android flow once the web and backend flow works. Test sign-in and workflow monitoring against a configured server. | Frontend with Delivery | Available API and installable APK. An Expo development build is needed for the native OIDC redirect test. |
-| Week 4 · MVP | Deploy with Compose, verify the four MVP delivery targets and progress on ENG-ASYNC/ENG-RETRY, and update the plan based on results. | Team | End-to-end workflow, CI, worker, health and version checks. |
 | After MVP | Deliver SEC-CRYPTO before SYS-BACKUP, then align restore and retention with SEC-GDPR. | Persistence | Connections module, schema, key rotation and restore environment. |
 | After MVP | Complete the common flows, connector catalogue, ENG-ASYNC, ENG-RETRY, ENG-ADMIN and ENG-TEMPLATES. | Backend and Frontend | Execution model, access rules, contracts and test accounts. |
 | Final | Verify the common features and all 11 selected features. Complete the accessibility audit for both clients, README, HOWTOCONTRIBUTE, updated plan and post-mortem. | Team | Tests, installable release and acceptance evidence. |
 
 ## Project tracking and architecture records
 
-Git and GitHub Actions are documented in the repository and stack report. The team still needs to confirm the tracking method, task board, owners and dates. GitHub Issues and Projects are proposed for milestone tracking, with an owner, dependencies and acceptance checks on each issue. Confirm the external providers and accounts needed for integration tests.
-
-Keep the Go and PostgreSQL ADRs and assign unused numbers to the planned ADRs for the modular monolith, River and the workflow engine.
+The team works in Kanban on a GitHub project board, one issue per task ([project management](../project-management.md)). Architecture decisions are recorded in [`docs/adr/`](../adr/).
 
 ## Appendix: Detailed acceptance criteria and deployment decisions
+
+This appendix is the design as written at the Plan milestone. Where the product differs, [the changes above](#changes-since-the-plan-milestone) prevail.
 
 The acceptance criteria below weigh the most on the architecture:
 
