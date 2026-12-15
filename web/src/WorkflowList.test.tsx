@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import { SessionContext, type Session } from './session'
+import { choose } from './testSelect'
 import WorkflowList from './WorkflowList'
 
 afterEach(() => {
@@ -142,10 +143,10 @@ test('filters the workflows by enabled or disabled', async () => {
   renderSearch()
   await screen.findByRole('heading', { name: 'Bug mails' })
 
-  fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'enabled' } })
+  choose(screen.getByLabelText('Show'), 'enabled')
   expect(names()).toEqual(['Bug mails'])
-  fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'disabled' } })
+  choose(screen.getByLabelText('Show'), 'disabled')
   expect(names()).toEqual(['Weekly digest'])
-  fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'all' } })
+  choose(screen.getByLabelText('Show'), 'all')
   expect(names()).toHaveLength(2)
 })

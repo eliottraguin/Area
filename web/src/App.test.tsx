@@ -6,6 +6,7 @@ import catalogue from '../../api/fixtures/listServices/200.json'
 import App from './App'
 import SessionProvider from './SessionProvider'
 import { initialLanguage } from './language'
+import { choose } from './testSelect'
 
 afterEach(() => {
   cleanup()
@@ -78,7 +79,7 @@ test('is translated in French', async () => {
 test('switches the language and remembers it', async () => {
   stubServices(answer(Response.json({ version: 1, services: [] })))
   renderApp('en')
-  fireEvent.change(screen.getByRole('combobox', { name: 'Language' }), { target: { value: 'fr' } })
+  choose(screen.getByRole('combobox', { name: 'Language' }), 'fr')
   expect(await screen.findByText('Aucun service n’est disponible.')).toBeDefined()
   expect(screen.getByRole('combobox', { name: 'Langue' })).toBeDefined()
   expect(document.documentElement.lang).toBe('fr')
@@ -98,7 +99,7 @@ test('presents AREA to a visitor and offers to register or sign in', async () =>
   renderApp('en', '/')
   expect(screen.getByRole('heading', { name: 'Automate your services' })).toBeDefined()
   expect(screen.getByText(/When something happens in one of them/)).toBeDefined()
-  const home = screen.getByRole('region', { name: 'Automate your services' })
+  const home = screen.getByRole('main')
   expect(within(home).getByRole('link', { name: 'Create an account' }).getAttribute('href')).toBe('/register')
   expect(within(home).getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login')
   expect(within(home).queryByRole('link', { name: 'Your workflows' })).toBeNull()

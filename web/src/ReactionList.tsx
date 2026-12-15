@@ -70,7 +70,7 @@ export default function ReactionList({
     }
   }, [wanted])
 
-  const select = (id: string) => `[data-step="${id}"] select`
+  const select = (id: string) => `[data-step="${id}"] [role="combobox"]`
   const action = (id: string, name: string) => `[data-step="${id}"] [data-action="${name}"]`
 
   function add() {

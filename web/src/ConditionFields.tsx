@@ -5,6 +5,7 @@ import Field from './Field'
 import InsertValue from './InsertValue'
 import IssueList from './IssueList'
 import ReactionList from './ReactionList'
+import Select from './Select'
 import type { Option } from './nodeDraft'
 import { readable, referenced, type Value } from './values'
 import { useIssues } from './workflowIssues'
@@ -58,19 +59,15 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
           <p>
             <label htmlFor={operatorId}>{t('editor.operator')}</label>
             <br />
-            <select
+            <Select
               id={operatorId}
               value={draft.operator}
-              onChange={(event) =>
-                set({ operator: event.target.value as ConditionDraft['operator'] })
-              }
-            >
-              {operators.map((operator) => (
-                <option key={operator} value={operator}>
-                  {t(`editor.operators.${operator}`)}
-                </option>
-              ))}
-            </select>
+              onChange={(operator) => set({ operator: operator as ConditionDraft['operator'] })}
+              choices={operators.map((operator) => ({
+                value: operator,
+                label: t(`editor.operators.${operator}`),
+              }))}
+            />
           </p>
           <Field
             label={t('editor.right')}

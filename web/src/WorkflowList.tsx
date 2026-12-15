@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import Select from './Select'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
@@ -100,15 +101,16 @@ function Workflows({ apiBaseUrl, token }: { apiBaseUrl: string; token: string })
           <p>
             <label htmlFor="workflow-status">{t('workflows.filter')}</label>
             <br />
-            <select
+            <Select
               id="workflow-status"
               value={status}
-              onChange={(event) => setStatus(event.target.value as StatusFilter)}
-            >
-              <option value="all">{t('workflows.all')}</option>
-              <option value="enabled">{t('workflows.onlyEnabled')}</option>
-              <option value="disabled">{t('workflows.onlyDisabled')}</option>
-            </select>
+              onChange={(value) => setStatus(value as StatusFilter)}
+              choices={[
+                { value: 'all', label: t('workflows.all') },
+                { value: 'enabled', label: t('workflows.onlyEnabled') },
+                { value: 'disabled', label: t('workflows.onlyDisabled') },
+              ]}
+            />
           </p>
         </form>
       )}

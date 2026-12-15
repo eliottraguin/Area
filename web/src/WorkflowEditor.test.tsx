@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
 import { SessionContext, type Session } from './session'
+import { choose } from './testSelect'
 import WorkflowEditor from './WorkflowEditor'
 
 afterEach(() => {
@@ -42,8 +43,11 @@ function renderEditor(save: () => Response) {
   return requests
 }
 
-const type = (label: string | RegExp, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const type = (label: string | RegExp, value: string) => {
+  const control = screen.getByLabelText(label)
+  if (control.getAttribute('role') === 'combobox') choose(control, value)
+  else fireEvent.change(control, { target: { value } })
+}
 
 async function fill() {
   await screen.findByLabelText('Name')

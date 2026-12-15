@@ -69,7 +69,7 @@ async function write(target: Locator, text: string) {
 async function choose(list: Locator, entry: string) {
   // Accented letters do not reach a list as key presses: stop before the first.
   await write(list, entry.split(/[^ -~]/)[0])
-  await expect(list.locator('option:checked')).toHaveText(entry)
+  await expect(list).toHaveText(entry)
 }
 
 const languages = [
@@ -80,9 +80,9 @@ const languages = [
     channel: 'Channel',
     message: 'Message',
     subject: '{Mail subject}',
-    mail: 'Gmail: A mail was received',
-    issue: 'GitHub: Create an issue',
-    post: 'Slack: Post a message',
+    mail: 'A mail was received',
+    issue: 'Create an issue',
+    post: 'Post a message',
     signIn: 'Sign in',
     email: 'Email address',
     password: 'Password',
@@ -112,9 +112,9 @@ const languages = [
     channel: 'Canal',
     message: 'Message',
     subject: '{Objet du mail}',
-    mail: 'Gmail: Un mail est reçu',
-    issue: 'GitHub: Créer une issue',
-    post: 'Slack: Publier un message',
+    mail: 'Un mail est reçu',
+    issue: 'Créer une issue',
+    post: 'Publier un message',
     signIn: 'Se connecter',
     email: 'Adresse e-mail',
     password: 'Mot de passe',
@@ -202,11 +202,11 @@ for (const words of languages) {
       await press(link(words.edit))
       await expect(field(words.name)).toHaveValue('Bug mails')
       await expect(field(words.left)).toHaveValue(words.subject)
-      await expect(list(words.first).locator('option:checked')).toHaveText(words.issue)
+      await expect(list(words.first)).toHaveText(words.issue)
       // The other reactions are folded: open the second one.
       await press(page.getByRole('button', { name: new RegExp(`^${words.second} ·`) }))
       await expect(list(words.second)).toBeFocused()
-      await expect(list(words.second).locator('option:checked')).toHaveText(words.post)
+      await expect(list(words.second)).toHaveText(words.post)
     })
   })
 }
