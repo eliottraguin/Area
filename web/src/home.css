@@ -35,7 +35,25 @@
   font-size: 1.15em;
 }
 
+/* The way in, in a band under the hero. */
+.start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 48px;
+  padding: 24px;
+  text-align: center;
+  background: var(--soft);
+  border: var(--rule);
+}
+
+.start p {
+  margin: 0;
+}
+
 .home .actions {
+  justify-content: center;
   display: flex;
   flex-wrap: wrap;
   gap: 16px;

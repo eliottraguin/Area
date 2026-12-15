@@ -35,24 +35,6 @@ export default function Home({ apiBaseUrl }: { apiBaseUrl: string }) {
         <div>
           <h2 id="home-title">{t('home.title')}</h2>
           <p className="lead">{t('home.intro')}</p>
-          {session ? (
-            <p className="actions">
-              <Link className="primary" to="/workflows/new">
-                {t('home.newWorkflow')}
-              </Link>
-              <Link to="/workflows">{t('home.toWorkflows')}</Link>
-            </p>
-          ) : (
-            <>
-              <p>{t('home.visitor')}</p>
-              <p className="actions">
-                <Link className="primary" to="/register">
-                  {t('nav.register')}
-                </Link>
-                <Link to="/login">{t('nav.login')}</Link>
-              </p>
-            </>
-          )}
         </div>
         <figure className="flow">
           <div className="flow-card" aria-hidden="true">
@@ -73,6 +55,27 @@ export default function Home({ apiBaseUrl }: { apiBaseUrl: string }) {
           <figcaption>{t('home.exampleCaption')}</figcaption>
         </figure>
       </section>
+
+      <div className="start">
+        {session ? (
+          <p className="actions">
+            <Link className="primary" to="/workflows/new">
+              {t('home.newWorkflow')}
+            </Link>
+            <Link to="/workflows">{t('home.toWorkflows')}</Link>
+          </p>
+        ) : (
+          <>
+            <p>{t('home.visitor')}</p>
+            <p className="actions">
+              <Link className="primary" to="/register">
+                {t('nav.register')}
+              </Link>
+              <Link to="/login">{t('nav.login')}</Link>
+            </p>
+          </>
+        )}
+      </div>
 
       {session && <Dashboard apiBaseUrl={apiBaseUrl} token={session.token} />}
 
