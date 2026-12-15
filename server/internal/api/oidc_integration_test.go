@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +14,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
@@ -113,18 +111,7 @@ func (a *oidcApp) request(method, path, token string, body any, cookie *http.Coo
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		a.Fatal("missing cache protection")
 	}
-	route, params, err := a.router.FindRoute(req)
-	if err != nil {
-		a.Fatal(err)
-	}
-	err = openapi3filter.ValidateResponse(a.Context(), &openapi3filter.ResponseValidationInput{
-		RequestValidationInput: &openapi3filter.RequestValidationInput{Request: req, Route: route, PathParams: params},
-		Status:                 rec.Code, Header: rec.Header(), Body: io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
-		Options: &openapi3filter.Options{IncludeResponseStatus: true},
-	})
-	if err != nil {
-		a.Fatalf("response contract for %s: %v", req.URL.Path, err)
-	}
+	checkResponseContract(a.T, a.router, req, rec)
 	return rec
 }
 
