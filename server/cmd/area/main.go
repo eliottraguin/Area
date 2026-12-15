@@ -31,6 +31,7 @@ import (
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/identity"
+	"github.com/eliottraguin/area/server/internal/identity/googleoidc"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
 	"github.com/eliottraguin/area/server/internal/platform/database"
@@ -115,8 +116,19 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		checker := health.NewChecker(healthChecks(pool, runtime.OAuthProviders)...)
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
+		oidc, err := configuredOIDC(pool, os.Getenv)
+		if err != nil {
+			return err
+		}
+		checks := healthChecks(pool, runtime.OAuthProviders)
+		if oidc != nil {
+			checks = append(checks, oidcHealth(googleoidc.HealthURL))
+			cleanupCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			go cleanupOIDC(cleanupCtx, oidc, logger)
+		}
+		checker := health.NewChecker(checks...)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).WithOIDC(oidc).
 			WithWorkflows(pool).WithWorkflowPollers(runtime.Pollers).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		if len(runtime.OAuthProviders) > 0 {
@@ -125,6 +137,10 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		for serviceID, provider := range runtime.OAuthProviders {
 			server.WithOAuthProvider(serviceID, provider)
 		}
+	} else if oidc, err := configuredOIDC(nil, os.Getenv); err != nil {
+		return err
+	} else if oidc != nil {
+		return errors.New("missing AREA_DATABASE_URL for Google sign-in")
 	}
 	return serve(ctx, logger, "api", server.Handler())
 }
