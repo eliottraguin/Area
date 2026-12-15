@@ -1,8 +1,8 @@
 /* The colour comes from the logo itself; the ink is only a fallback. */
 .service-icon {
-  width: 1.1em;
-  height: 1.1em;
-  margin-right: 8px;
-  vertical-align: -0.15em;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 6px;
+  vertical-align: -0.08em;
   fill: currentColor;
 }

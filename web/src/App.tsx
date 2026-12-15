@@ -5,6 +5,7 @@ import Home from './Home'
 import LanguageSwitch from './LanguageSwitch'
 import Login from './Login'
 import NotFound from './NotFound'
+import Confirm from './Confirm'
 import Register from './Register'
 import ServiceList from './ServiceList'
 import { useSession } from './session'
@@ -61,6 +62,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} />} />
           <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/confirm" element={<Confirm apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
