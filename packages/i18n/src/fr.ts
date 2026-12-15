@@ -98,6 +98,11 @@ export const fr: typeof en = {
     },
     reactions: 'Réactions',
     reactionNamed: 'Réaction {{id}}',
+    stepNames: {
+      step: '{{number}}',
+      then: '{{number}}, si vrai',
+      else: '{{number}}, si faux',
+    },
     addReaction: 'Ajouter une réaction',
     remove: 'Retirer {{id}}',
     moveUp: 'Monter {{id}}',

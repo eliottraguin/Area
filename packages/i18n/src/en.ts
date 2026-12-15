@@ -96,6 +96,11 @@ export const en = {
     },
     reactions: 'Reactions',
     reactionNamed: 'Reaction {{id}}',
+    stepNames: {
+      step: '{{number}}',
+      then: '{{number}}, if true',
+      else: '{{number}}, if false',
+    },
     addReaction: 'Add a reaction',
     remove: 'Remove {{id}}',
     moveUp: 'Move {{id}} up',

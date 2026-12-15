@@ -6,11 +6,24 @@ import type { NodeDraft, Option } from './nodeDraft'
 export type Value = { reference: string; type: Schemas['ValueType']; label: string }
 
 /**
+ * The name of a step as the page shows it: `step1` reads "1", `then1` "1, if true".
+ * The identifier itself is what is saved, and what references name; it stays as it is.
+ */
+export function useStepName() {
+  const { t } = useTranslation()
+  return (id: string) => {
+    const found = /^(step|then|else)(\d+)$/.exec(id)
+    return found ? String(t(`editor.stepNames.${found[1] as 'step'}`, { number: found[2] })) : id
+  }
+}
+
+/**
  * Lists what nodes give. The name of a reaction's value says which step it comes
  * from, so that two steps of the same kind stay apart.
  */
 export function useOutputs() {
   const { t, i18n } = useTranslation()
+  const stepName = useStepName()
 
   return (nodes: NodeDraft[], choices: Option[], { numbered }: { numbered: boolean }): Value[] =>
     nodes.flatMap((node) => {
@@ -21,7 +34,7 @@ export function useOutputs() {
         return {
           reference: `{{ ${node.id}.${output} }}`,
           type,
-          label: numbered ? `${name} (${node.id})` : name,
+          label: numbered ? `${name} (${t('editor.reactionNamed', { id: stepName(node.id) })})` : name,
         }
       })
     })
