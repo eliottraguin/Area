@@ -7,6 +7,8 @@
   --ink: #111111;
   --muted: #555555;
   --accent: #ff4f1a;
+  /* The accent is too pale for small text on white: this orange reads. */
+  --accent-text: #c2410c;
   --on-accent: #111111;
   --danger: #b3261e;
 
@@ -297,7 +299,7 @@ article h4 {
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent-text);
 }
 
 article ul {
