@@ -306,7 +306,11 @@ func TestOIDCRejectsInvalidCallbacks(t *testing.T) {
 		a.request("GET", invalid, "", nil, cookie, 400)
 	}
 	a.request("GET", path, "", nil, nil, 400)
-	a.request("GET", path+"&iss=https://accounts.google.com", "", nil, cookie, 303)
+	success := a.request("GET", path+"&iss=https://accounts.google.com", "", nil, cookie, 303)
+	cleared := success.Result().Cookies()
+	if len(cleared) != 1 || cleared[0].Name != cookie.Name || cleared[0].MaxAge >= 0 || cleared[0].Value != "" || !cleared[0].Secure || !cleared[0].HttpOnly || cleared[0].Path != "/" || cleared[0].SameSite != http.SameSiteLaxMode {
+		t.Fatal("callback did not securely expire its browser cookie")
+	}
 	a.request("GET", path, "", nil, cookie, 400)
 	state, _, cookie = a.start("web", "")
 	path = "/oidc/google/callback?state=" + state + "&error=access_denied"

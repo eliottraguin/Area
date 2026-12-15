@@ -13,12 +13,16 @@ import (
 
 type oidcCookieKey struct{}
 
-func browserCookie(state, value string, age int) *http.Cookie {
-	return &http.Cookie{
-		Name:  fmt.Sprintf("__Host-area-oidc-%x", sha256.Sum256([]byte(state))),
+func oidcCookieName(state string) string {
+	return fmt.Sprintf("__Host-area-oidc-%x", sha256.Sum256([]byte(state)))
+}
+
+func setOIDCCookie(w http.ResponseWriter, state, value string, age int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:  oidcCookieName(state),
 		Value: value, Path: "/", MaxAge: age,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-	}
+	})
 }
 
 // Check the external URI using Caddy's stripped /api prefix only when the
@@ -60,11 +64,10 @@ func (s *Server) oidcBrowser(next http.Handler) http.Handler {
 					return
 				}
 			}
-			if state := query.Get("state"); state != "" {
-				cookie := browserCookie(state, "", -1)
-				if c, err := r.Cookie(cookie.Name); err == nil {
+			if state := query.Get("state"); state != "" && strings.HasSuffix(r.URL.Path, "/callback") {
+				if c, err := r.Cookie(oidcCookieName(state)); err == nil {
 					r = r.WithContext(context.WithValue(r.Context(), oidcCookieKey{}, c.Value))
-					http.SetCookie(w, cookie)
+					setOIDCCookie(w, state, "", -1)
 				}
 			}
 		}
@@ -74,11 +77,11 @@ func (s *Server) oidcBrowser(next http.Handler) http.Handler {
 
 type oidcRedirect struct {
 	AuthorizeOIDC303Response
-	cookie *http.Cookie
+	state, proof string
 }
 
 func (r oidcRedirect) VisitAuthorizeOIDCResponse(w http.ResponseWriter) error {
-	http.SetCookie(w, r.cookie)
+	setOIDCCookie(w, r.state, r.proof, 600)
 	return r.AuthorizeOIDC303Response.VisitAuthorizeOIDCResponse(w)
 }
 
@@ -91,7 +94,10 @@ func (s *Server) AuthorizeOIDC(ctx context.Context, req AuthorizeOIDCRequestObje
 		p := oidcProblem(err)
 		return AuthorizeOIDCdefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
 	}
-	return oidcRedirect{AuthorizeOIDC303Response{Headers: AuthorizeOIDC303ResponseHeaders{Location: auth.Location}}, browserCookie(auth.State, auth.Cookie, 600)}, nil
+	return oidcRedirect{
+		AuthorizeOIDC303Response: AuthorizeOIDC303Response{Headers: AuthorizeOIDC303ResponseHeaders{Location: auth.Location}},
+		state:                    auth.State, proof: auth.Cookie,
+	}, nil
 }
 
 func (s *Server) CompleteOIDC(ctx context.Context, req CompleteOIDCRequestObject) (CompleteOIDCResponseObject, error) {
