@@ -165,3 +165,57 @@ func (o *OIDC) Callback(ctx context.Context, state, cookie, code string) (string
 	}
 	return dest + "?code=" + url.QueryEscape(ticket), nil
 }
+
+type OIDCResult struct {
+	Status       string
+	Session      *AuthenticatedSession
+	Proof, Email string
+	ExpiresAt    time.Time
+}
+
+// Exchange returns a session only for a known sign-in. A link intent can
+// never log the browser into a different account.
+func (o *OIDC) Exchange(ctx context.Context, code, verifier string) (OIDCResult, error) {
+	var result OIDCResult
+	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		ticket, err := o.consume(ctx, tx, code, verifier, "exchange")
+		if err != nil {
+			return err
+		}
+		if ticket.SessionID == nil {
+			account, err := externalAccount(ctx, tx, ticket.VerifiedIdentity)
+			if err != nil {
+				return err
+			}
+			if account != nil {
+				session, err := issueSession(ctx, tx, *account, time.Now().UTC())
+				if err != nil {
+					return err
+				}
+				result = OIDCResult{Status: "authenticated", Session: &session}
+				return nil
+			}
+		}
+		if !verifiedAddress(ticket.VerifiedIdentity) {
+			return ErrOIDCEmail
+		}
+		owner, err := emailOwner(ctx, tx, ticket.Email)
+		if err != nil {
+			return err
+		}
+		purpose, status := "choice", "account_choice_required"
+		if owner != "" || ticket.SessionID != nil {
+			purpose, status = "link", "account_link_required"
+		}
+		proof, expires, err := saveTicket(ctx, tx, ticket.FlowID, purpose, ticket.VerifiedIdentity, proofLifetime)
+		if err != nil {
+			return err
+		}
+		result = OIDCResult{Status: status, Email: ticket.Email, Proof: proof, ExpiresAt: expires}
+		return nil
+	})
+	if err != nil {
+		return OIDCResult{}, err
+	}
+	return result, nil
+}
