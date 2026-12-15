@@ -1,3 +1,5 @@
+import './serviceIcon.css'
+
 // Paths from Simple Icons (https://simpleicons.org), published under CC0. The
 // logos remain the trademarks of their owners. Each is drawn in the colours of
 // the original logo; Slack's four pieces and Gmail's envelope are cut by colour.
