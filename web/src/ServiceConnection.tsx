@@ -72,7 +72,7 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
       )
       refusedToken(result)
       if (result.ok && 'authorization_url' in result.data) {
-        // Consent happens in another tab: this one keeps the session in memory.
+        // Consent happens in another tab: the session stays in this one.
         const url = result.data.authorization_url
         setConsentUrl(url)
         setBlocked(!tab)
