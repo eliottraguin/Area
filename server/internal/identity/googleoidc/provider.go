@@ -20,9 +20,9 @@ const issuer = "https://accounts.google.com"
 const HealthURL = issuer + "/.well-known/openid-configuration"
 
 type Provider struct {
-	config   oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	client   *http.Client
+	config oauth2.Config
+	keys   *oidc.RemoteKeySet
+	client *http.Client
 }
 
 func New(clientID, secret, callback string) *Provider {
@@ -43,7 +43,7 @@ func New(clientID, secret, callback string) *Provider {
 				AuthStyle: oauth2.AuthStyleInParams,
 			},
 		},
-		verifier: oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: clientID, SupportedSigningAlgs: []string{oidc.RS256}}),
+		keys: keys,
 	}
 }
 
@@ -52,6 +52,21 @@ func (*Provider) Issuer() string { return issuer }
 func (p *Provider) AuthorizationURL(state, nonce, challenge string) string {
 	return p.config.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.SetAuthURLParam("code_challenge", challenge),
 		oauth2.SetAuthURLParam("code_challenge_method", "S256"), oauth2.SetAuthURLParam("prompt", "select_account"))
+}
+
+// Keep the cache shared, but record fetch failures per verification.
+// IDTokenVerifier formats the key set error without preserving its cause.
+type verificationKeys struct {
+	remote      *oidc.RemoteKeySet
+	fetchFailed bool
+}
+
+func (k *verificationKeys) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
+	payload, err := k.remote.VerifySignature(ctx, raw)
+	// go-oidc v3.22 wraps only refresh failures in RemoteKeySet.
+	// An invalid signature after a successful refresh has no wrapped error.
+	k.fetchFailed = errors.Unwrap(err) != nil
+	return payload, err
 }
 
 func (p *Provider) Exchange(ctx context.Context, code, verifier string, nonceHash []byte) (identity.VerifiedIdentity, error) {
@@ -66,8 +81,13 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier string, nonceHas
 		return identity.VerifiedIdentity{}, identity.ErrOIDCProvider
 	}
 	raw, _ := token.Extra("id_token").(string)
-	id, err := p.verifier.Verify(ctx, raw)
+	keys := &verificationKeys{remote: p.keys}
+	validator := oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: p.config.ClientID, SupportedSigningAlgs: []string{oidc.RS256}})
+	id, err := validator.Verify(ctx, raw)
 	if err != nil {
+		if keys.fetchFailed {
+			return identity.VerifiedIdentity{}, identity.ErrOIDCProvider
+		}
 		return identity.VerifiedIdentity{}, identity.ErrOIDCCallback
 	}
 	hash := sha256.Sum256([]byte(id.Nonce))

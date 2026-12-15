@@ -64,8 +64,13 @@ func TestGoogleVerification(t *testing.T) {
 		keys[i] = jose.JSONWebKey{Key: key, KeyID: kid, Algorithm: "RS256", Use: "sig"}
 	}
 	var current atomic.Int32
+	var unavailable atomic.Bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+		if unavailable.Load() {
+			http.Error(w, "upstream detail", http.StatusServiceUnavailable)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{keys[current.Load()].Public()}})
 	})
@@ -139,7 +144,13 @@ func TestGoogleVerification(t *testing.T) {
 			}
 		})
 	}
+	unavailable.Store(true)
+	good() // The cached key still works during an outage.
 	current.Store(1)
+	if _, err := p.Exchange(t.Context(), "valid", "expected-verifier", nonce[:]); !errors.Is(err, identity.ErrOIDCProvider) {
+		t.Fatalf("JWKS unavailable: got %v, want provider error", err)
+	}
+	unavailable.Store(false)
 	good()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
