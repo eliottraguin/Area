@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { NavLink, Route, Routes } from 'react-router'
+import { useEffect, useState } from 'react'
+import { NavLink, Route, Routes, useLocation } from 'react-router'
 import { useTranslation } from '@area/i18n'
 import Home from './Home'
 import LanguageSwitch from './LanguageSwitch'
@@ -12,9 +12,18 @@ import { useSession } from './session'
 import WorkflowEditor from './WorkflowEditor'
 import WorkflowList from './WorkflowList'
 
+// The pages of the account itself are not where a user wants to land after signing in.
+const accountPages = ['/login', '/register', '/confirm']
+
 export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
   const { t, i18n } = useTranslation()
   const { session, signOut } = useSession()
+
+  // Where the user was before the sign-in, to take them back there.
+  const location = useLocation()
+  const [lastPage, setLastPage] = useState('/')
+  const page = location.pathname + location.search
+  if (!accountPages.includes(location.pathname) && page !== lastPage) setLastPage(page)
 
   // Screen readers pick their voice from the language of the page.
   useEffect(() => {
@@ -60,7 +69,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <Route path="/workflows" element={<WorkflowList apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
-          <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} returnTo={lastPage} />} />
           <Route path="/register" element={<Register apiBaseUrl={apiBaseUrl} />} />
           <Route path="/confirm" element={<Confirm apiBaseUrl={apiBaseUrl} />} />
           <Route path="*" element={<NotFound />} />

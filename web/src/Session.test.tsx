@@ -70,19 +70,28 @@ function fillAndSubmit() {
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
-test('signs in, shows who is connected and leaves the login page', async () => {
+test('signs in, shows who is connected and goes to the home page', async () => {
   const calls = stubApi(() => Response.json(session(inOneDay()), { status: 201 }))
   renderApp()
   fillAndSubmit()
 
   expect(await screen.findByText('Signed in as ada@example.test')).toBeDefined()
-  expect(await screen.findByRole('heading', { name: 'Services' })).toBeDefined()
+  expect(await screen.findByRole('heading', { name: 'Automate your services' })).toBeDefined()
   expect(navigation().queryByRole('link', { name: 'Sign in' })).toBeNull()
   expect(calls[0]).toMatchObject({
     method: 'POST',
     path: '/sessions',
     body: { email: 'ada@example.test', password: 'correct horse battery' },
   })
+})
+
+test('takes the user back to the page they were on before signing in', async () => {
+  stubApi(() => Response.json(session(inOneDay()), { status: 201 }))
+  renderApp('/workflows')
+  fireEvent.click(navigation().getByRole('link', { name: 'Sign in' }))
+  fillAndSubmit()
+  expect(await screen.findByRole('heading', { name: 'Workflows' })).toBeDefined()
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull()
 })
 
 test('keeps the session over a reload, in this tab only', async () => {

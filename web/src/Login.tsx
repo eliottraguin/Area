@@ -6,7 +6,8 @@ import Field from './Field'
 import { useSession } from './session'
 import { useSubmit } from './useSubmit'
 
-export default function Login({ apiBaseUrl }: { apiBaseUrl: string }) {
+/** `returnTo` is the page the user was on before the sign-in. */
+export default function Login({ apiBaseUrl, returnTo }: { apiBaseUrl: string; returnTo: string }) {
   const { t } = useTranslation()
   const { session, expired, signIn } = useSession()
   const [email, setEmail] = useState('')
@@ -14,7 +15,7 @@ export default function Login({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { pending, problem, submit } = useSubmit()
 
   // Nothing to do here once signed in.
-  if (session) return <Navigate to="/services" replace />
+  if (session) return <Navigate to={returnTo} replace />
 
   async function signInWithForm(event: FormEvent) {
     event.preventDefault()
