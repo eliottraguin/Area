@@ -133,7 +133,8 @@ function Capabilities({
       <ul>
         {items.map((item) => (
           <li key={item.id}>
-            {capability(serviceId, item)} <code>{`${serviceId}/${item.id}`}</code>
+            <span className="capability">{capability(serviceId, item)}</span>
+            <code>{`${serviceId}/${item.id}`}</code>
           </li>
         ))}
       </ul>

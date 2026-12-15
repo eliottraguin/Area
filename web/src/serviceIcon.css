@@ -1,4 +1,4 @@
-/* In ink: the theme has no colour per service. */
+/* The colour comes from the logo itself; the ink is only a fallback. */
 .service-icon {
   width: 1.1em;
   height: 1.1em;
