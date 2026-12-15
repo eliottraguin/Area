@@ -225,7 +225,20 @@ export const en = {
     signOut: 'Sign out',
   },
   home: {
-    title: 'Home',
+    title: 'Automate your services',
+    intro:
+      'AREA links your online services. When something happens in one of them (an action), AREA does something in another (a reaction).',
+    example: 'For example: when a mail arrives in Gmail, post a message in Slack.',
+    stepsTitle: 'How it works',
+    steps: {
+      connect: 'Connect your services and give AREA access.',
+      build: 'Build a workflow: pick an action, then one or more reactions.',
+      run: 'Leave it running: AREA reacts for you.',
+    },
+    visitor: 'Create an account to start, or sign in if you already have one.',
+    welcome: 'Welcome back. Pick up where you left off.',
+    toServices: 'Connect your services',
+    toWorkflows: 'Your workflows',
   },
   notFound: {
     title: 'Page not found',

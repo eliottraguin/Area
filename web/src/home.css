@@ -1,0 +1,26 @@
+/* The presentation page: wider than a form, with the actions side by side. */
+.home {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.home .lead {
+  font-size: 1.15em;
+}
+
+.home .logos .service-icon {
+  width: 2.2em;
+  height: 2.2em;
+  margin-right: 16px;
+}
+
+.home .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+
+.home ol {
+  padding-left: 1.4em;
+}

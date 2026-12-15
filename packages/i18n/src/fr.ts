@@ -227,7 +227,20 @@ export const fr: typeof en = {
     signOut: 'Se déconnecter',
   },
   home: {
-    title: 'Accueil',
+    title: 'Automatisez vos services',
+    intro:
+      'AREA relie vos services en ligne. Quand quelque chose se passe dans l’un d’eux (une action), AREA fait quelque chose dans un autre (une réaction).',
+    example: 'Par exemple : quand un mail arrive dans Gmail, publier un message dans Slack.',
+    stepsTitle: 'Comment ça marche',
+    steps: {
+      connect: 'Connectez vos services et donnez-leur accès à AREA.',
+      build: 'Construisez un workflow : choisissez une action, puis une ou plusieurs réactions.',
+      run: 'Laissez-le tourner : AREA réagit à votre place.',
+    },
+    visitor: 'Créez un compte pour commencer, ou connectez-vous si vous en avez déjà un.',
+    welcome: 'Bon retour. Reprenez là où vous en étiez.',
+    toServices: 'Connecter vos services',
+    toWorkflows: 'Vos workflows',
   },
   notFound: {
     title: 'Page introuvable',

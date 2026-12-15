@@ -92,3 +92,14 @@ test('follows the browser until a language is chosen', () => {
   localStorage.setItem('area.language', 'en')
   expect(initialLanguage()).toBe('en')
 })
+
+test('presents AREA to a visitor and offers to register or sign in', async () => {
+  stubServices(answer(Response.json(catalogue)))
+  renderApp('en', '/')
+  expect(screen.getByRole('heading', { name: 'Automate your services' })).toBeDefined()
+  expect(screen.getByText(/When something happens in one of them/)).toBeDefined()
+  const home = screen.getByRole('region', { name: 'Automate your services' })
+  expect(within(home).getByRole('link', { name: 'Create an account' }).getAttribute('href')).toBe('/register')
+  expect(within(home).getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login')
+  expect(within(home).queryByRole('link', { name: 'Your workflows' })).toBeNull()
+})
