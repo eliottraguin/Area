@@ -187,8 +187,7 @@ button:disabled {
   cursor: default;
 }
 
-input:not([type='checkbox']),
-select {
+input:not([type='checkbox']) {
   min-height: 44px;
   max-width: 100%;
   padding: 0 12px;
@@ -242,7 +241,7 @@ small[role='alert'] {
   color: var(--danger);
 }
 
-[aria-invalid='true']:is(input, select) {
+[aria-invalid='true']:is(input) {
   border-color: var(--danger);
 }
 
@@ -351,10 +350,6 @@ a.primary {
 .editor fieldset {
   min-width: 0;
   background: var(--surface);
-}
-
-.editor select {
-  width: 100%;
 }
 
 .editor > .step,
@@ -506,4 +501,9 @@ section:is([aria-labelledby='services-title'], [aria-labelledby='workflows-title
 
 .search input[type='search'] {
   min-width: 260px;
+}
+
+
+.language .select {
+  min-width: 150px;
 }
