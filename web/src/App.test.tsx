@@ -24,7 +24,7 @@ function stubServices(services: () => Promise<Response>) {
   )
 }
 
-const answer = (response: Response) => () => Promise.resolve(response)
+const answer = (response: Response) => () => Promise.resolve(response.clone())
 
 function renderApp(language: Language = 'en', path = '/services') {
   render(

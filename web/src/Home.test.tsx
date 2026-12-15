@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
+import catalogue from '../../api/fixtures/listServices/200.json'
 import Home from './Home'
 import { SessionContext, type Session } from './session'
 
@@ -19,7 +20,20 @@ const session: Session = {
 function renderHome(signedIn: boolean) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => Response.json({ version: 'v1.2.3', commit: '9f1731e0c2b5a4b1d7a3e8f6c4d2b0a9e8f7c6d5' })),
+    vi.fn(async (request: Request) => {
+      const { pathname } = new URL(request.url)
+      if (pathname === '/services') return Response.json(catalogue)
+      if (pathname === '/workflows')
+        return Response.json({
+          workflows: [
+            { id: 'a', name: 'One', enabled: true },
+            { id: 'b', name: 'Two', enabled: false },
+          ],
+        })
+      if (pathname === '/subscriptions')
+        return Response.json({ subscriptions: [{ service_id: 'github', status: 'active' }] })
+      return Response.json({ version: 'v1.2.3', commit: '9f1731e0c2b5a4b1d7a3e8f6c4d2b0a9e8f7c6d5' })
+    }),
   )
   render(
     <I18nextProvider i18n={createI18n('en')}>
@@ -40,18 +54,24 @@ function renderHome(signedIn: boolean) {
   )
 }
 
-test('links a signed-in user to their services and workflows', async () => {
+test('shows a signed-in user where they stand and where to go', async () => {
   renderHome(true)
+  expect(screen.getByRole('link', { name: 'Create a workflow' }).getAttribute('href')).toBe('/workflows/new')
   expect(screen.getByRole('link', { name: 'Connect your services' }).getAttribute('href')).toBe('/services')
-  expect(screen.getByRole('link', { name: 'Your workflows' }).getAttribute('href')).toBe('/workflows')
   expect(screen.queryByRole('link', { name: 'Create an account' })).toBeNull()
+  expect(await screen.findByText('1 / 2')).toBeDefined()
   expect(await screen.findByText('Server v1.2.3 (9f1731e)')).toBeDefined()
+  const connected = screen.getByText('Services connected').nextElementSibling
+  await waitFor(() => expect(connected?.textContent).toBe('1'))
 })
 
-test('explains how AREA works to a visitor', async () => {
+test('presents AREA to a visitor: examples, services and the steps', async () => {
   renderHome(false)
+  expect(screen.getByRole('link', { name: 'Create an account' }).getAttribute('href')).toBe('/register')
+  expect(screen.queryByRole('heading', { name: 'Your activity' })).toBeNull()
+  expect(screen.getAllByRole('link', { name: 'Build this' })).toHaveLength(3)
+  expect(screen.getAllByRole('link', { name: 'Build this' })[0].getAttribute('href')).toBe('/register')
   expect(screen.getByRole('heading', { name: 'How it works' })).toBeDefined()
-  expect(screen.getAllByRole('listitem')).toHaveLength(3)
-  expect(screen.queryByRole('link', { name: 'Your workflows' })).toBeNull()
+  expect(await screen.findByText('Actions 1 · REActions 2')).toBeDefined()
   expect(await screen.findByText('Server v1.2.3 (9f1731e)')).toBeDefined()
 })

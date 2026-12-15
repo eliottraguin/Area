@@ -1,17 +1,38 @@
-/* The presentation page: wider than a form, with the actions side by side. */
+/* The presentation page: wider than a form, in blocks that follow one another. */
 .home {
-  max-width: 640px;
+  max-width: 960px;
   margin: 0 auto;
+}
+
+.home section {
+  margin-bottom: 48px;
+}
+
+.home h3 {
+  margin: 0 0 16px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 40px;
+  align-items: center;
+}
+
+.hero h2 {
+  font-size: clamp(32px, 5vw, 52px);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
 }
 
 .home .lead {
   font-size: 1.15em;
-}
-
-.home .logos .service-icon {
-  width: 2.2em;
-  height: 2.2em;
-  margin-right: 16px;
 }
 
 .home .actions {
@@ -21,6 +42,160 @@
   align-items: center;
 }
 
-.home ol {
-  padding-left: 1.4em;
+/* The example workflow: two cards of the editor, linked by its line. */
+.flow {
+  margin: 0;
+}
+
+.flow-card {
+  padding: 16px 20px;
+  background: var(--soft);
+  border: var(--rule);
+}
+
+.flow-card p {
+  margin: 0;
+}
+
+.flow-kind {
+  margin-bottom: 8px !important;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+
+.flow .service-icon {
+  width: 1.6em;
+  height: 1.6em;
+  vertical-align: -0.4em;
+}
+
+.flow figcaption {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin: 0;
+}
+
+.stats > div {
+  padding: 20px;
+  border: var(--rule);
+}
+
+.stats dt {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.stats dd {
+  margin: 4px 0 12px;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.cards article {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.cards h4 {
+  margin: 0 0 8px;
+  font-family: var(--sans);
+  font-size: 18px;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.cards p {
+  margin: 0 0 16px;
+}
+
+.cards a {
+  margin-top: auto;
+}
+
+.chain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 28px;
+}
+
+.chain .service-icon {
+  width: 1.4em;
+  height: 1.4em;
+  margin: 0;
+}
+
+.logos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.logos li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px;
+  border: var(--rule);
+}
+
+.logos .service-icon {
+  width: 3em;
+  height: 3em;
+  margin: 0 0 12px;
+}
+
+.logos span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  counter-increment: step;
+}
+
+.steps li::before {
+  display: block;
+  content: '0' counter(step);
+  font-family: var(--mono);
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--accent-text);
 }
