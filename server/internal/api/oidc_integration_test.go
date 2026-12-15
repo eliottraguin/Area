@@ -376,6 +376,26 @@ func TestOIDCAtomicClaims(t *testing.T) {
 	}
 }
 
+func TestOIDCCleanupPreservesLiveTickets(t *testing.T) {
+	a := newOIDCApp(t, "http://example.com")
+	exchange := a.callback("alice", "web", "")
+	// Simulate delayed ticket issuance after a callback near flow expiry.
+	a.sql("UPDATE oidc_flows SET expires_at=now()-interval '11 minutes', consumed_at=now()-interval '12 minutes'")
+	if err := a.service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var result api.OIDCResult
+	a.post("/oidc/exchange", "", exchange, 200, &result)
+	if result.Proof == nil {
+		t.Fatal("expected a registration proof")
+	}
+	a.sql("UPDATE oidc_tickets SET expires_at=now() WHERE purpose='exchange'")
+	if err := a.service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a.post("/oidc/register", "", api.OIDCDecision{Proof: *result.Proof, CodeVerifier: exchange.CodeVerifier}, 201, nil)
+}
+
 func TestOIDCCallbackThroughCaddy(t *testing.T) {
 	a := newOIDCApp(t, "https://area.example/api")
 	handler := newServer(t).WithAccounts(a.pool, nil).WithOIDC(a.service).WithTrustedProxyHeaders(true).Handler()

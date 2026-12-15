@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"golang.org/x/oauth2"
 )
 
@@ -85,17 +86,30 @@ func recentSession(ctx context.Context, db oidcQueryer, token string) (string, s
 	return id, user, nil
 }
 
-// Cleanup removes bounded batches. A callback just before expiry still
-// needs time for the Google request and both client handoffs. Retain the
-// parent for ten minutes after consumption, even between ticket writes.
+// Cleanup retains recently consumed flows between handoffs. Each ticket's
+// lifetime starts at insertion, so it may outlive that grace period.
 func (o *OIDC) Cleanup(ctx context.Context) error {
-	_, err := o.pool.Exec(ctx, `
-		DELETE FROM oidc_flows WHERE id IN (
-			SELECT id FROM oidc_flows
-			WHERE expires_at < now()
-			  AND (consumed_at IS NULL OR consumed_at < now() - $1::interval)
-			ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
-		)
-	`, flowLifetime)
-	return err
+	const noLiveTickets = `NOT EXISTS (
+		SELECT 1 FROM oidc_tickets t WHERE t.flow_id = f.id AND t.expires_at > now()
+	)`
+	return pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		var ids []pgtype.UUID
+		err := tx.QueryRow(ctx, `
+			SELECT ARRAY(
+				SELECT f.id FROM oidc_flows f
+				WHERE f.expires_at < now()
+				  AND (f.consumed_at IS NULL OR f.consumed_at < now() - $1::interval)
+				  AND `+noLiveTickets+`
+				ORDER BY f.expires_at LIMIT 500 FOR UPDATE SKIP LOCKED
+			)
+		`, flowLifetime).Scan(&ids)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		// The row locks block new foreign key references. A fresh snapshot
+		// also sees tickets committed just before we acquired those locks.
+		_, err = tx.Exec(ctx, `
+			DELETE FROM oidc_flows f WHERE f.id = ANY($1) AND `+noLiveTickets, ids)
+		return err
+	})
 }
