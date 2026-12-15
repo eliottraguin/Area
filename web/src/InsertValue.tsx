@@ -15,15 +15,15 @@ export default function InsertValue({ field, values, onInsert }: Props) {
   return (
     <details>
       <summary>{t('editor.insertInto', { field })}</summary>
-      {values.map(({ reference }) => (
+      {values.map(({ reference, label }) => (
         <button
           key={reference}
           type="button"
           className="value"
-          aria-label={t('editor.insert', { reference, field })}
+          aria-label={t('editor.insert', { reference: label, field })}
           onClick={() => onInsert(reference)}
         >
-          {reference}
+          {label}
         </button>
       ))}
     </details>

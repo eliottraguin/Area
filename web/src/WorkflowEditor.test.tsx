@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
 import { SessionContext, type Session } from './session'
+import { choose } from './testSelect'
 import WorkflowEditor from './WorkflowEditor'
 
 afterEach(() => {
@@ -42,16 +43,19 @@ function renderEditor(save: () => Response) {
   return requests
 }
 
-const type = (label: string | RegExp, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } })
+const type = (label: string | RegExp, value: string) => {
+  const control = screen.getByLabelText(label)
+  if (control.getAttribute('role') === 'combobox') choose(control, value)
+  else fireEvent.change(control, { target: { value } })
+}
 
 async function fill() {
   await screen.findByLabelText('Name')
   type('Name', 'Mails to GitHub')
   type('Trigger', 'gmail/message.received')
-  type('Reaction step1', 'github/issue.create')
-  type('repository', 'ada/area-triage')
-  type('title', 'A mail')
+  type('Reaction 1', 'github/issue.create')
+  type('Repository', 'ada/area-triage')
+  type('Title', 'A mail')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
 }
 
@@ -97,9 +101,9 @@ test('puts a reaction behind a condition', async () => {
   fireEvent.click(screen.getByLabelText('Add a condition'))
   type(/^Value to test/, '{{ trigger.subject }}')
   type('Compared with', 'bug')
-  type('Reaction then1', 'github/issue.create')
-  type('repository', 'ada/area-triage')
-  type('title', '{{ trigger.subject }}')
+  type('Reaction 1, if true', 'github/issue.create')
+  type('Repository', 'ada/area-triage')
+  type('Title', '{{ trigger.subject }}')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
 
   await screen.findByText('the list')
@@ -129,20 +133,20 @@ test('adds, reorders and removes reactions and keeps the focus on them', async (
   const select = (id: string) => screen.getByLabelText(`Reaction ${id}`)
 
   fireEvent.click(button('Add a reaction'))
-  expect(document.activeElement).toBe(select('step2'))
+  expect(document.activeElement).toBe(select('2'))
 
   type('Name', 'Two reactions')
   type('Trigger', 'gmail/message.received')
-  for (const [id, title] of [['step1', 'first'], ['step2', 'second']]) {
+  for (const [id, title] of [['1', 'first'], ['2', 'second']]) {
     type(`Reaction ${id}`, 'github/issue.create')
     const step = within(select(id).closest('fieldset')!)
-    fireEvent.change(step.getByLabelText('repository'), { target: { value: 'ada/area' } })
-    fireEvent.change(step.getByLabelText('title'), { target: { value: title } })
+    fireEvent.change(step.getByLabelText('Repository'), { target: { value: 'ada/area' } })
+    fireEvent.change(step.getByLabelText('Title'), { target: { value: title } })
   }
 
-  fireEvent.click(button('Move step2 up'))
+  fireEvent.click(button('Move 2 up'))
   // step2 is now first: it cannot go further up.
-  expect(document.activeElement).toBe(button('Move step2 down'))
+  expect(document.activeElement).toBe(button('Move 2 down'))
   fireEvent.click(button('Save the workflow'))
   await screen.findByText('the list')
   const sent = await requests[0].json()
@@ -154,11 +158,11 @@ test('moves the focus to a neighbour when a reaction is removed', async () => {
   await screen.findByLabelText('Name')
   fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
 
-  fireEvent.click(screen.getByRole('button', { name: /^Reaction step1/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Remove step1' }))
-  expect(document.activeElement).toBe(screen.getByLabelText('Reaction step2'))
+  fireEvent.click(screen.getByRole('button', { name: /^Reaction 1/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove 1' }))
+  expect(document.activeElement).toBe(screen.getByLabelText('Reaction 2'))
   // The last reaction of a workflow without a condition stays.
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove step2' }).disabled).toBe(true)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove 2' }).disabled).toBe(true)
 })
 
 test('offers only the values of the trigger and of earlier steps', async () => {
@@ -166,17 +170,17 @@ test('offers only the values of the trigger and of earlier steps', async () => {
   await screen.findByLabelText('Name')
   type('Trigger', 'gmail/message.received')
   fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
-  type('Reaction step1', 'github/issue.create')
-  type('Reaction step2', 'github/issue.create')
+  type('Reaction 1', 'github/issue.create')
+  type('Reaction 2', 'github/issue.create')
   const step = (id: string) =>
     within(screen.getByLabelText(`Reaction ${id}`).closest('fieldset')!)
-  const fromStep1 = { name: 'Insert {{ step1.url }} into title' }
+  const fromStep1 = { name: 'Insert Link (Reaction 1) into Title' }
 
-  expect(step('step1').queryByRole('button', fromStep1)).toBeNull()
-  fireEvent.click(step('step2').getByRole('button', { name: 'Insert {{ trigger.subject }} into title' }))
-  fireEvent.click(step('step2').getByRole('button', fromStep1))
-  expect(step('step2').getByLabelText<HTMLInputElement>('title').value).toBe(
-    '{{ trigger.subject }} {{ step1.url }}',
+  expect(step('1').queryByRole('button', fromStep1)).toBeNull()
+  fireEvent.click(step('2').getByRole('button', { name: 'Insert Mail subject into Title' }))
+  fireEvent.click(step('2').getByRole('button', fromStep1))
+  expect(step('2').getByLabelText<HTMLInputElement>('Title').value).toBe(
+    '{Mail subject} {Link (Reaction 1)}',
   )
 })
 
@@ -200,9 +204,9 @@ test('shows each refusal at its field and goes to the first one', async () => {
     await screen.findByText('This reference names nothing that exists. ({{ x.y }})'),
   ).toBeDefined()
   expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true')
-  expect(screen.getByLabelText('title').getAttribute('aria-invalid')).toBe('true')
+  expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true')
   expect(document.activeElement).toBe(screen.getByLabelText('Name'))
-  expect(screen.getByLabelText<HTMLInputElement>('title').value).toBe('A mail')
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('A mail')
 })
 
 const saved = {
@@ -256,7 +260,7 @@ function renderSaved(workflow: object) {
 test('reopens a saved workflow and saves it with its structure', async () => {
   const requests = renderSaved(saved)
   expect((await screen.findByLabelText<HTMLInputElement>('Name')).value).toBe('Bug mails')
-  type('repository', 'ada/other')
+  type('Repository', 'ada/other')
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
   await screen.findByText('the list')
 
@@ -278,15 +282,31 @@ test('folds the other reactions, and opens one the browser finds incomplete', as
   await screen.findByLabelText('Name')
   type('Name', 'Two reactions')
   type('Trigger', 'gmail/message.received')
-  type('Reaction step1', 'github/issue.create')
+  type('Reaction 1', 'github/issue.create')
   fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
 
   // step1 is now a single line naming what it does.
-  expect(screen.getByRole('button', { name: /^Reaction step1 · GitHub/ })).toBeDefined()
-  expect(screen.queryByRole('textbox', { name: 'repository' })).toBeNull()
+  expect(screen.getByRole('button', { name: /^Reaction 1 · GitHub/ })).toBeDefined()
+  expect(screen.queryByRole('textbox', { name: 'Repository' })).toBeNull()
 
   // Its required fields are empty: saving opens it instead of failing silently.
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
-  expect(screen.getByRole('textbox', { name: 'repository' })).toBeDefined()
+  expect(screen.getByRole('textbox', { name: 'Repository' })).toBeDefined()
   expect(requests).toHaveLength(0)
+})
+
+test('saves the reference behind a readable name that was typed', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Mails')
+  type('Trigger', 'gmail/message.received')
+  type('Reaction 1', 'github/issue.create')
+  type('Repository', 'ada/area')
+  type('Title', 'New: {Mail subject} {unknown}')
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('New: {Mail subject} {unknown}')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.reactions[0].parameters.title).toBe('New: {{ trigger.subject }} {unknown}')
 })

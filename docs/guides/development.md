@@ -167,8 +167,9 @@ as `Authorization: Bearer <token>` on protected requests. The server stores its
 hash, and the token expires after 24 hours. Never place the token in URLs or
 logs. Use `DELETE /sessions/current` to revoke the current session on logout.
 
-- **Web** keeps the token in application memory. A reload or a new tab requires
-  sign-in again. Avoid local storage and session storage.
+- **Web** keeps the token in the session storage of the tab: a reload keeps the
+  user signed in, a new tab or closing the tab requires sign-in again. Never use
+  local storage, which every tab shares and which is kept for good.
 - **Android** keeps the token in Expo SecureStore, isolated by server address and
   account. Clear it on logout or when the server rejects the session. On a server
   switch, use only the session stored for the selected server and account.
@@ -313,8 +314,8 @@ Start the stack with `docker compose up -d --build --wait` and open
 3. Come back to the first tab: it reads the connections again when it regains
    focus. Repeat for the other services.
 
-Keep the first tab open: the session lives in memory, so a reload signs you
-out. The service grants stay stored. A service whose `AREA_*` variables are
+Keep the first tab open: the session belongs to that tab, so the tab opened for
+consent has none. The service grants stay stored. A service whose `AREA_*` variables are
 empty answers `503` when you try to connect it.
 
 Then follow the

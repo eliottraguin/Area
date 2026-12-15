@@ -4,7 +4,7 @@ import { useTranslation } from '@area/i18n'
 import NodeFields from './NodeFields'
 import ServiceIcon from './ServiceIcon'
 import { nextNode, type NodeDraft, type Option } from './nodeDraft'
-import { outputsOf, type Value } from './values'
+import { readable, useOutputs, useStepName, type Value } from './values'
 import { IssuesContext } from './workflowIssues'
 import './reactions.css'
 
@@ -42,6 +42,12 @@ export default function ReactionList({
   const [selected, setSelected] = useState<string | undefined>(nodes[0]?.id)
   const [incomplete, setIncomplete] = useState<string[]>([])
   const issues = useContext(IssuesContext)
+  const outputsOf = useOutputs()
+  const stepName = useStepName()
+  const before = (index: number) => [
+    ...values,
+    ...outputsOf(nodes.slice(0, index), choices, { numbered: true }),
+  ]
   const isOpen = (id: string) =>
     id === selected || incomplete.includes(id) || issues.some((issue) => issue.node_id === id)
 
@@ -50,9 +56,9 @@ export default function ReactionList({
     setIncomplete([])
   }
 
-  function summary({ id, choice, values }: NodeDraft) {
+  function summary({ id, choice, values: typed }: NodeDraft, index: number) {
     const chosen = choices.find((item) => item.choice === choice)?.label
-    return [t('editor.reactionNamed', { id }), chosen, ...Object.values(values)]
+    return [t('editor.reactionNamed', { id: stepName(id) }), chosen, ...Object.values(typed).map((value) => readable(value, before(index)))]
       .filter(Boolean)
       .join(' · ')
   }
@@ -65,7 +71,7 @@ export default function ReactionList({
     }
   }, [wanted])
 
-  const select = (id: string) => `[data-step="${id}"] select`
+  const select = (id: string) => `[data-step="${id}"] [role="combobox"]`
   const action = (id: string, name: string) => `[data-step="${id}"] [data-action="${name}"]`
 
   function add() {
@@ -115,19 +121,19 @@ export default function ReactionList({
               }}
             >
               <ServiceIcon id={node.choice.split('/')[0]} />
-              {summary(node)}
+              {summary(node, index)}
             </button>
           )}
           <div hidden={!isOpen(node.id)}>
             <NodeFields
-              legend={t('editor.reactionNamed', { id: node.id })}
+              legend={t('editor.reactionNamed', { id: stepName(node.id) })}
               choices={choices}
               draft={node}
               onChange={(changed) =>
                 onChange(nodes.map((item) => (item.id === node.id ? changed : item)))
               }
               optional={optional}
-              values={[...values, ...outputsOf(nodes.slice(0, index), choices)]}
+              values={before(index)}
             />
             <button
               type="button"
@@ -136,7 +142,7 @@ export default function ReactionList({
               disabled={index === 0}
               onClick={() => move(index, -1)}
             >
-              {t('editor.moveUp', { id: node.id })}
+              {t('editor.moveUp', { id: stepName(node.id) })}
             </button>{' '}
             <button
               type="button"
@@ -145,10 +151,10 @@ export default function ReactionList({
               disabled={index === nodes.length - 1}
               onClick={() => move(index, 1)}
             >
-              {t('editor.moveDown', { id: node.id })}
+              {t('editor.moveDown', { id: stepName(node.id) })}
             </button>{' '}
             <button type="button" className="quiet" disabled={nodes.length <= minimum} onClick={() => remove(index)}>
-              {t('editor.remove', { id: node.id })}
+              {t('editor.remove', { id: stepName(node.id) })}
             </button>
           </div>
         </div>

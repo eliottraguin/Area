@@ -67,13 +67,22 @@ async function write(target: Locator, text: string) {
 
 // Typing the start of an entry selects it in a closed list.
 async function choose(list: Locator, entry: string) {
-  await write(list, entry)
-  await expect(list.locator('option:checked')).toHaveText(entry)
+  // Accented letters do not reach a list as key presses: stop before the first.
+  await write(list, entry.split(/[^ -~]/)[0])
+  await expect(list).toHaveText(entry)
 }
 
 const languages = [
   {
     locale: 'en-US',
+    repository: 'Repository',
+    title: 'Title',
+    channel: 'Channel',
+    message: 'Message',
+    subject: '{Mail subject}',
+    mail: 'A mail was received',
+    issue: 'Create an issue',
+    post: 'Post a message',
     signIn: 'Sign in',
     email: 'Email address',
     password: 'Password',
@@ -84,20 +93,28 @@ const languages = [
     addCondition: 'Add a condition',
     left: 'Value to test',
     insertLeft: 'Insert a value into Value to test',
-    insertSubject: 'Insert {{ trigger.subject }} into Value to test',
+    insertSubject: 'Insert Mail subject into Value to test',
     right: 'Compared with',
-    removeStep: 'Remove step1',
+    removeStep: 'Remove 1',
     add: 'Add a reaction',
-    first: 'Reaction then1',
-    second: 'Reaction then2',
-    moveUp: 'Move then2 up',
-    moveDown: 'Move then2 down',
+    first: 'Reaction 1, if true',
+    second: 'Reaction 2, if true',
+    moveUp: 'Move 2, if true up',
+    moveDown: 'Move 2, if true down',
     save: 'Save the workflow',
     tooLong: 'This value is too long.',
     edit: 'Edit Bug mails',
   },
   {
     locale: 'fr-FR',
+    repository: 'Dépôt',
+    title: 'Titre',
+    channel: 'Canal',
+    message: 'Message',
+    subject: '{Objet du mail}',
+    mail: 'Un mail est reçu',
+    issue: 'Créer une issue',
+    post: 'Publier un message',
     signIn: 'Se connecter',
     email: 'Adresse e-mail',
     password: 'Mot de passe',
@@ -108,14 +125,14 @@ const languages = [
     addCondition: 'Ajouter une condition',
     left: 'Valeur testée',
     insertLeft: 'Insérer une valeur dans Valeur testée',
-    insertSubject: 'Insérer {{ trigger.subject }} dans Valeur testée',
+    insertSubject: 'Insérer Objet du mail dans Valeur testée',
     right: 'Comparée à',
-    removeStep: 'Retirer step1',
+    removeStep: 'Retirer 1',
     add: 'Ajouter une réaction',
-    first: 'Réaction then1',
-    second: 'Réaction then2',
-    moveUp: 'Monter then2',
-    moveDown: 'Descendre then2',
+    first: 'Réaction 1, si vrai',
+    second: 'Réaction 2, si vrai',
+    moveUp: 'Monter 2, si vrai',
+    moveDown: 'Descendre 2, si vrai',
     save: 'Enregistrer le workflow',
     tooLong: 'Cette valeur est trop longue.',
     edit: 'Modifier Bug mails',
@@ -146,7 +163,7 @@ for (const words of languages) {
       await signIn()
       await press(link(words.create))
       await write(field(words.name), 'Bug mails')
-      await choose(list(words.trigger), 'Gmail: A mail was received')
+      await choose(list(words.trigger), words.mail)
 
       await press(page.getByRole('checkbox', { name: words.addCondition }), 'Space')
       await press(page.locator('summary', { hasText: words.insertLeft }))
@@ -154,16 +171,16 @@ for (const words of languages) {
       await write(field(words.right), 'bug')
       await press(button(words.removeStep))
 
-      await choose(list(words.first), 'GitHub: Create an issue')
-      await write(step(words.first).getByRole('textbox', { name: 'repository' }), 'ada/triage')
-      await write(step(words.first).getByRole('textbox', { name: 'title' }), 'A bug')
+      await choose(list(words.first), words.issue)
+      await write(step(words.first).getByRole('textbox', { name: words.repository }), 'ada/triage')
+      await write(step(words.first).getByRole('textbox', { name: words.title }), 'A bug')
 
       // The second "add" button belongs to the "if true" branch.
       await press(button(words.add).nth(1))
       await expect(list(words.second)).toBeFocused()
-      await choose(list(words.second), 'Slack: Post a message')
-      await write(step(words.second).getByRole('textbox', { name: 'channel' }), 'triage')
-      await write(step(words.second).getByRole('textbox', { name: 'message' }), 'New bug')
+      await choose(list(words.second), words.post)
+      await write(step(words.second).getByRole('textbox', { name: words.channel }), 'triage')
+      await write(step(words.second).getByRole('textbox', { name: words.message }), 'New bug')
 
       // The focus follows the step that moves.
       await press(button(words.moveUp))
@@ -173,7 +190,7 @@ for (const words of languages) {
 
       await press(button(words.save))
       await expect(page.getByRole('alert').filter({ hasText: words.tooLong })).toBeVisible()
-      const title = step(words.first).getByRole('textbox', { name: 'title' })
+      const title = step(words.first).getByRole('textbox', { name: words.title })
       await expect(title).toBeFocused()
       await expect(title).toHaveValue('A bug')
       await press(button(words.save))
@@ -184,12 +201,12 @@ for (const words of languages) {
       await signIn()
       await press(link(words.edit))
       await expect(field(words.name)).toHaveValue('Bug mails')
-      await expect(field(words.left)).toHaveValue('{{ trigger.subject }}')
-      await expect(list(words.first).locator('option:checked')).toHaveText('GitHub: Create an issue')
+      await expect(field(words.left)).toHaveValue(words.subject)
+      await expect(list(words.first)).toHaveText(words.issue)
       // The other reactions are folded: open the second one.
       await press(page.getByRole('button', { name: new RegExp(`^${words.second} ·`) }))
       await expect(list(words.second)).toBeFocused()
-      await expect(list(words.second).locator('option:checked')).toHaveText('Slack: Post a message')
+      await expect(list(words.second)).toHaveText(words.post)
     })
   })
 }

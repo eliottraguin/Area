@@ -4,7 +4,7 @@ import type { Schemas } from '@area/api-client'
 export type Session = Schemas['Session']
 
 export type SessionContext = {
-  /** Undefined when nobody is signed in. Kept in memory only: a reload signs out. */
+  /** Undefined when nobody is signed in. Kept in the session storage of the tab: a reload keeps it, a new tab does not. */
   session?: Session
   /** True when the last session ended because it ran out, not because the user left. */
   expired: boolean

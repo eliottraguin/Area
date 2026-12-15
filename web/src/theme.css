@@ -7,6 +7,8 @@
   --ink: #111111;
   --muted: #555555;
   --accent: #ff4f1a;
+  /* The accent is too pale for small text on white: this orange reads. */
+  --accent-text: #c2410c;
   --on-accent: #111111;
   --danger: #b3261e;
 
@@ -185,8 +187,7 @@ button:disabled {
   cursor: default;
 }
 
-input:not([type='checkbox']),
-select {
+input:not([type='checkbox']) {
   min-height: 44px;
   max-width: 100%;
   padding: 0 12px;
@@ -240,7 +241,7 @@ small[role='alert'] {
   color: var(--danger);
 }
 
-[aria-invalid='true']:is(input, select) {
+[aria-invalid='true']:is(input) {
   border-color: var(--danger);
 }
 
@@ -297,7 +298,7 @@ article h4 {
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent-text);
 }
 
 article ul {
@@ -306,8 +307,20 @@ article ul {
   list-style: none;
 }
 
+article li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--soft);
+}
+
+article li .capability {
+  font-weight: 600;
+}
+
 article li code {
-  margin-left: 4px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -337,10 +350,6 @@ a.primary {
 .editor fieldset {
   min-width: 0;
   background: var(--surface);
-}
-
-.editor select {
-  width: 100%;
 }
 
 .editor > .step,
@@ -480,4 +489,21 @@ section:is([aria-labelledby='services-title'], [aria-labelledby='workflows-title
 
 section:is([aria-labelledby='services-title'], [aria-labelledby='workflows-title']) > article {
   margin: 0;
+}
+
+/* The search of the workflow list: both fields on one line when there is room. */
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-bottom: 16px;
+}
+
+.search input[type='search'] {
+  min-width: 260px;
+}
+
+
+.language .select {
+  min-width: 150px;
 }

@@ -8,6 +8,7 @@ import {
   type Schemas,
 } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import { useCatalogue } from './catalogue'
 import ConditionFields from './ConditionFields'
 import Field from './Field'
 import IssueList from './IssueList'
@@ -17,7 +18,7 @@ import ReactionList from './ReactionList'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
-import { outputsOf } from './values'
+import { useOutputs } from './values'
 import { fromWorkflow, newWorkflow, toBody, type FormDraft } from './workflowDraft'
 import { IssuesContext, issuesOf, useIssues } from './workflowIssues'
 
@@ -52,6 +53,7 @@ type EditorProps = { apiBaseUrl: string; token: string; workflowId?: string }
 function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
   const { t } = useTranslation()
   const { expire } = useSession()
+  const { capability: describe } = useCatalogue()
   const catalogue = useApi(
     useCallback(
       (signal: AbortSignal) =>
@@ -120,8 +122,8 @@ function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
     return <p role="status">{t(workflowId ? 'workflows.loading' : 'services.loading')}</p>
   }
 
-  const actions = options(catalogue.result.data.services, 'actions')
-  const reactions = options(catalogue.result.data.services, 'reactions')
+  const actions = options(catalogue.result.data.services, 'actions', describe)
+  const reactions = options(catalogue.result.data.services, 'reactions', describe)
   const workflow = saved.result.data
   const initial = workflow ? fromWorkflow(workflow, actions, reactions) : newWorkflow()
   if (!initial) return <p role="alert">{t('editor.unsupported')}</p>
@@ -149,6 +151,8 @@ function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: Fo
   const { name, trigger, steps, condition } = draft
   const set = (change: Partial<FormDraft>) => setDraft((current) => ({ ...current, ...change }))
   const issues = issuesOf(error)
+  const outputsOf = useOutputs()
+  const fromTrigger = outputsOf([trigger], actions, { numbered: false })
   const form = useRef<HTMLFormElement>(null)
   // A refused save brings the reader to the first thing to correct.
   useEffect(() => {
@@ -197,10 +201,10 @@ function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: Fo
           // With a condition, its branches may hold all the reactions.
           minimum={condition.enabled ? 0 : 1}
           optional={condition.enabled}
-          values={outputsOf([trigger], actions)}
+          values={fromTrigger}
         />
         <ConditionFields
-          values={[...outputsOf([trigger], actions), ...outputsOf(steps, reactions)]}
+          values={[...fromTrigger, ...outputsOf(steps, reactions, { numbered: true })]}
           reactions={reactions}
           draft={condition}
           onChange={(condition) => set({ condition })}

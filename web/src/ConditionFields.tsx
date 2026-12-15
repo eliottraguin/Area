@@ -5,8 +5,9 @@ import Field from './Field'
 import InsertValue from './InsertValue'
 import IssueList from './IssueList'
 import ReactionList from './ReactionList'
+import Select from './Select'
 import type { Option } from './nodeDraft'
-import type { Value } from './values'
+import { readable, referenced, type Value } from './values'
 import { useIssues } from './workflowIssues'
 
 type Props = {
@@ -47,8 +48,8 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
             label={t('editor.left')}
             error={issues.of('left')}
             required
-            value={draft.left}
-            onChange={(event) => set({ left: event.target.value })}
+            value={readable(draft.left, values)}
+            onChange={(event) => set({ left: referenced(event.target.value, values) })}
           />
           <InsertValue
             field={t('editor.left')}
@@ -58,26 +59,22 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
           <p>
             <label htmlFor={operatorId}>{t('editor.operator')}</label>
             <br />
-            <select
+            <Select
               id={operatorId}
               value={draft.operator}
-              onChange={(event) =>
-                set({ operator: event.target.value as ConditionDraft['operator'] })
-              }
-            >
-              {operators.map((operator) => (
-                <option key={operator} value={operator}>
-                  {t(`editor.operators.${operator}`)}
-                </option>
-              ))}
-            </select>
+              onChange={(operator) => set({ operator: operator as ConditionDraft['operator'] })}
+              choices={operators.map((operator) => ({
+                value: operator,
+                label: t(`editor.operators.${operator}`),
+              }))}
+            />
           </p>
           <Field
             label={t('editor.right')}
             error={issues.of('right')}
             required
-            value={draft.right}
-            onChange={(event) => set({ right: event.target.value })}
+            value={readable(draft.right, values)}
+            onChange={(event) => set({ right: referenced(event.target.value, values) })}
           />
           <InsertValue
             field={t('editor.right')}

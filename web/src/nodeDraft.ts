@@ -21,16 +21,26 @@ export function nextNode(prefix: string, nodes: NodeDraft[]) {
 
 export type Option = {
   choice: string
+  /** The service and the choice, as the summary of a step reads them. */
   label: string
+  /** The choice alone: the list groups the choices by service. */
+  name: string
+  service: string
   service_id: string
   capability: Schemas['Capability']
 }
 
-export function options(services: Schemas['Service'][], kind: 'actions' | 'reactions'): Option[] {
+export function options(
+  services: Schemas['Service'][],
+  kind: 'actions' | 'reactions',
+  describe: (serviceId: string, capability: Schemas['Capability']) => string,
+): Option[] {
   return services.flatMap((service) =>
     service[kind].map((capability) => ({
       choice: `${service.id}/${capability.id}`,
-      label: `${service.name}: ${capability.description}`,
+      label: `${service.name}: ${describe(service.id, capability)}`,
+      name: describe(service.id, capability),
+      service: service.name,
       service_id: service.id,
       capability,
     })),

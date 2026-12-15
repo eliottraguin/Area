@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
+import Confirm from './Confirm'
 import Register from './Register'
 
 afterEach(() => {
@@ -27,11 +28,14 @@ function stubApi(...answers: (Response | Promise<Response>)[]) {
 const problem = (status: number, errors?: { code: string; field: string }[]) =>
   Response.json({ title: 'Problem', status, errors }, { status, headers: { 'Content-Type': 'application/problem+json' } })
 
-function renderRegister() {
+function renderRegister(start = '/register') {
   render(
     <I18nextProvider i18n={createI18n('en')}>
-      <MemoryRouter>
-        <Register apiBaseUrl="http://api.test" />
+      <MemoryRouter initialEntries={[start]}>
+        <Routes>
+          <Route path="/register" element={<Register apiBaseUrl="http://api.test" />} />
+          <Route path="/confirm" element={<Confirm apiBaseUrl="http://api.test" />} />
+        </Routes>
       </MemoryRouter>
     </I18nextProvider>,
   )
@@ -46,21 +50,25 @@ function fillRegistration() {
   type('Password', 'correct horse battery')
 }
 
-test('registers, then confirms with the code and the same password', async () => {
+test('registers, then confirms on its own page with the code and the password', async () => {
   const calls = stubApi(new Response(null, { status: 202 }), new Response(null, { status: 204 }))
   renderRegister()
   fillRegistration()
   fireEvent.click(screen.getByRole('button', { name: 'Create the account' }))
 
+  // The code is asked on its own page, which knows the address and not the password.
   expect(await screen.findByRole('heading', { name: 'Confirm your account' })).toBeDefined()
   expect(screen.getByText(/ada@example\.test/)).toBeDefined()
-  // The focus moves in an effect, which can run after the heading shows up.
-  await waitFor(() => expect(document.activeElement?.textContent).toBe('Confirm your account'))
+  expect((screen.getByLabelText('Email address') as HTMLInputElement).value).toBe('ada@example.test')
+  expect((screen.getByLabelText('Password') as HTMLInputElement).value).toBe('')
 
   type('Confirmation code', '038451')
+  type('Password', 'correct horse battery')
   fireEvent.click(screen.getByRole('button', { name: 'Confirm the account' }))
 
   expect(await screen.findByText('Your account is confirmed.')).toBeDefined()
+  // The focus moves in an effect, which can run after the text shows up.
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('Confirm your account'))
   expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/login')
   expect(calls).toEqual([
     { path: '/accounts', body: { email: 'ada@example.test', password: 'correct horse battery' } },
@@ -120,6 +128,7 @@ test('explains a wrong confirmation code and lets the user retry', async () => {
   await screen.findByRole('heading', { name: 'Confirm your account' })
 
   type('Confirmation code', '111111')
+  type('Password', 'correct horse battery')
   fireEvent.click(screen.getByRole('button', { name: 'Confirm the account' }))
   expect(await screen.findByText(/The code is wrong or has expired/)).toBeDefined()
   expect((screen.getByLabelText('Confirmation code') as HTMLInputElement).value).toBe('111111')
@@ -131,9 +140,17 @@ test('explains a wrong confirmation code and lets the user retry', async () => {
 
 test('lets a user who already has a code go straight to the confirmation', async () => {
   renderRegister()
-  fireEvent.click(screen.getByRole('button', { name: 'I already have a confirmation code' }))
+  fireEvent.click(screen.getByRole('link', { name: 'I already have a confirmation code' }))
   expect(await screen.findByRole('heading', { name: 'Confirm your account' })).toBeDefined()
   expect(screen.getByText(/Enter the six-digit code received by email/)).toBeDefined()
+})
+
+test('opens the confirmation page directly, and goes back to the registration', async () => {
+  renderRegister('/confirm')
+  expect(screen.getByRole('heading', { name: 'Confirm your account' })).toBeDefined()
+  expect((screen.getByLabelText('Email address') as HTMLInputElement).value).toBe('')
+  fireEvent.click(screen.getByRole('link', { name: 'Back' }))
+  expect(await screen.findByRole('heading', { name: 'Create an account' })).toBeDefined()
 })
 
 test('reports an unreachable server', async () => {

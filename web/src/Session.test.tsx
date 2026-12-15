@@ -70,13 +70,13 @@ function fillAndSubmit() {
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
 
-test('signs in, shows who is connected and leaves the login page', async () => {
+test('signs in, shows who is connected and goes to the home page', async () => {
   const calls = stubApi(() => Response.json(session(inOneDay()), { status: 201 }))
   renderApp()
   fillAndSubmit()
 
   expect(await screen.findByText('Signed in as ada@example.test')).toBeDefined()
-  expect(await screen.findByRole('heading', { name: 'Services' })).toBeDefined()
+  expect(await screen.findByRole('heading', { name: 'Automate your services' })).toBeDefined()
   expect(navigation().queryByRole('link', { name: 'Sign in' })).toBeNull()
   expect(calls[0]).toMatchObject({
     method: 'POST',
@@ -85,13 +85,49 @@ test('signs in, shows who is connected and leaves the login page', async () => {
   })
 })
 
-test('keeps the token in memory only', async () => {
+test('takes the user back to the page they were on before signing in', async () => {
+  stubApi(() => Response.json(session(inOneDay()), { status: 201 }))
+  renderApp('/workflows')
+  fireEvent.click(navigation().getByRole('link', { name: 'Sign in' }))
+  fillAndSubmit()
+  expect(await screen.findByRole('heading', { name: 'Workflows' })).toBeDefined()
+  expect(screen.queryByRole('heading', { name: 'Sign in' })).toBeNull()
+})
+
+test('keeps the session over a reload, in this tab only', async () => {
   stubApi(() => Response.json(session(inOneDay()), { status: 201 }))
   renderApp()
   fillAndSubmit()
   await screen.findByText('Signed in as ada@example.test')
+  // Never in the local storage, which every tab shares and which is kept for good.
   expect(JSON.stringify({ ...localStorage })).not.toContain('secret-token')
+
+  cleanup()
+  renderApp('/')
+  expect(await screen.findByText('Signed in as ada@example.test')).toBeDefined()
+})
+
+test('forgets the session when the user signs out', async () => {
+  stubApi(() => Response.json(session(inOneDay()), { status: 201 }))
+  renderApp()
+  fillAndSubmit()
+  await screen.findByText('Signed in as ada@example.test')
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   expect(JSON.stringify({ ...sessionStorage })).not.toContain('secret-token')
+
+  cleanup()
+  renderApp('/')
+  expect(screen.queryByText('Signed in as ada@example.test')).toBeNull()
+})
+
+test('does not restore a session that has run out', async () => {
+  sessionStorage.setItem(
+    'area.session:http://api.test',
+    JSON.stringify(session(new Date(Date.now() - 1000).toISOString())),
+  )
+  stubApi(() => new Response(null, { status: 500 }))
+  renderApp('/')
+  expect(screen.queryByText('Signed in as ada@example.test')).toBeNull()
 })
 
 test('says the credentials are wrong without saying which one, and keeps the input', async () => {

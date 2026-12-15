@@ -135,7 +135,7 @@ with `curl` and `jq`.
 
 1. In the web client, create an account, confirm it with the code received by
    mail, sign in, and connect Gmail, GitHub and Slack on **Services**. Stay in
-   that tab: a reload signs you out.
+   that tab: the session belongs to it, and a new tab has none.
 2. On **Workflows**, choose **Create a workflow**. Give it a name and pick the
    Gmail trigger *A mail was received*.
 3. Check **Add a condition**. In **Value to test**, insert the mail's `subject`
@@ -195,8 +195,8 @@ message of a real execution in the MVP release evidence
 
 - **Clients.** The web client shows no run history. Android has no sign-in or
   workflow screens.
-- **Sign-in.** Email and password only; OIDC is not implemented. A web reload
-  signs the user out.
+- **Sign-in.** Email and password only; OIDC is not implemented. A web tab keeps
+  its session over a reload; a new tab asks to sign in.
 - **Triggers.** Only Gmail `message.received` is polled. GitHub `issue.opened`
   is declared in the catalogue but cannot be enabled.
 - **Gmail.** A message over 8 MiB is read without its body, so a `bug` that is

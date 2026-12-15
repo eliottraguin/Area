@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import Select from './Select'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
+import { matches, useWorkflowTexts, type StatusFilter } from './workflowSearch'
 
 type Workflow = Schemas['WorkflowSummary']
 
@@ -56,6 +58,12 @@ function Workflows({ apiBaseUrl, token }: { apiBaseUrl: string; token: string })
   const [list, setList] = useState<Workflow[]>()
   if (result?.ok && list !== result.data.workflows) setList(result.data.workflows)
 
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const searching = query.trim() !== ''
+  const { texts, ready } = useWorkflowTexts(apiBaseUrl, token, list ?? [], searching)
+  const shown = list?.filter((workflow) => matches(workflow, query, status, texts))
+
   const refused = result && !result.ok && result.error.kind === 'http' && result.error.status === 401
   useEffect(() => {
     if (refused) expire()
@@ -77,7 +85,40 @@ function Workflows({ apiBaseUrl, token }: { apiBaseUrl: string; token: string })
         </>
       )}
       {list?.length === 0 && <p role="status">{t('workflows.empty')}</p>}
-      {list?.map((workflow) => (
+      {list && list.length > 0 && (
+        <form role="search" className="search" onSubmit={(event) => event.preventDefault()}>
+          <p>
+            <label htmlFor="workflow-search">{t('workflows.search')}</label>
+            <br />
+            <input
+              id="workflow-search"
+              type="search"
+              value={query}
+              placeholder={t('workflows.searchHint')}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </p>
+          <p>
+            <label htmlFor="workflow-status">{t('workflows.filter')}</label>
+            <br />
+            <Select
+              id="workflow-status"
+              value={status}
+              onChange={(value) => setStatus(value as StatusFilter)}
+              choices={[
+                { value: 'all', label: t('workflows.all') },
+                { value: 'enabled', label: t('workflows.onlyEnabled') },
+                { value: 'disabled', label: t('workflows.onlyDisabled') },
+              ]}
+            />
+          </p>
+        </form>
+      )}
+      {searching && !ready && <p role="status">{t('workflows.searching')}</p>}
+      {shown?.length === 0 && list && list.length > 0 && (
+        <p role="status">{t('workflows.noMatch')}</p>
+      )}
+      {shown?.map((workflow) => (
         <WorkflowCard
           key={workflow.id}
           workflow={workflow}
