@@ -91,3 +91,44 @@ func (o *OIDC) Register(ctx context.Context, proof, verifier string) (Authentica
 	}
 	return session, nil
 }
+
+func (o *OIDC) Link(ctx context.Context, token, proof, verifier string) error {
+	return pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		session, user, err := recentSession(ctx, tx, token)
+		if err != nil {
+			return err
+		}
+		ticket, err := o.consume(ctx, tx, proof, verifier, "choice", "link")
+		if err != nil {
+			return err
+		}
+		if ticket.SessionID != nil && *ticket.SessionID != session {
+			return ErrOIDCProof
+		}
+		if !verifiedAddress(ticket.VerifiedIdentity) {
+			return ErrOIDCEmail
+		}
+		var owner string
+		err = tx.QueryRow(ctx, `
+			SELECT user_id::text FROM external_identities
+			WHERE provider = $1 AND subject = $2
+		`, ticket.Issuer, ticket.Subject).Scan(&owner)
+		if err == nil {
+			if owner == user {
+				return nil
+			}
+			return ErrIdentityLinked
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		owner, err = emailOwner(ctx, tx, ticket.Email)
+		if err != nil {
+			return err
+		}
+		if owner != "" && owner != user {
+			return ErrIdentityLinked
+		}
+		return attachIdentity(ctx, tx, user, ticket.VerifiedIdentity)
+	})
+}
