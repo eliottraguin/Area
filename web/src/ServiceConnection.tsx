@@ -29,6 +29,8 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
   const { session, expire } = useSession()
   const { pending, problem, submit } = useSubmit()
   const [consentUrl, setConsentUrl] = useState<string>()
+  // The browser refused to open the tab: the user opens it from a link.
+  const [blocked, setBlocked] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const status = subscription?.status
   const waitingForConsent = consentUrl !== undefined && status !== 'active'
@@ -52,6 +54,9 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
   }
 
   async function connect() {
+    // Only the click may open a tab, not the answer that comes after it. The
+    // tab starts empty and goes to the provider once the server has answered.
+    const tab = window.open('about:blank', '_blank')
     await submit(async () => {
       const result = await toResult(
         client.PUT('/subscriptions/{service_id}', {
@@ -66,10 +71,18 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
         },
       )
       refusedToken(result)
-      if (result.ok) {
+      if (result.ok && 'authorization_url' in result.data) {
         // Consent happens in another tab: this one keeps the session in memory.
-        if ('authorization_url' in result.data) setConsentUrl(result.data.authorization_url)
-        else onChanged()
+        const url = result.data.authorization_url
+        setConsentUrl(url)
+        setBlocked(!tab)
+        if (tab) {
+          tab.opener = null
+          tab.location.href = url
+        }
+      } else {
+        tab?.close()
+        if (result.ok) onChanged()
       }
       return result
     })
@@ -119,9 +132,13 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
       )}
       {waitingForConsent && (
         <p role="status">
-          <a href={consentUrl} target="_blank" rel="noopener noreferrer">
-            {t('connection.authorize', { name })}
-          </a>{' '}
+          {blocked && (
+            <>
+              <a href={consentUrl} target="_blank" rel="noopener noreferrer">
+                {t('connection.authorize', { name })}
+              </a>{' '}
+            </>
+          )}
           {t('connection.authorizeHelp')}
         </p>
       )}

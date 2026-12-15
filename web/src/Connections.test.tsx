@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
@@ -6,9 +6,15 @@ import catalogue from '../../api/fixtures/listServices/200.json'
 import ServiceList from './ServiceList'
 import { SessionContext, type Session } from './session'
 
+// jsdom opens no tab: by default the browser refuses, and the page shows a link.
+beforeEach(() => {
+  vi.spyOn(window, 'open').mockReturnValue(null)
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 const session: Session = {
@@ -95,6 +101,28 @@ test('opens the consent in a new tab, then shows the service as connected when t
   await comeBackUntil(() => expect(within(card('GitHub')).getByText('Connected')).toBeDefined())
   expect(screen.queryByRole('link', { name: /Authorize GitHub/ })).toBeNull()
   expect(screen.getByRole('button', { name: 'Disconnect GitHub' })).toBeDefined()
+})
+
+test('opens the consent page in a new tab from the click itself', async () => {
+  const tab = { opener: {}, location: { href: '' }, close: vi.fn() }
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+  stubServer([], () => consent('https://github.com/login/oauth/authorize?state=x'))
+  renderList()
+  fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }))
+  await waitFor(() => expect(tab.location.href).toBe('https://github.com/login/oauth/authorize?state=x'))
+  expect(open).toHaveBeenCalledWith('about:blank', '_blank')
+  expect(tab.opener).toBeNull()
+  expect(screen.queryByRole('link', { name: /Authorize GitHub/ })).toBeNull()
+})
+
+test('closes the empty tab when the service cannot be connected', async () => {
+  const tab = { opener: {}, location: { href: '' }, close: vi.fn() }
+  vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+  stubServer([], () => new Response(null, { status: 404 }))
+  renderList()
+  fireEvent.click(await screen.findByRole('button', { name: 'Connect GitHub' }))
+  await screen.findByRole('alert')
+  expect(tab.close).toHaveBeenCalled()
 })
 
 test('keeps the consent link while the list is reloaded', async () => {
