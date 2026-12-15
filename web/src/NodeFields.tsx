@@ -6,10 +6,11 @@ import InsertValue from './InsertValue'
 import IssueList from './IssueList'
 import ServiceIcon from './ServiceIcon'
 import type { NodeDraft, Option } from './nodeDraft'
-import { fitting, type Value } from './values'
+import { fitting, readable, referenced, type Value } from './values'
 import { useIssues } from './workflowIssues'
 
-const reference = String.raw`\{\{.*\}\}`
+// A value of an earlier step, under its readable name.
+const reference = String.raw`\{.*\}`
 const numberOrReference = {
   integer: String.raw`-?\d+|` + reference,
   number: String.raw`-?\d+(\.\d+)?|` + reference,
@@ -84,9 +85,9 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
                   <option value="">{t('editor.choose')}</option>
                   <option value="true">{t('editor.yes')}</option>
                   <option value="false">{t('editor.no')}</option>
-                  {usable.map(({ reference }) => (
+                  {usable.map(({ reference, label }) => (
                     <option key={reference} value={reference}>
-                      {reference}
+                      {label}
                     </option>
                   ))}
                 </select>
@@ -106,8 +107,8 @@ export default function NodeFields({ legend, choices, draft, onChange, optional,
               inputMode={type === 'string' ? undefined : 'decimal'}
               pattern={type === 'string' ? undefined : numberOrReference[type]}
               required={required}
-              value={value}
-              onChange={(event) => set(name, event.target.value)}
+              value={readable(value, values)}
+              onChange={(event) => set(name, referenced(event.target.value, values))}
             />
             <InsertValue
               field={label}

@@ -6,7 +6,7 @@ import InsertValue from './InsertValue'
 import IssueList from './IssueList'
 import ReactionList from './ReactionList'
 import type { Option } from './nodeDraft'
-import type { Value } from './values'
+import { readable, referenced, type Value } from './values'
 import { useIssues } from './workflowIssues'
 
 type Props = {
@@ -47,8 +47,8 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
             label={t('editor.left')}
             error={issues.of('left')}
             required
-            value={draft.left}
-            onChange={(event) => set({ left: event.target.value })}
+            value={readable(draft.left, values)}
+            onChange={(event) => set({ left: referenced(event.target.value, values) })}
           />
           <InsertValue
             field={t('editor.left')}
@@ -76,8 +76,8 @@ export default function ConditionFields({ values, reactions, draft, onChange }: 
             label={t('editor.right')}
             error={issues.of('right')}
             required
-            value={draft.right}
-            onChange={(event) => set({ right: event.target.value })}
+            value={readable(draft.right, values)}
+            onChange={(event) => set({ right: referenced(event.target.value, values) })}
           />
           <InsertValue
             field={t('editor.right')}

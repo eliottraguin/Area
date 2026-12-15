@@ -126,6 +126,27 @@ export const fr: typeof en = {
     rejected: 'Le workflow est refusé. Vérifiez les valeurs saisies.',
   },
   catalogue: {
+    outputs: {
+      gmail: {
+        subject: 'Objet du mail',
+        body: 'Corps du mail',
+        from: 'Expéditeur',
+        message_id: 'Identifiant du mail',
+      },
+      github: {
+        number: 'Numéro de l’issue',
+        title: 'Titre de l’issue',
+        body: 'Texte de l’issue',
+        url: 'Lien',
+        repository: 'Dépôt',
+      },
+      slack: {
+        channel: 'Canal',
+        message_id: 'Identifiant du message',
+        text: 'Texte',
+        user: 'Auteur',
+      },
+    },
     services: {
       gmail: 'Les mails d’une boîte Gmail',
       github: 'Les issues d’un dépôt GitHub',

@@ -170,13 +170,13 @@ test('offers only the values of the trigger and of earlier steps', async () => {
   type('Reaction step2', 'github/issue.create')
   const step = (id: string) =>
     within(screen.getByLabelText(`Reaction ${id}`).closest('fieldset')!)
-  const fromStep1 = { name: 'Insert {{ step1.url }} into Title' }
+  const fromStep1 = { name: 'Insert Link (step1) into Title' }
 
   expect(step('step1').queryByRole('button', fromStep1)).toBeNull()
-  fireEvent.click(step('step2').getByRole('button', { name: 'Insert {{ trigger.subject }} into Title' }))
+  fireEvent.click(step('step2').getByRole('button', { name: 'Insert Mail subject into Title' }))
   fireEvent.click(step('step2').getByRole('button', fromStep1))
   expect(step('step2').getByLabelText<HTMLInputElement>('Title').value).toBe(
-    '{{ trigger.subject }} {{ step1.url }}',
+    '{Mail subject} {Link (step1)}',
   )
 })
 
@@ -289,4 +289,20 @@ test('folds the other reactions, and opens one the browser finds incomplete', as
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
   expect(screen.getByRole('textbox', { name: 'Repository' })).toBeDefined()
   expect(requests).toHaveLength(0)
+})
+
+test('saves the reference behind a readable name that was typed', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Mails')
+  type('Trigger', 'gmail/message.received')
+  type('Reaction step1', 'github/issue.create')
+  type('Repository', 'ada/area')
+  type('Title', 'New: {Mail subject} {unknown}')
+  expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('New: {Mail subject} {unknown}')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.reactions[0].parameters.title).toBe('New: {{ trigger.subject }} {unknown}')
 })

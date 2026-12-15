@@ -124,6 +124,27 @@ export const en = {
     rejected: 'The workflow is refused. Check the values you entered.',
   },
   catalogue: {
+    outputs: {
+      gmail: {
+        subject: 'Mail subject',
+        body: 'Mail body',
+        from: 'Sender',
+        message_id: 'Mail identifier',
+      },
+      github: {
+        number: 'Issue number',
+        title: 'Issue title',
+        body: 'Issue text',
+        url: 'Link',
+        repository: 'Repository',
+      },
+      slack: {
+        channel: 'Channel',
+        message_id: 'Message identifier',
+        text: 'Text',
+        user: 'Author',
+      },
+    },
     services: {
       gmail: 'Mails of a Gmail mailbox',
       github: 'Issues of a GitHub repository',

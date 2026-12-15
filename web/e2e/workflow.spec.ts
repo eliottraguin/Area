@@ -79,6 +79,7 @@ const languages = [
     title: 'Title',
     channel: 'Channel',
     message: 'Message',
+    subject: '{Mail subject}',
     mail: 'Gmail: A mail was received',
     issue: 'GitHub: Create an issue',
     post: 'Slack: Post a message',
@@ -92,7 +93,7 @@ const languages = [
     addCondition: 'Add a condition',
     left: 'Value to test',
     insertLeft: 'Insert a value into Value to test',
-    insertSubject: 'Insert {{ trigger.subject }} into Value to test',
+    insertSubject: 'Insert Mail subject into Value to test',
     right: 'Compared with',
     removeStep: 'Remove step1',
     add: 'Add a reaction',
@@ -110,6 +111,7 @@ const languages = [
     title: 'Titre',
     channel: 'Canal',
     message: 'Message',
+    subject: '{Objet du mail}',
     mail: 'Gmail: Un mail est reçu',
     issue: 'GitHub: Créer une issue',
     post: 'Slack: Publier un message',
@@ -123,7 +125,7 @@ const languages = [
     addCondition: 'Ajouter une condition',
     left: 'Valeur testée',
     insertLeft: 'Insérer une valeur dans Valeur testée',
-    insertSubject: 'Insérer {{ trigger.subject }} dans Valeur testée',
+    insertSubject: 'Insérer Objet du mail dans Valeur testée',
     right: 'Comparée à',
     removeStep: 'Retirer step1',
     add: 'Ajouter une réaction',
@@ -199,7 +201,7 @@ for (const words of languages) {
       await signIn()
       await press(link(words.edit))
       await expect(field(words.name)).toHaveValue('Bug mails')
-      await expect(field(words.left)).toHaveValue('{{ trigger.subject }}')
+      await expect(field(words.left)).toHaveValue(words.subject)
       await expect(list(words.first).locator('option:checked')).toHaveText(words.issue)
       // The other reactions are folded: open the second one.
       await press(page.getByRole('button', { name: new RegExp(`^${words.second} ·`) }))
