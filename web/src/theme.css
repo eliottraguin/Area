@@ -495,3 +495,15 @@ section:is([aria-labelledby='services-title'], [aria-labelledby='workflows-title
 section:is([aria-labelledby='services-title'], [aria-labelledby='workflows-title']) > article {
   margin: 0;
 }
+
+/* The search of the workflow list: both fields on one line when there is room. */
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-bottom: 16px;
+}
+
+.search input[type='search'] {
+  min-width: 260px;
+}
