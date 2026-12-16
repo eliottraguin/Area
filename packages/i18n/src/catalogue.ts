@@ -1,5 +1,7 @@
-import type { Schemas } from '@area/api-client'
-import { useTranslation } from '@area/i18n'
+import { useTranslation } from 'react-i18next'
+
+type Entry = { id: string; description: string }
+type Parameter = { name: string; description?: string }
 
 /**
  * The server describes its catalogue in English. These give the text in the
@@ -13,11 +15,11 @@ export function useCatalogue() {
   const flat = (id: string) => id.replaceAll('.', '_')
 
   return {
-    service: ({ id, description }: Schemas['Service']) =>
+    service: ({ id, description }: Entry) =>
       text(`catalogue.services.${id}`, description),
-    capability: (serviceId: string, { id, description }: Schemas['Capability']) =>
+    capability: (serviceId: string, { id, description }: Entry) =>
       text(`catalogue.capabilities.${serviceId}.${flat(id)}`, description),
-    parameter: ({ name, description }: Schemas['Parameter']) => ({
+    parameter: ({ name, description }: Parameter) => ({
       label: text(`catalogue.parameters.${name}.label`, name),
       hint: description && text(`catalogue.parameters.${name}.hint`, description),
     }),
