@@ -185,7 +185,8 @@ foreground instead of opening a browser chooser):
 adb shell am start -W -a android.intent.action.VIEW -d "area://oauth/callback" com.area.mobile
 ```
 
-The full OIDC round trip is tested once sign-in exists (issues #31 and #43).
+The [OIDC guide](oidc.md) describes the server flow and its native redirect
+check. Device sign-in and session isolation belong to [#43](https://github.com/eliottraguin/Area/issues/43).
 
 ## Release signing
 
