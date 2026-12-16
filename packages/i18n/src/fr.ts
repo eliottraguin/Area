@@ -145,6 +145,7 @@ export const fr: typeof en = {
         subject: 'Objet du mail',
         body: 'Corps du mail',
         from: 'Expéditeur',
+        thread_id: 'Identifiant de la conversation',
         message_id: 'Identifiant du mail',
       },
       github: {
@@ -168,6 +169,7 @@ export const fr: typeof en = {
     },
     capabilities: {
       gmail: {
+        mail_response: 'Répondre dans la conversation Gmail d’origine',
         mail_send: 'Envoyer un mail',
         message_received: 'Un mail est reçu',
       },
@@ -181,6 +183,7 @@ export const fr: typeof en = {
       },
     },
     parameters: {
+      message_id: { label: 'Identifiant du mail d’origine', hint: 'Utilisez l’identifiant du mail fourni par le déclencheur Gmail.' },
       to: { label: 'Destinataire' },
       subject: { label: 'Objet' },
       repository: { label: 'Dépôt', hint: 'Dépôt, sous la forme propriétaire/nom' },

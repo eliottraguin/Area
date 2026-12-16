@@ -8,11 +8,11 @@ import (
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
-// Reactions sends new messages with the workflow owner's grant.
+// Reactions sends new messages and replies with the workflow owner's grant.
 type Reactions struct{ Access oauthflow.Access }
 
 func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any, error) {
-	if r.Capability != "mail.send" {
+	if r.Capability != "mail.send" && r.Capability != "mail.response" {
 		return nil, &engine.NodeError{Code: engine.CodeReactionUnavailable, Message: "Unsupported Gmail reaction", Permanent: true}
 	}
 	run, node, ok := strings.Cut(r.IdempotencyKey, ":")
@@ -33,7 +33,13 @@ func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any
 	if err != nil {
 		return nil, err
 	}
-	mail, err := newMail(r.Parameters)
+	var mail outgoingMail
+	if r.Capability == "mail.response" {
+		id, _ := r.Parameters["message_id"].(string)
+		mail, err = responseMail(ctx, api, id)
+	} else {
+		mail, err = newMail(r.Parameters)
+	}
 	if err != nil {
 		return nil, err
 	}
