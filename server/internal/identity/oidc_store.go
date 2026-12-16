@@ -41,21 +41,29 @@ func (o *OIDC) consume(ctx context.Context, tx pgx.Tx, value, verifier string, p
 		return ticket, ErrOIDCProof
 	}
 	var expired bool
+	var callback string
 	err := tx.QueryRow(ctx, `
 		UPDATE oidc_tickets t SET consumed_at = clock_timestamp()
 		FROM oidc_flows f WHERE t.flow_id = f.id AND t.ticket_hash = $1 AND t.consumed_at IS NULL
-		AND t.purpose = ANY($2) AND f.client_challenge = $3 AND t.issuer = $4 AND f.callback_uri = $5
+		AND t.purpose = ANY($2) AND f.client_challenge = $3 AND t.issuer = f.issuer
 		RETURNING t.flow_id::text, f.session_id::text, t.issuer, t.subject, t.email, t.email_verified,
-		t.expires_at <= clock_timestamp()
-	`, digest(value), purposes, oauth2.S256ChallengeFromVerifier(verifier), o.provider.Issuer(), o.callback).
-		Scan(&ticket.FlowID, &ticket.SessionID, &ticket.Issuer, &ticket.Subject, &ticket.Email, &ticket.EmailVerified, &expired)
+		f.callback_uri, t.expires_at <= clock_timestamp()
+	`, digest(value), purposes, oauth2.S256ChallengeFromVerifier(verifier)).
+		Scan(&ticket.FlowID, &ticket.SessionID, &ticket.Issuer, &ticket.Subject, &ticket.Email, &ticket.EmailVerified, &callback, &expired)
 	if errors.Is(err, pgx.ErrNoRows) {
+		return ticket, ErrOIDCProof
+	}
+	if err != nil {
+		return ticket, err
+	}
+	// Reject stale bindings inside the transaction so consumption rolls back.
+	if current, ok := o.callbacks[ticket.Issuer]; !ok || current != callback {
 		return ticket, ErrOIDCProof
 	}
 	if expired {
 		return ticket, ErrOIDCExpired
 	}
-	return ticket, err
+	return ticket, nil
 }
 
 // Both the session and its owner stay locked until the linking transaction

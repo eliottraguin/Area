@@ -12,11 +12,11 @@ import (
 	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
 )
 
-type testProvider struct{}
+type testProvider string
 
-func (testProvider) Issuer() string { return "https://accounts.google.com" }
-func (testProvider) AuthorizationURL(state, _, _ string) string {
-	return "https://accounts.google.com/?state=" + state
+func (p testProvider) Issuer() string { return string(p) }
+func (p testProvider) AuthorizationURL(state, _, _ string) string {
+	return p.Issuer() + "/?state=" + state
 }
 func (p testProvider) Exchange(_ context.Context, _, _ string, _ []byte) (VerifiedIdentity, error) {
 	return VerifiedIdentity{Issuer: p.Issuer(), Subject: "one", Email: "new@example.test", EmailVerified: true}, nil
@@ -31,7 +31,9 @@ func TestConcurrentLinksWithRuntimeRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	o, err := NewOIDC(pool, testProvider{}, [32]byte{}, "https://area.example/oidc/google/callback", "https://area.example/auth", "area://oauth/callback")
+	service, err := NewOIDC(pool, [32]byte{}, "https://area.example/auth", "area://oauth/callback",
+		OIDCRegistration{ID: "google", Provider: testProvider("https://accounts.google.com"), Callback: "https://area.example/oidc/google/callback"})
+	o := service.Provider("google")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +97,72 @@ func TestConcurrentLinksWithRuntimeRole(t *testing.T) {
 		t.Fatal("only one account can link the identity")
 	}
 	if err := o.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOIDCProviderIsolation(t *testing.T) {
+	_, runtime := dbtest.New(t)
+	ctx := t.Context()
+	pool, err := database.Open(ctx, runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	first := OIDCRegistration{"first", testProvider("https://first.example"), "https://area.example/oidc/first/callback"}
+	second := OIDCRegistration{"second", testProvider("https://second.example"), "https://area.example/oidc/second/callback"}
+	service := func(registrations ...OIDCRegistration) *OIDC {
+		o, err := NewOIDC(pool, [32]byte{}, "https://area.example/auth", "area://oauth/callback", registrations...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	both := service(first, second)
+	a, b := both.Provider(first.ID), both.Provider(second.ID)
+	verifier := oauth2.GenerateVerifier()
+	location, err := b.Start(ctx, "web", oauth2.S256ChallengeFromVerifier(verifier), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, err := url.Parse(location)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle := start.Query().Get("request")
+	if _, err := a.Authorize(ctx, handle); !errors.Is(err, ErrOIDCCallback) {
+		t.Fatalf("cross-provider request: %v", err)
+	}
+	auth, err := b.Authorize(ctx, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Callback(ctx, auth.State, auth.Cookie, "code"); !errors.Is(err, ErrOIDCCallback) {
+		t.Fatalf("cross-provider state: %v", err)
+	}
+	finish, err := b.Callback(ctx, auth.State, auth.Cookie, "code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(finish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := u.Query().Get("code")
+	second.Callback = "https://other.example/oidc/second/callback"
+	for _, stale := range []*OIDC{service(first), service(second)} {
+		if _, err := stale.Exchange(ctx, code, verifier); !errors.Is(err, ErrOIDCProof) {
+			t.Fatalf("stale registration: %v", err)
+		}
+	}
+	result, err := both.Exchange(ctx, code, verifier)
+	if err != nil || result.Status != "account_choice_required" {
+		t.Fatalf("valid exchange: %v", err)
+	}
+	if _, err := service(first).Register(ctx, result.Proof, verifier); !errors.Is(err, ErrOIDCProof) {
+		t.Fatalf("disabled provider proof: %v", err)
+	}
+	if _, err := both.Register(ctx, result.Proof, verifier); err != nil {
 		t.Fatal(err)
 	}
 }
