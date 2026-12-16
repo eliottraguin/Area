@@ -6,25 +6,34 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eliottraguin/area/server/internal/identity"
-	"github.com/eliottraguin/area/server/internal/identity/googleoidc"
+	"github.com/eliottraguin/area/server/internal/identity/oidcproviders"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
-func configuredOIDC(pool *pgxpool.Pool, getenv func(string) string) (*identity.OIDC, error) {
-	google := googleoidc.LoadConfig(getenv)
+type oidcRuntime struct {
+	*identity.OIDC
+	checks []health.Check
+}
+
+func configuredOIDC(pool *pgxpool.Pool, getenv func(string) string) (*oidcRuntime, error) {
+	providers, err := oidcproviders.Load(getenv, getenv("AREA_TRUST_PROXY_HEADERS") == "true")
+	if err != nil {
+		return nil, err
+	}
 	web := getenv("AREA_OIDC_WEB_RETURN_URL")
 	native := getenv("AREA_OIDC_NATIVE_RETURN_URL")
 	encoded := getenv("AREA_OIDC_STATE_KEY")
-	if google.Empty() && web == "" && native == "" && encoded == "" {
+	if len(providers) == 0 && web == "" && native == "" && encoded == "" {
 		return nil, nil
 	}
-	if err := google.Validate(getenv("AREA_TRUST_PROXY_HEADERS") == "true"); err != nil {
-		return nil, err
+	if len(providers) == 0 {
+		return nil, errors.New("missing OIDC provider configuration")
 	}
 	if !identity.ValidOIDCURL(web, "") || native != "area://oauth/callback" {
 		return nil, errors.New("invalid OIDC web or native return URL")
@@ -33,12 +42,21 @@ func configuredOIDC(pool *pgxpool.Pool, getenv func(string) string) (*identity.O
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("AREA_OIDC_STATE_KEY must be 32 bytes encoded in base64")
 	}
-	return identity.NewOIDC(pool, googleoidc.New(google.ClientID, google.Secret, google.Callback), [32]byte(key), google.Callback, web, native)
+	service, err := identity.NewOIDC(pool, [32]byte(key), web, native, providers...)
+	if err != nil {
+		return nil, err
+	}
+	runtime := &oidcRuntime{OIDC: service}
+	for _, p := range providers {
+		discovery := strings.TrimSuffix(p.Provider.Issuer(), "/") + "/.well-known/openid-configuration"
+		runtime.checks = append(runtime.checks, oidcHealth(p.ID, discovery))
+	}
+	return runtime, nil
 }
 
-func oidcHealth(discoveryURL string) health.Check {
+func oidcHealth(id, discoveryURL string) health.Check {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return health.Check{Name: "provider:google-oidc", Optional: true,
+	return health.Check{Name: "provider:" + id + "-oidc", Optional: true,
 		Run: health.Cached(health.HTTPReachable(client, discoveryURL), providerHealthTTL, health.DefaultTimeout)}
 }
 

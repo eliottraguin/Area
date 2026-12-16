@@ -1,6 +1,5 @@
-// Package googleoidc authenticates AREA users with Google. Connector consent
-// and its access and refresh tokens are managed independently.
-package googleoidc
+// Package oidcproviders implements sign-in using embedded OIDC provider metadata.
+package oidcproviders
 
 import (
 	"context"
@@ -16,30 +15,28 @@ import (
 	"github.com/eliottraguin/area/server/internal/identity"
 )
 
-const issuer = "https://accounts.google.com"
-const HealthURL = issuer + "/.well-known/openid-configuration"
-
-type Provider struct {
-	config oauth2.Config
-	keys   *oidc.RemoteKeySet
-	client *http.Client
+type provider struct {
+	metadata metadata
+	config   oauth2.Config
+	keys     *oidc.RemoteKeySet
+	client   *http.Client
 }
 
-func New(clientID, secret, callback string) *Provider {
+func newProvider(m metadata, clientID, secret, callback string) *provider {
 	client := &http.Client{
 		Timeout:       8 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), client), "https://www.googleapis.com/oauth2/v3/certs")
-	return &Provider{
-		client: client,
+	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), client), m.Keys)
+	return &provider{
+		metadata: m,
+		client:   client,
 		config: oauth2.Config{
 			ClientID: clientID, ClientSecret: secret, RedirectURL: callback,
 			Scopes: []string{oidc.ScopeOpenID, "email"},
-			// #nosec G101 -- Google's public OAuth endpoints contain no credentials.
 			Endpoint: oauth2.Endpoint{
-				AuthURL:   issuer + "/o/oauth2/v2/auth",
-				TokenURL:  "https://oauth2.googleapis.com/token",
+				AuthURL:   m.Authorization,
+				TokenURL:  m.Token,
 				AuthStyle: oauth2.AuthStyleInParams,
 			},
 		},
@@ -47,11 +44,18 @@ func New(clientID, secret, callback string) *Provider {
 	}
 }
 
-func (*Provider) Issuer() string { return issuer }
+func (p *provider) Issuer() string { return p.metadata.Issuer }
 
-func (p *Provider) AuthorizationURL(state, nonce, challenge string) string {
-	return p.config.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.SetAuthURLParam("code_challenge", challenge),
-		oauth2.SetAuthURLParam("code_challenge_method", "S256"), oauth2.SetAuthURLParam("prompt", "select_account"))
+func (p *provider) AuthorizationURL(state, nonce, challenge string) string {
+	opts := []oauth2.AuthCodeOption{
+		oidc.Nonce(nonce),
+		oauth2.SetAuthURLParam("code_challenge", challenge),
+		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
+	}
+	if p.metadata.Prompt != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", p.metadata.Prompt))
+	}
+	return p.config.AuthCodeURL(state, opts...)
 }
 
 // Keep the cache shared, but record fetch failures per verification.
@@ -69,7 +73,7 @@ func (k *verificationKeys) VerifySignature(ctx context.Context, raw string) ([]b
 	return payload, err
 }
 
-func (p *Provider) Exchange(ctx context.Context, code, verifier string, nonceHash []byte) (identity.VerifiedIdentity, error) {
+func (p *provider) Exchange(ctx context.Context, code, verifier string, nonceHash []byte) (identity.VerifiedIdentity, error) {
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, p.client), 10*time.Second)
 	defer cancel()
 	token, err := p.config.Exchange(ctx, code, oauth2.VerifierOption(verifier))
@@ -82,7 +86,7 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier string, nonceHas
 	}
 	raw, _ := token.Extra("id_token").(string)
 	keys := &verificationKeys{remote: p.keys}
-	validator := oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: p.config.ClientID, SupportedSigningAlgs: []string{oidc.RS256}})
+	validator := oidc.NewVerifier(p.Issuer(), keys, &oidc.Config{ClientID: p.config.ClientID, SupportedSigningAlgs: []string{oidc.RS256}})
 	id, err := validator.Verify(ctx, raw)
 	if err != nil {
 		if keys.fetchFailed {
@@ -105,6 +109,6 @@ func (p *Provider) Exchange(ctx context.Context, code, verifier string, nonceHas
 	if (len(id.Audience) > 1 || claims.AuthorizedParty != "") && claims.AuthorizedParty != p.config.ClientID {
 		return identity.VerifiedIdentity{}, identity.ErrOIDCCallback
 	}
-	// go-oidc also accepts Google's historical issuer without the scheme.
-	return identity.VerifiedIdentity{Issuer: issuer, Subject: id.Subject, Email: claims.Email, EmailVerified: claims.Verified}, nil
+
+	return identity.VerifiedIdentity{Issuer: p.Issuer(), Subject: id.Subject, Email: claims.Email, EmailVerified: claims.Verified}, nil
 }

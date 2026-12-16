@@ -42,10 +42,11 @@ func oidcProblem(err error) Problem {
 }
 
 func (s *Server) startOIDC(ctx context.Context, provider string, body *OIDCStart, token string) (OIDCAuthorization, error) {
-	if s.oidc == nil || provider != "google" {
+	flow := s.oidc.Provider(provider)
+	if flow == nil {
 		return OIDCAuthorization{}, errOIDCUnavailable
 	}
-	location, err := s.oidc.Start(ctx, string(body.Client), body.CodeChallenge, token)
+	location, err := flow.Start(ctx, string(body.Client), body.CodeChallenge, token)
 	return OIDCAuthorization{AuthorizationUrl: location}, err
 }
 

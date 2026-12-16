@@ -1,4 +1,4 @@
-package googleoidc
+package oidcproviders
 
 import (
 	"context"
@@ -40,7 +40,13 @@ func (g localGoogle) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func TestGoogleVerification(t *testing.T) {
 	const callback = "https://area.example/api/oidc/google/callback"
-	p := New("client", "test-secret", callback)
+	const issuer = "https://accounts.google.com"
+	env := map[string]string{"AREA_OIDC_GOOGLE_CLIENT_ID": "client", "AREA_OIDC_GOOGLE_CLIENT_SECRET": "test-secret", "AREA_OIDC_GOOGLE_REDIRECT_URL": callback}
+	providers, err := Load(func(k string) string { return env[k] }, true)
+	if err != nil || len(providers) != 1 {
+		t.Fatalf("load: %v", err)
+	}
+	p := providers[0].Provider.(*provider)
 	u, err := url.Parse(p.AuthorizationURL("state", "nonce", "challenge"))
 	if err != nil {
 		t.Fatal(err)

@@ -27,7 +27,7 @@ func setOIDCCookie(w http.ResponseWriter, state, value string, age int) {
 
 // Check the external URI using Caddy's stripped /api prefix only when the
 // operator has explicitly enabled trusted proxy headers.
-func (s *Server) matchesOIDCURI(r *http.Request) bool {
+func (s *Server) matchesOIDCURI(r *http.Request, expected string) bool {
 	scheme, prefix := "http", ""
 	if r.TLS != nil {
 		scheme = "https"
@@ -37,7 +37,7 @@ func (s *Server) matchesOIDCURI(r *http.Request) bool {
 		prefix = "/api"
 	}
 	uri := scheme + "://" + r.Host + prefix + r.URL.EscapedPath()
-	expected := s.oidc.CallbackURI()
+
 	if strings.HasSuffix(r.URL.Path, "/authorize") {
 		expected = strings.TrimSuffix(expected, "/callback") + "/authorize"
 	}
@@ -53,8 +53,14 @@ func (s *Server) oidcBrowser(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if s.oidc != nil && (strings.HasSuffix(r.URL.Path, "/callback") || strings.HasSuffix(r.URL.Path, "/authorize")) {
+			id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/oidc/"), "/")
+			flow := s.oidc.Provider(id)
+			if flow == nil {
+				next.ServeHTTP(w, r)
+				return
+			}
 			query, err := url.ParseQuery(r.URL.RawQuery)
-			if err != nil || r.Method != http.MethodGet || !s.matchesOIDCURI(r) {
+			if err != nil || r.Method != http.MethodGet || !s.matchesOIDCURI(r, flow.CallbackURI()) {
 				s.writeProblem(w, 400, "Bad Request", "invalid OIDC request")
 				return
 			}
@@ -86,10 +92,11 @@ func (r oidcRedirect) VisitAuthorizeOIDCResponse(w http.ResponseWriter) error {
 }
 
 func (s *Server) AuthorizeOIDC(ctx context.Context, req AuthorizeOIDCRequestObject) (AuthorizeOIDCResponseObject, error) {
-	if s.oidc == nil || req.Provider != "google" {
+	flow := s.oidc.Provider(req.Provider)
+	if flow == nil {
 		return AuthorizeOIDC503ApplicationProblemPlusJSONResponse(oidcProblem(errOIDCUnavailable)), nil
 	}
-	auth, err := s.oidc.Authorize(ctx, req.Params.Request)
+	auth, err := flow.Authorize(ctx, req.Params.Request)
 	if err != nil {
 		p := oidcProblem(err)
 		return AuthorizeOIDCdefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
@@ -101,11 +108,12 @@ func (s *Server) AuthorizeOIDC(ctx context.Context, req AuthorizeOIDCRequestObje
 }
 
 func (s *Server) CompleteOIDC(ctx context.Context, req CompleteOIDCRequestObject) (CompleteOIDCResponseObject, error) {
-	if s.oidc == nil || req.Provider != "google" {
+	flow := s.oidc.Provider(req.Provider)
+	if flow == nil {
 		return CompleteOIDC503ApplicationProblemPlusJSONResponse(oidcProblem(errOIDCUnavailable)), nil
 	}
 	params := req.Params
-	if (params.Iss != nil && *params.Iss != s.oidc.Issuer()) ||
+	if (params.Iss != nil && *params.Iss != flow.Issuer()) ||
 		(params.Code == nil) == (params.Error == nil) ||
 		(params.Code != nil && *params.Code == "") ||
 		(params.Error != nil && *params.Error == "") {
@@ -116,7 +124,7 @@ func (s *Server) CompleteOIDC(ctx context.Context, req CompleteOIDCRequestObject
 		code = *params.Code
 	}
 	cookie, _ := ctx.Value(oidcCookieKey{}).(string)
-	location, err := s.oidc.Callback(ctx, params.State, cookie, code)
+	location, err := flow.Callback(ctx, params.State, cookie, code)
 	if err != nil {
 		p := oidcProblem(err)
 		return CompleteOIDCdefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil

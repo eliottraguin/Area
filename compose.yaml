@@ -87,6 +87,10 @@ services:
   api:
     <<: *server
     command: ["api"]
+    # Additional OIDC clients are private to the API.
+    env_file:
+      - path: .env.oidc
+        required: false
     restart: unless-stopped
     environment:
       <<: *oauth

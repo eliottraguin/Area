@@ -36,16 +36,33 @@ func validChallenge(value string) bool {
 }
 
 type OIDC struct {
-	pool         *pgxpool.Pool
-	provider     OIDCProvider
-	cipher       cipher.AEAD
-	callback     string
+	pool      *pgxpool.Pool
+	providers map[string]*OIDCFlow
+	callbacks map[string]string
+	cipher    cipher.AEAD
+
 	destinations map[string]string
 }
 
+// OIDCRegistration binds a public route to a trusted provider and callback.
+type OIDCRegistration struct {
+	ID       string
+	Provider OIDCProvider
+	Callback string
+}
+
+// OIDCFlow handles the provider-specific part of a sign-in or link attempt.
+type OIDCFlow struct {
+	*OIDC
+	provider OIDCProvider
+	callback string
+}
+
+var providerID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
 // NewOIDC takes trusted, deployment-specific addresses. Requests select a
 // client by name and can never supply an arbitrary redirect target.
-func NewOIDC(pool *pgxpool.Pool, provider OIDCProvider, key [32]byte, callback, web, native string) (*OIDC, error) {
+func NewOIDC(pool *pgxpool.Pool, key [32]byte, web, native string, registrations ...OIDCRegistration) (*OIDC, error) {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
@@ -54,19 +71,39 @@ func NewOIDC(pool *pgxpool.Pool, provider OIDCProvider, key [32]byte, callback, 
 	if err != nil {
 		return nil, err
 	}
-	return &OIDC{
-		pool: pool, provider: provider, cipher: aead, callback: callback,
-		destinations: map[string]string{"web": web, "native": native},
-	}, nil
+	service := &OIDC{
+		pool: pool, cipher: aead, destinations: map[string]string{"web": web, "native": native},
+		providers: make(map[string]*OIDCFlow), callbacks: make(map[string]string),
+	}
+	for _, r := range registrations {
+		if !providerID.MatchString(r.ID) || r.Provider == nil || r.Provider.Issuer() == "" || r.Callback == "" {
+			return nil, errors.New("invalid OIDC provider registration")
+		}
+		issuer := r.Provider.Issuer()
+		if service.providers[r.ID] != nil || service.callbacks[issuer] != "" {
+			return nil, errors.New("duplicate OIDC provider ID or issuer")
+		}
+		service.providers[r.ID] = &OIDCFlow{OIDC: service, provider: r.Provider, callback: r.Callback}
+		service.callbacks[issuer] = r.Callback
+	}
+	return service, nil
 }
 
-func (o *OIDC) Issuer() string { return o.provider.Issuer() }
+// Provider returns nil for disabled or unknown providers.
+func (o *OIDC) Provider(id string) *OIDCFlow {
+	if o == nil {
+		return nil
+	}
+	return o.providers[id]
+}
 
-func (o *OIDC) CallbackURI() string { return o.callback }
+func (o *OIDCFlow) Issuer() string { return o.provider.Issuer() }
+
+func (o *OIDCFlow) CallbackURI() string { return o.callback }
 
 // Start binds authenticated link attempts to the exact session that started
 // them. The request handle is only usable once in the system browser.
-func (o *OIDC) Start(ctx context.Context, client, challenge, token string) (string, error) {
+func (o *OIDCFlow) Start(ctx context.Context, client, challenge, token string) (string, error) {
 	dest, ok := o.destinations[client]
 	if !ok || !validChallenge(challenge) {
 		return "", ErrOIDCProof
@@ -98,7 +135,7 @@ type BrowserAuthorization struct {
 	Location, State, Cookie string
 }
 
-func (o *OIDC) Authorize(ctx context.Context, handle string) (BrowserAuthorization, error) {
+func (o *OIDCFlow) Authorize(ctx context.Context, handle string) (BrowserAuthorization, error) {
 	state, nonce, cookie := rand.Text(), rand.Text(), rand.Text()
 	verifier := oauth2.GenerateVerifier()
 	// #nosec G407 -- NewGCMWithRandomNonce generates the nonce and requires nil here.
@@ -123,7 +160,7 @@ func (o *OIDC) Authorize(ctx context.Context, handle string) (BrowserAuthorizati
 
 // Callback consumes state before any network call. A failed exchange must
 // restart authorization, even when the provider's response was lost.
-func (o *OIDC) Callback(ctx context.Context, state, cookie, code string) (string, error) {
+func (o *OIDCFlow) Callback(ctx context.Context, state, cookie, code string) (string, error) {
 	if state == "" || cookie == "" {
 		return "", ErrOIDCCallback
 	}
