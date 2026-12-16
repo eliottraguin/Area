@@ -81,8 +81,8 @@ func newOIDCApp(t *testing.T, base string) *oidcApp {
 	app := &oidcApp{T: t, pool: accountTestPool(t), router: router}
 	app.provider = &testOIDCProvider{base: base, issuer: "https://accounts.google.com"}
 	service, err := identity.NewOIDC(app.pool, [32]byte{}, base+"/finish",
-	    identity.OIDCRegistration{ID: "google", Provider: app.provider, Callback: base + "/oidc/google/callback"},
-	    identity.OIDCRegistration{ID: "other", Provider: &testOIDCProvider{base: base, issuer: "https://other.example"}, Callback: base + "/oidc/other/callback"})
+		identity.OIDCRegistration{ID: "google", Provider: app.provider, Callback: base + "/oidc/google/callback"},
+		identity.OIDCRegistration{ID: "other", Provider: &testOIDCProvider{base: base, issuer: "https://other.example"}, Callback: base + "/oidc/other/callback"})
 	if err != nil {
 		t.Fatal(err)
 	}
