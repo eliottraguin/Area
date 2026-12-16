@@ -147,27 +147,8 @@ func TestContract(t *testing.T) {
 				t.Fatalf("response leaks the underlying error: %s", rec.Body)
 			}
 
-			route, pathParams, err := router.FindRoute(req)
-			if err != nil {
-				t.Fatalf("request is not described by the contract: %v", err)
-			}
+			route := checkResponseContract(t, router, req, rec)
 			covered[route.Method+" "+route.Path] = true
-
-			input := &openapi3filter.ResponseValidationInput{
-				RequestValidationInput: &openapi3filter.RequestValidationInput{
-					Request: req, PathParams: pathParams, Route: route,
-				},
-				Status: rec.Code,
-				Header: rec.Header(),
-				Body:   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
-				Options: &openapi3filter.Options{
-					IncludeResponseStatus: true, // undocumented status codes fail
-					MultiError:            true,
-				},
-			}
-			if err := openapi3filter.ValidateResponse(context.Background(), input); err != nil {
-				t.Fatalf("response does not match the contract:\n%v\nbody: %s", err, rec.Body)
-			}
 		})
 	}
 
@@ -178,6 +159,44 @@ func TestContract(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The OIDC helpers drive both start routes, the authorization and callback
+// redirects, and the exchange. Every response goes through checkResponseContract.
+func TestContractOIDCSuccess(t *testing.T) {
+	a := newOIDCApp(t, "http://example.com")
+	choice := a.decision("alice", "", "account_choice_required")
+	a.post("/oidc/register", "", choice, http.StatusCreated, nil)
+	a.post("/oidc/exchange", "", a.callback("alice", "web", ""), http.StatusOK, nil)
+
+	a.localSession("local@example.test", "local")
+	link := a.decision("bob", "local", "account_link_required")
+	a.post("/account/identities", "local", link, http.StatusNoContent, nil)
+}
+
+func checkResponseContract(t *testing.T, router routers.Router, req *http.Request, rec *httptest.ResponseRecorder) *routers.Route {
+	t.Helper()
+	route, pathParams, err := router.FindRoute(req)
+	if err != nil {
+		t.Fatalf("request is not described by the contract: %v", err)
+	}
+
+	input := &openapi3filter.ResponseValidationInput{
+		RequestValidationInput: &openapi3filter.RequestValidationInput{
+			Request: req, PathParams: pathParams, Route: route,
+		},
+		Status: rec.Code,
+		Header: rec.Header(),
+		Body:   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
+		Options: &openapi3filter.Options{
+			IncludeResponseStatus: true, // undocumented status codes fail
+			MultiError:            true,
+		},
+	}
+	if err := openapi3filter.ValidateResponse(t.Context(), input); err != nil {
+		t.Fatalf("response contract for %s %s: %v", route.Method, route.Path, err)
+	}
+	return route
 }
 
 func TestSpecIsServed(t *testing.T) {

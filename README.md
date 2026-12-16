@@ -20,7 +20,8 @@ a web client and an Android client, sharing one API contract.
 
 MVP. Available today:
 
-- local accounts confirmed by mail, and revocable sessions;
+- local accounts confirmed by mail, optional [Google sign-in](docs/guides/oidc.md)
+  through the API, and revocable sessions;
 - Gmail, GitHub and Slack connected through OAuth2, with encrypted grants;
 - workflows with one trigger, reactions and an optional condition, run by a
   worker with retries and a history of each node. The trigger available today
@@ -32,7 +33,7 @@ MVP. Available today:
   the APK.
 
 Not there yet: the run history in the web client, sign-in and workflow screens
-on Android, and sign-in with OIDC. The [MVP guide](docs/guides/mvp.md) shows how
+on Android, and the Google sign-in screens. The [MVP guide](docs/guides/mvp.md) shows how
 to build the MVP workflow and read its runs.
 
 The architecture and its roadmap are in the
