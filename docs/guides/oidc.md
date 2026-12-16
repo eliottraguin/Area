@@ -56,6 +56,35 @@ pairs. The migration stops on these rows. Verify their provenance and
 ownership before normalizing any issuer to `https://accounts.google.com`.
 Never infer ownership from an email match.
 
+## Add a provider
+
+Copy the [Google folder](../../server/internal/identity/oidcproviders/google)
+to `server/internal/identity/oidcproviders/<id>/`. Use a lowercase letter
+followed by up to 62 lowercase letters, digits or hyphens. The folder name
+selects the provider in both `/oidc/<id>/` and `/account/identities/<id>/start`.
+
+1. In `provider.json`, set the exact HTTPS issuer, authorization endpoint,
+   token endpoint and JWKS URI from the provider's metadata. Remove `prompt`
+   if the provider should use its default. Each issuer must be unique.
+2. Rebuild the server. Go embeds every `*/provider.json` at compile time.
+   Keep credentials out of these files.
+3. For an ID of `example`, set `AREA_OIDC_EXAMPLE_CLIENT_ID`,
+   `AREA_OIDC_EXAMPLE_CLIENT_SECRET` and `AREA_OIDC_EXAMPLE_REDIRECT_URL`.
+   Replace hyphens with underscores in variable names. Register the callback
+   ending in `/oidc/example/callback` with the same proxy rules as Google.
+   With Compose, put these three new variables in the private `.env.oidc`
+   file next to `compose.yaml`. Keep the shared settings in the existing
+   environment. Recreate the API and check `provider:example-oidc`.
+4. Exercise sign-in and linking with a test account. An unconfigured provider
+   returns 503. Disabling a provider or changing its callback invalidates
+   outstanding codes and proofs for that provider.
+
+The shared adapter expects one fixed issuer, RS256, S256 PKCE, client
+credentials in the token request body and the `openid email` scopes.
+New accounts require a verified email claim. Check these requirements before
+adding a provider. Dynamic issuers and custom claim mappings require adapter
+work. The client must also expose a way to select the provider.
+
 ## Client flow
 
 Use the paths below relative to the API base. Through Caddy that base ends
@@ -161,7 +190,7 @@ AREA_TEST_OIDC_BROWSER=1 go test -count=1 -race -v \
 - [HTTP and PostgreSQL](../../server/internal/api/oidc_integration_test.go)
   cover the native redirect and verifier exchange, collisions, replay,
   session expiry, rollback and disabled users.
-- [Google adapter](../../server/internal/identity/googleoidc/provider_test.go)
+- [Google adapter](../../server/internal/identity/oidcproviders/provider_test.go)
   verifies locally signed ID tokens and rotating JWKS keys.
 - [Concurrent linking](../../server/internal/identity/oidc_integration_test.go)
   exercises the runtime database role. Only one owner can win.

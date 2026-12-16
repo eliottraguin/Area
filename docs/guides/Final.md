@@ -15,3 +15,7 @@ The API supports creating an account with a verified Google identity or
 explicitly linking it to an existing AREA account. Google sign-in and connector
 consent are separate. See the [OIDC guide](oidc.md) for configuration, client
 flows, account conflicts and verification.
+
+The API can run multiple OIDC providers at once. Each sign-in attempt stays
+bound to its issuer and callback. See [Add a provider](oidc.md#add-a-provider)
+for the folder layout, deployment settings and supported provider features.

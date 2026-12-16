@@ -28,15 +28,15 @@ const nativeReturn = "area://oauth/callback"
 // A test provider with a separate authorization code per browser request.
 // The Google adapter's signature and claim checks have their own tests.
 type testOIDCProvider struct {
-	base  string
-	codes sync.Map
+	base, issuer string
+	codes        sync.Map
 }
 type testGrant struct {
 	nonce     [32]byte
 	challenge string
 }
 
-func (*testOIDCProvider) Issuer() string { return "https://accounts.google.com" }
+func (p *testOIDCProvider) Issuer() string { return p.issuer }
 func (p *testOIDCProvider) AuthorizationURL(state, nonce, challenge string) string {
 	p.codes.Store(state, testGrant{sha256.Sum256([]byte(nonce)), challenge})
 	return p.base + "/test-google?state=" + state
@@ -79,8 +79,10 @@ func newOIDCApp(t *testing.T, base string) *oidcApp {
 	t.Helper()
 	_, router := loadRouter(t)
 	app := &oidcApp{T: t, pool: accountTestPool(t), router: router}
-	app.provider = &testOIDCProvider{base: base}
-	service, err := identity.NewOIDC(app.pool, app.provider, [32]byte{}, base+"/oidc/google/callback", base+"/finish", nativeReturn)
+	app.provider = &testOIDCProvider{base: base, issuer: "https://accounts.google.com"}
+	service, err := identity.NewOIDC(app.pool, [32]byte{}, base+"/finish", nativeReturn,
+		identity.OIDCRegistration{ID: "google", Provider: app.provider, Callback: base + "/oidc/google/callback"},
+		identity.OIDCRegistration{ID: "other", Provider: &testOIDCProvider{base: base, issuer: "https://other.example"}, Callback: base + "/oidc/other/callback"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +402,7 @@ func TestOIDCCallbackThroughCaddy(t *testing.T) {
 		}
 		return rec.Result()
 	}
-	start, err := a.service.Start(t.Context(), "web", oauth2.S256ChallengeFromVerifier(oauth2.GenerateVerifier()), "")
+	start, err := a.service.Provider("google").Start(t.Context(), "web", oauth2.S256ChallengeFromVerifier(oauth2.GenerateVerifier()), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,4 +450,26 @@ func TestOIDCCrossedCallbacks(t *testing.T) {
 	if err := a.pool.QueryRow(t.Context(), "SELECT count(*) FROM oidc_tickets").Scan(&count); err != nil || count != 0 {
 		t.Fatal("crossed callbacks produced a ticket")
 	}
+}
+
+func TestOIDCProviderRouting(t *testing.T) {
+	a := newOIDCApp(t, "http://example.com")
+	verifier := oauth2.GenerateVerifier()
+	body := api.OIDCStart{Client: "web", CodeChallenge: oauth2.S256ChallengeFromVerifier(verifier)}
+	a.post("/oidc/disabled/start", "", body, 503, nil)
+	var auth api.OIDCAuthorization
+	a.post("/oidc/other/start", "", body, 200, &auth)
+	if !strings.HasPrefix(auth.AuthorizationUrl, "http://example.com/oidc/other/authorize?") {
+		t.Fatal("wrong provider route")
+	}
+	rec := a.request("GET", auth.AuthorizationUrl, "", nil, nil, 303)
+	loc, err := rec.Result().Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := loc.Query().Get("state")
+	cookie := rec.Result().Cookies()[0]
+	path := "/oidc/other/callback?state=" + state + "&code=" + state + ".alice"
+	a.request("GET", path+"&iss=https://accounts.google.com", "", nil, cookie, 400)
+	a.request("GET", path+"&iss=https://other.example", "", nil, cookie, 303)
 }
