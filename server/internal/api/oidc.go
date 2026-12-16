@@ -51,7 +51,7 @@ func (s *Server) startOIDC(ctx context.Context, provider string, body *OIDCStart
 }
 
 func (s *Server) StartOIDC(ctx context.Context, req StartOIDCRequestObject) (StartOIDCResponseObject, error) {
-	response, err := s.startOIDC(ctx, string(req.Provider), req.Body, "")
+	response, err := s.startOIDC(ctx, req.Provider, req.Body, "")
 	if err != nil {
 		p := oidcProblem(err)
 		return StartOIDCdefaultApplicationProblemPlusJSONResponse{Body: p, StatusCode: p.Status}, nil
@@ -64,7 +64,7 @@ func (s *Server) StartOIDCLink(ctx context.Context, req StartOIDCLinkRequestObje
 	if !ok {
 		return StartOIDCLink401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
 	}
-	response, err := s.startOIDC(ctx, string(req.Provider), req.Body, session.token)
+	response, err := s.startOIDC(ctx, req.Provider, req.Body, session.token)
 	if errors.Is(err, identity.ErrInvalidSession) {
 		return StartOIDCLink401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
 	}
