@@ -310,3 +310,30 @@ test('saves the reference behind a readable name that was typed', async () => {
   const sent = await requests[0].json()
   expect(sent.reactions[0].parameters.title).toBe('New: {{ trigger.subject }} {unknown}')
 })
+
+test('replies to the triggering Gmail message with the GitHub issue link', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Acknowledge report')
+  type('Trigger', 'gmail/message.received')
+  type('Reaction 1', 'github/issue.create')
+  type('Repository', 'team/triage')
+  type('Title', '{{ trigger.subject }}')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+  type('Reaction 2', 'gmail/mail.response')
+  const reply = within(screen.getByLabelText('Reaction 2').closest('fieldset')!)
+  expect(reply.queryByLabelText('Recipient')).toBeNull()
+  expect(reply.queryByLabelText('Subject')).toBeNull()
+  fireEvent.click(reply.getByRole('button', { name: 'Insert Mail identifier into Original mail identifier' }))
+  type('Text', 'Follow the issue')
+  fireEvent.click(reply.getByRole('button', { name: 'Insert Link (Reaction 1) into Text' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  expect((await requests[0].json()).reactions[1]).toEqual({
+    id: 'step2',
+    service_id: 'gmail',
+    capability_id: 'mail.response',
+    parameters: { message_id: '{{ trigger.message_id }}', body: 'Follow the issue {{ step1.url }}' },
+  })
+})
