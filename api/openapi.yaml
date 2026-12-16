@@ -586,7 +586,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [google]
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
       requestBody:
         required: true
         content:
@@ -620,7 +620,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [google]
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
       requestBody:
         required: true
         content:
@@ -650,7 +650,7 @@ paths:
     get:
       operationId: authorizeOIDC
       description: Consumes the request handle and sets a short-lived HttpOnly browser cookie before authorization.
-      summary: Open the one-time request in the system browser and redirect to Google
+      summary: Open the one-time request in the system browser and redirect to the selected provider
       tags: [sessions]
       security: []
       parameters:
@@ -659,7 +659,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [google]
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
         - name: request
           in: query
           required: true
@@ -693,10 +693,10 @@ paths:
           required: true
           schema:
             type: string
-            enum: [google]
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
         - name: iss
           in: query
-          description: The authorization response issuer must match Google when present
+          description: The authorization response issuer must match the selected provider when present
           schema:
             type: string
         - name: state
