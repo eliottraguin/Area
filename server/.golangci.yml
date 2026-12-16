@@ -44,6 +44,14 @@ linters:
               desc: the catalogue must not depend on the HTTP layer
             - pkg: github.com/eliottraguin/area/server/connectors
               desc: connectors register into the catalogue, not the reverse
+        identity-owns-google-oidc:
+          files:
+            - "$all"
+            - "!**/internal/identity/**"
+            - "!**/cmd/area/**"
+          deny:
+            - pkg: github.com/eliottraguin/area/server/internal/identity/googleoidc
+              desc: only the API composition root wires the Google provider, use the identity port
         connections-owns-tokens:
           files:
             - "$all"
