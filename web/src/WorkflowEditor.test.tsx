@@ -18,7 +18,7 @@ const session: Session = {
   account: { id: '5f0c9d1e-8a4b-4c2f-9b6e-1d3a7e5f2c10', email: 'ada@example.test' },
 }
 
-function renderEditor(save: () => Response) {
+function renderEditor(save: () => Response, address = '/workflows/new') {
   const requests: Request[] = []
   vi.stubGlobal(
     'fetch',
@@ -30,7 +30,7 @@ function renderEditor(save: () => Response) {
   )
   render(
     <I18nextProvider i18n={createI18n('en')}>
-      <MemoryRouter initialEntries={['/workflows/new']}>
+      <MemoryRouter initialEntries={[address]}>
         <SessionContext value={{ session, expired: false, signIn() {}, signOut() {}, expire() {} }}>
           <Routes>
             <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl="http://api.test" />} />
@@ -309,4 +309,40 @@ test('saves the reference behind a readable name that was typed', async () => {
   await screen.findByText('the list')
   const sent = await requests[0].json()
   expect(sent.reactions[0].parameters.title).toBe('New: {{ trigger.subject }} {unknown}')
+})
+
+test('starts from the example of the home page', async () => {
+  const requests = renderEditor(
+    () => Response.json({}, { status: 201 }),
+    '/workflows/new?example=mailIssue',
+  )
+  await screen.findByLabelText('Name')
+
+  // Only the repository, which is the user's own, is left to fill.
+  type('Repository', 'ada/area-triage')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  expect(await screen.findByText('the list')).toBeDefined()
+  expect(await requests[0].json()).toEqual({
+    name: 'Mails become tickets',
+    trigger: { id: 'trigger', service_id: 'gmail', capability_id: 'message.received', parameters: {} },
+    reactions: [
+      {
+        id: 'step1',
+        service_id: 'github',
+        capability_id: 'issue.create',
+        parameters: {
+          repository: 'ada/area-triage',
+          title: '{{ trigger.subject }}',
+          body: '{{ trigger.body }}',
+        },
+      },
+    ],
+  })
+})
+
+test('starts empty for an unknown example', async () => {
+  renderEditor(() => Response.json({}), '/workflows/new?example=nothing')
+
+  expect(((await screen.findByLabelText('Name')) as HTMLInputElement).value).toBe('')
 })

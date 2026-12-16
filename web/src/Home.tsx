@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { Link } from 'react-router'
 import { createApiClient, toResult } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import { examples } from './examples'
 import ServiceIcon from './ServiceIcon'
 import { useApi } from './useApi'
 import { useSession } from './session'
@@ -9,11 +10,6 @@ import { useSubscriptions } from './useSubscriptions'
 import './home.css'
 
 const steps = ['connect', 'build', 'run'] as const
-const examples = [
-  { id: 'mailIssue', from: 'gmail', to: 'github' },
-  { id: 'issueMessage', from: 'github', to: 'slack' },
-  { id: 'mailMessage', from: 'gmail', to: 'slack' },
-] as const
 
 /** Tells a visitor what AREA does, and shows a signed-in user where they stand. */
 export default function Home({ apiBaseUrl }: { apiBaseUrl: string }) {
@@ -91,7 +87,7 @@ export default function Home({ apiBaseUrl }: { apiBaseUrl: string }) {
               </p>
               <h4>{t(`home.examples.${id}.title`)}</h4>
               <p>{t(`home.examples.${id}.text`)}</p>
-              <Link to={session ? '/workflows/new' : '/register'}>{t('home.tryExample')}</Link>
+              <Link to={session ? `/workflows/new?example=${id}` : '/register'}>{t('home.tryExample')}</Link>
             </article>
           ))}
         </div>
