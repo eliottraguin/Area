@@ -15,6 +15,7 @@ import (
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
+	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 	"github.com/eliottraguin/area/server/internal/workflows"
@@ -25,6 +26,7 @@ var docsPage []byte
 
 // Server implements StrictServerInterface.
 type Server struct {
+	oidc              *identity.OIDC
 	health            *health.Checker
 	catalogue         []catalog.Service
 	logger            *slog.Logger
@@ -71,6 +73,7 @@ func (s *Server) Handler() http.Handler {
 	r.Use(middleware.RequestSize(maxRequestBytes))
 	// HEAD falls back to the GET route, as with the standard library router.
 	r.Use(middleware.GetHead)
+	r.Use(s.oidcBrowser)
 	r.Use(s.requireSession(r, protected))
 	r.Use(oauthBrowserProof)
 	r.NotFound(s.notFound)
