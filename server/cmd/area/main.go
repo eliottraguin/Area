@@ -31,7 +31,6 @@ import (
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/identity"
-	"github.com/eliottraguin/area/server/internal/identity/googleoidc"
 	"github.com/eliottraguin/area/server/internal/platform/buildinfo"
 	"github.com/eliottraguin/area/server/internal/platform/confirmation"
 	"github.com/eliottraguin/area/server/internal/platform/database"
@@ -116,13 +115,15 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		oidc, err := configuredOIDC(pool, os.Getenv)
+		runtimeOIDC, err := configuredOIDC(pool, os.Getenv)
 		if err != nil {
 			return err
 		}
 		checks := healthChecks(pool, runtime.OAuthProviders)
-		if oidc != nil {
-			checks = append(checks, oidcHealth(googleoidc.HealthURL))
+		var oidc *identity.OIDC
+		if runtimeOIDC != nil {
+			oidc = runtimeOIDC.OIDC
+			checks = append(checks, runtimeOIDC.checks...)
 			cleanupCtx, stop := context.WithCancel(ctx)
 			defer stop()
 			go cleanupOIDC(cleanupCtx, oidc, logger)
@@ -140,7 +141,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 	} else if oidc, err := configuredOIDC(nil, os.Getenv); err != nil {
 		return err
 	} else if oidc != nil {
-		return errors.New("missing AREA_DATABASE_URL for Google sign-in")
+		return errors.New("missing AREA_DATABASE_URL for OIDC sign-in")
 	}
 	return serve(ctx, logger, "api", server.Handler())
 }

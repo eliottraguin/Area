@@ -52,7 +52,7 @@ func TestOIDCDiscoveryProbe(t *testing.T) {
 		_, _ = w.Write([]byte(`{"issuer":"https://accounts.google.com"}`))
 	}))
 	target := discovery.URL + "/.well-known/openid-configuration"
-	check := oidcHealth(target)
+	check := oidcHealth("example", target)
 	defer discovery.Close()
 	if err := check.Run(t.Context()); err != nil {
 		t.Fatal(err)
@@ -61,8 +61,8 @@ func TestOIDCDiscoveryProbe(t *testing.T) {
 		t.Fatal("discovery response not cached")
 	}
 	discovery.Close()
-	results, ok := health.NewChecker(oidcHealth(target)).Run(t.Context())
-	if !ok || results[0].Err == nil || results[0].Name != "provider:google-oidc" {
-		t.Fatal("Google outage must fail only the optional check")
+	results, ok := health.NewChecker(oidcHealth("example", target)).Run(t.Context())
+	if !ok || results[0].Err == nil || results[0].Name != "provider:example-oidc" {
+		t.Fatal("Provider outage must fail only the optional check")
 	}
 }
