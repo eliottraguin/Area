@@ -6,8 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,45 +16,24 @@ import (
 )
 
 func configuredOIDC(pool *pgxpool.Pool, getenv func(string) string) (*identity.OIDC, error) {
-	clientID := getenv("AREA_OIDC_GOOGLE_CLIENT_ID")
-	secret := getenv("AREA_OIDC_GOOGLE_CLIENT_SECRET")
-	callback := getenv("AREA_OIDC_GOOGLE_REDIRECT_URL")
+	google := googleoidc.LoadConfig(getenv)
 	web := getenv("AREA_OIDC_WEB_RETURN_URL")
 	native := getenv("AREA_OIDC_NATIVE_RETURN_URL")
 	encoded := getenv("AREA_OIDC_STATE_KEY")
-	if clientID == "" && secret == "" && callback == "" && web == "" && native == "" && encoded == "" {
+	if google.Empty() && web == "" && native == "" && encoded == "" {
 		return nil, nil
 	}
-	if strings.TrimSpace(clientID) == "" || strings.TrimSpace(secret) == "" {
-		return nil, errors.New("missing client ID or secret for Google OIDC")
+	if err := google.Validate(getenv("AREA_TRUST_PROXY_HEADERS") == "true"); err != nil {
+		return nil, err
 	}
-	path := "/oidc/google/callback"
-	if getenv("AREA_TRUST_PROXY_HEADERS") == "true" {
-		path = "/api" + path
-	}
-	if !validOIDCURL(callback, path) {
-		return nil, errors.New("invalid AREA_OIDC_GOOGLE_REDIRECT_URL")
-	}
-	if !validOIDCURL(web, "") || native != "area://oauth/callback" {
+	if !identity.ValidOIDCURL(web, "") || native != "area://oauth/callback" {
 		return nil, errors.New("invalid OIDC web or native return URL")
 	}
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("AREA_OIDC_STATE_KEY must be 32 bytes encoded in base64")
 	}
-	return identity.NewOIDC(pool, googleoidc.New(clientID, secret, callback), [32]byte(key), callback, web, native)
-}
-
-func validOIDCURL(raw, requiredPath string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(raw, "?#\\") {
-		return false
-	}
-	if requiredPath != "" && u.EscapedPath() != requiredPath {
-		return false
-	}
-	local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
-	return u.Scheme == "https" || (u.Scheme == "http" && local)
+	return identity.NewOIDC(pool, googleoidc.New(google.ClientID, google.Secret, google.Callback), [32]byte(key), google.Callback, web, native)
 }
 
 func oidcHealth(discoveryURL string) health.Check {
