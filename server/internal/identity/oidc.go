@@ -60,9 +60,9 @@ type OIDCFlow struct {
 
 var providerID = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
-// NewOIDC takes trusted, deployment-specific addresses. Requests select a
+// NewOIDC uses the deployment web URL and the fixed Android deep link. Requests select a
 // client by name and can never supply an arbitrary redirect target.
-func NewOIDC(pool *pgxpool.Pool, key [32]byte, web, native string, registrations ...OIDCRegistration) (*OIDC, error) {
+func NewOIDC(pool *pgxpool.Pool, key [32]byte, web string, registrations ...OIDCRegistration) (*OIDC, error) {
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func NewOIDC(pool *pgxpool.Pool, key [32]byte, web, native string, registrations
 		return nil, err
 	}
 	service := &OIDC{
-		pool: pool, cipher: aead, destinations: map[string]string{"web": web, "native": native},
+		pool: pool, cipher: aead, destinations: map[string]string{"web": web, "native": "area://oauth/callback"},
 		providers: make(map[string]*OIDCFlow), callbacks: make(map[string]string),
 	}
 	for _, r := range registrations {
