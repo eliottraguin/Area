@@ -17,7 +17,32 @@
       "description": "Mails of a Gmail mailbox",
       "id": "gmail",
       "name": "Gmail",
-      "reactions": []
+      "reactions": [
+        {
+          "description": "Send a plain-text email",
+          "id": "mail.send",
+          "outputs": {
+            "message_id": "string"
+          },
+          "parameters": [
+            {
+              "name": "to",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "name": "subject",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "name": "body",
+              "required": true,
+              "type": "string"
+            }
+          ]
+        }
+      ]
     },
     {
       "actions": [
