@@ -27,22 +27,21 @@ func configuredOIDC(pool *pgxpool.Pool, getenv func(string) string) (*oidcRuntim
 		return nil, err
 	}
 	web := getenv("AREA_OIDC_WEB_RETURN_URL")
-	native := getenv("AREA_OIDC_NATIVE_RETURN_URL")
 	encoded := getenv("AREA_OIDC_STATE_KEY")
-	if len(providers) == 0 && web == "" && native == "" && encoded == "" {
+	if len(providers) == 0 && web == "" && encoded == "" {
 		return nil, nil
 	}
 	if len(providers) == 0 {
 		return nil, errors.New("missing OIDC provider configuration")
 	}
-	if !identity.ValidOIDCURL(web, "") || native != "area://oauth/callback" {
-		return nil, errors.New("invalid OIDC web or native return URL")
+	if !identity.ValidOIDCURL(web, "") {
+		return nil, errors.New("invalid OIDC web return URL")
 	}
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("AREA_OIDC_STATE_KEY must be 32 bytes encoded in base64")
 	}
-	service, err := identity.NewOIDC(pool, [32]byte(key), web, native, providers...)
+	service, err := identity.NewOIDC(pool, [32]byte(key), web, providers...)
 	if err != nil {
 		return nil, err
 	}

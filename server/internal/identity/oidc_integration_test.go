@@ -31,7 +31,7 @@ func TestConcurrentLinksWithRuntimeRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	service, err := NewOIDC(pool, [32]byte{}, "https://area.example/auth", "area://oauth/callback",
+	service, err := NewOIDC(pool, [32]byte{}, "https://area.example/auth",
 		OIDCRegistration{ID: "google", Provider: testProvider("https://accounts.google.com"), Callback: "https://area.example/oidc/google/callback"})
 	o := service.Provider("google")
 	if err != nil {
@@ -112,7 +112,7 @@ func TestOIDCProviderIsolation(t *testing.T) {
 	first := OIDCRegistration{"first", testProvider("https://first.example"), "https://area.example/oidc/first/callback"}
 	second := OIDCRegistration{"second", testProvider("https://second.example"), "https://area.example/oidc/second/callback"}
 	service := func(registrations ...OIDCRegistration) *OIDC {
-		o, err := NewOIDC(pool, [32]byte{}, "https://area.example/auth", "area://oauth/callback", registrations...)
+		o, err := NewOIDC(pool, [32]byte{}, "https://area.example/auth", registrations...)
 		if err != nil {
 			t.Fatal(err)
 		}

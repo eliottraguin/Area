@@ -22,7 +22,6 @@ func TestOIDCConfiguration(t *testing.T) {
 	env["AREA_OIDC_GOOGLE_REDIRECT_URL"] = "https://area.example/api/oidc/google/callback"
 	env["AREA_TRUST_PROXY_HEADERS"] = "true"
 	env["AREA_OIDC_WEB_RETURN_URL"] = "https://area.example/auth/callback"
-	env["AREA_OIDC_NATIVE_RETURN_URL"] = "area://oauth/callback"
 	env["AREA_OIDC_STATE_KEY"] = base64.StdEncoding.EncodeToString(make([]byte, 32))
 	if service, err := configuredOIDC(nil, get); err != nil || service == nil {
 		t.Fatalf("valid configuration: %v", err)
