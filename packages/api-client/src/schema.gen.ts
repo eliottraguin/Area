@@ -287,6 +287,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/oidc/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start external sign-in using an S256 challenge
+         * @description Open the returned URL in the system browser. Keep the verifier on the initiating client.
+         */
+        post: operations["startOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/identities/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start linking an identity to a session less than five minutes old
+         * @description The same active Bearer session must confirm the link. A stale login requires reauthentication.
+         */
+        post: operations["startOIDCLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/{provider}/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open the one-time request in the system browser and redirect to the selected provider
+         * @description Consumes the request handle and sets a short-lived HttpOnly browser cookie before authorization.
+         */
+        get: operations["authorizeOIDC"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validate the browser callback and return a temporary code to the configured client
+         * @description Requires the initiating browser, single-use state and either a code or a provider error. Never returns an AREA session in the redirect.
+         */
+        get: operations["completeOIDC"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the temporary code with the original client verifier
+         * @description Returns a session for a known sign-in or a five-minute decision proof. The code expires after 60 seconds.
+         */
+        post: operations["exchangeOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm account creation with a verified email and an unused choice proof
+         * @description Creates a confirmed account and an opaque session in one transaction. Email collisions require explicit linking.
+         */
+        post: operations["registerOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a link with a fresh AREA session and a verified external identity
+         * @description Consumes a decision proof with the original verifier. Existing identities are never moved between accounts.
+         */
+        post: operations["linkOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts": {
         parameters: {
             query?: never;
@@ -690,6 +830,40 @@ export interface components {
              */
             password: string;
         };
+        OIDCStart: {
+            /** @enum {string} */
+            client: "web" | "native";
+            /** @description Base64url SHA-256 digest of a fresh client verifier without padding */
+            code_challenge: string;
+        };
+        OIDCAuthorization: {
+            /** Format: uri */
+            authorization_url: string;
+        };
+        OIDCExchange: {
+            /** @description Single-use AREA code received in the configured client redirect */
+            code: string;
+            code_verifier: components["schemas"]["OIDCVerifier"];
+        };
+        OIDCDecision: {
+            proof: string;
+            code_verifier: components["schemas"]["OIDCVerifier"];
+        };
+        OIDCVerifier: string;
+        /**
+         * @description Only authenticated includes a session. The other results include a
+         *     verified email, a one-time proof and its expiry. Only account_choice_required
+         *     permits registration. Both decisions allow authenticated linking.
+         */
+        OIDCResult: {
+            /** @enum {string} */
+            status: "authenticated" | "account_choice_required" | "account_link_required";
+            session?: components["schemas"]["Session"];
+            email?: string;
+            proof?: string;
+            /** Format: date-time */
+            expires_at?: string;
+        };
         Account: {
             /**
              * Format: uuid
@@ -782,6 +956,8 @@ export interface components {
             title: string;
             status: number;
             detail?: string;
+            /** @description Stable application error identifier when available */
+            code?: string;
             /** Format: uri-reference */
             instance?: string;
         };
@@ -1519,6 +1695,212 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCStart"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCAuthorization"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startOIDCLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCStart"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCAuthorization"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    authorizeOIDC: {
+        parameters: {
+            query: {
+                request: string;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the configured destination */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    completeOIDC: {
+        parameters: {
+            query: {
+                /** @description The authorization response issuer must match the selected provider when present */
+                iss?: string;
+                state: string;
+                code?: string;
+                error?: string;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the configured destination */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exchangeOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCExchange"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    registerOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCDecision"];
+            };
+        };
+        responses: {
+            /** @description Account and session created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    linkOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCDecision"];
+            };
+        };
+        responses: {
+            /** @description Identity linked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
