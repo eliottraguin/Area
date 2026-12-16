@@ -335,7 +335,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Open the one-time request in the system browser and redirect to Google
+         * Open the one-time request in the system browser and redirect to the selected provider
          * @description Consumes the request handle and sets a short-lived HttpOnly browser cookie before authorization.
          */
         get: operations["authorizeOIDC"];
@@ -1703,7 +1703,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "google";
+                provider: string;
             };
             cookie?: never;
         };
@@ -1733,7 +1733,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "google";
+                provider: string;
             };
             cookie?: never;
         };
@@ -1767,7 +1767,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                provider: "google";
+                provider: string;
             };
             cookie?: never;
         };
@@ -1789,7 +1789,7 @@ export interface operations {
     completeOIDC: {
         parameters: {
             query: {
-                /** @description The authorization response issuer must match Google when present */
+                /** @description The authorization response issuer must match the selected provider when present */
                 iss?: string;
                 state: string;
                 code?: string;
@@ -1797,7 +1797,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                provider: "google";
+                provider: string;
             };
             cookie?: never;
         };
