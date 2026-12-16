@@ -3,8 +3,10 @@
 A user can share a workflow as a file. Another user imports it and runs it with
 their own subscriptions.
 
-The API offers `GET /workflows/{workflow_id}/export` and
-`POST /workflows/import`.
+In the web client, **Export** is on each workflow of the list, and **Import a
+workflow** is above it. The file opens in the workflow editor, which marks what
+is left to fill and lists the services to connect. The API offers
+`GET /workflows/{workflow_id}/export` and `POST /workflows/import`.
 
 ## Format
 

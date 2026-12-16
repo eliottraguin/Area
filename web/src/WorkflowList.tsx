@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { createApiClient, toResult, type ApiError, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import Select from './Select'
 import { useSession } from './session'
 import { useApi } from './useApi'
 import { useSubmit } from './useSubmit'
+import ImportButton from './ImportButton'
 import { matches, useWorkflowTexts, type StatusFilter } from './workflowSearch'
 
 type Workflow = Schemas['WorkflowSummary']
@@ -13,15 +14,18 @@ type Workflow = Schemas['WorkflowSummary']
 export default function WorkflowList({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
   const { session } = useSession()
+  const imported = (useLocation().state as { imported?: string } | null)?.imported
 
   return (
     <section aria-labelledby="workflows-title">
       <h2 id="workflows-title">{t('workflows.title')}</h2>
       {session ? (
         <>
-          <p>
+          <div className="row">
             <Link className="primary" to="/workflows/new">{t('workflows.create')}</Link>
-          </p>
+            <ImportButton />
+          </div>
+          {imported && <p role="status">{t('templates.done', { name: imported })}</p>}
           <Workflows key={session.token} apiBaseUrl={apiBaseUrl} token={session.token} />
         </>
       ) : (

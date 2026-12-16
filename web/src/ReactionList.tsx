@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from '@area/i18n'
+import { KeptOpen } from './keptOpen'
 import NodeFields from './NodeFields'
 import ServiceIcon from './ServiceIcon'
 import { nextNode, type NodeDraft, type Option } from './nodeDraft'
@@ -42,6 +43,7 @@ export default function ReactionList({
   const [selected, setSelected] = useState<string | undefined>(nodes[0]?.id)
   const [incomplete, setIncomplete] = useState<string[]>([])
   const issues = useContext(IssuesContext)
+  const kept = useContext(KeptOpen)
   const outputsOf = useOutputs()
   const stepName = useStepName()
   const before = (index: number) => [
@@ -49,7 +51,7 @@ export default function ReactionList({
     ...outputsOf(nodes.slice(0, index), choices, { numbered: true }),
   ]
   const isOpen = (id: string) =>
-    id === selected || incomplete.includes(id) || issues.some((issue) => issue.node_id === id)
+    id === selected || kept.includes(id) || incomplete.includes(id) || issues.some((issue) => issue.node_id === id)
 
   function choose(id?: string) {
     setSelected(id)
