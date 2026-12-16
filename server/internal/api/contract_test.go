@@ -63,6 +63,13 @@ const workflowPath = "/workflows/0b8e6a52-3f1d-4a97-b2c4-9e5d7f1a6c38"
 const runPath = "/runs/7c2a9f14-6d3b-4e85-a1f7-8b0c5d9e2a46"
 
 var cases = []contractCase{
+	{name: "startOIDC without configuration", method: http.MethodPost, path: "/oidc/google/start", body: `{}`, wantStatus: http.StatusServiceUnavailable},
+	{name: "startOIDCLink without configuration", method: http.MethodPost, path: "/account/identities/google/start", body: `{}`, wantStatus: http.StatusUnauthorized},
+	{name: "authorizeOIDC without configuration", method: http.MethodGet, path: "/oidc/google/authorize?request=test", wantStatus: http.StatusServiceUnavailable},
+	{name: "completeOIDC without configuration", method: http.MethodGet, path: "/oidc/google/callback?state=test&code=test", wantStatus: http.StatusServiceUnavailable},
+	{name: "exchangeOIDC without configuration", method: http.MethodPost, path: "/oidc/exchange", body: `{}`, wantStatus: http.StatusServiceUnavailable},
+	{name: "registerOIDC without configuration", method: http.MethodPost, path: "/oidc/register", body: `{}`, wantStatus: http.StatusServiceUnavailable},
+	{name: "linkOIDC without configuration", method: http.MethodPost, path: "/account/identities", body: `{}`, wantStatus: http.StatusUnauthorized},
 	{name: "health ok without checks", method: http.MethodGet, path: "/health", wantStatus: http.StatusOK},
 	{name: "health ok", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database")}, wantStatus: http.StatusOK},
 	{name: "health failing", method: http.MethodGet, path: "/health", checks: []health.Check{passing("database"), failing("worker")}, wantStatus: http.StatusServiceUnavailable},

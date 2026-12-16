@@ -185,7 +185,7 @@ func TestMigrateUpOnEmptyDatabaseTwice(t *testing.T) {
 	}
 
 	for _, table := range []string{
-		"users", "external_identities", "sessions", "connections", "workflows",
+		"users", "external_identities", "oidc_flows", "oidc_tickets", "sessions", "connections", "workflows",
 		"nodes", "edges", "hook_events", "hook_cursors", "runs", "run_checkpoints", "worker_heartbeat", "river_job",
 	} {
 		if !scalar[bool](t, owner, `SELECT to_regclass($1) IS NOT NULL`, "public."+table) {
@@ -432,5 +432,42 @@ func TestRuntimeURLRequiresTheEnvironment(t *testing.T) {
 	t.Setenv("AREA_DATABASE_RUNTIME_ROLE", "")
 	if got := database.RuntimeRole(); got != database.DefaultRuntimeRole {
 		t.Errorf("RuntimeRole = %q, want %q", got, database.DefaultRuntimeRole)
+	}
+}
+
+func TestOIDCUpgradePreservesOwners(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	owner := open(t, e.migrateURL)
+	db := stdlib.OpenDBFromPool(owner)
+	t.Cleanup(func() { _ = db.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, database.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 24); err != nil {
+		t.Fatal(err)
+	}
+
+	user, _ := seedWorkflow(t, owner, "owner@example.test")
+	mustExec(t, owner, `INSERT INTO external_identities (user_id, provider, subject) VALUES ($1, 'google', 'legacy')`, user)
+	if _, err := provider.Up(ctx); err == nil {
+		t.Fatal("automatic trust of legacy provider label")
+	}
+	if n := scalar[int](t, owner, `SELECT count(*) FROM external_identities WHERE user_id = $1 AND provider = 'google'`, user); n != 1 {
+		t.Fatal("failed upgrade changed a legacy identity")
+	}
+
+	// Simulate an operator verifying the source of the legacy row.
+	mustExec(t, owner, `UPDATE external_identities SET provider = 'https://accounts.google.com' WHERE user_id = $1`, user)
+	if err := database.MigrateUp(ctx, e.migrateURL, e.runtime, quiet); err != nil {
+		t.Fatal(err)
+	}
+	app := open(t, e.runtimeURL)
+	if got := scalar[string](t, app, `SELECT user_id::text FROM external_identities WHERE provider = 'https://accounts.google.com' AND subject = 'legacy'`); got != user {
+		t.Fatal("upgrade changed the identity owner")
+	}
+	if _, err := app.Exec(ctx, `INSERT INTO external_identities (user_id, provider, subject) VALUES ($1, 'https://accounts.google.com', 'different')`, user); sqlState(err) != "23505" {
+		t.Fatalf("expected one Google identity per user, got %v", err)
 	}
 }
