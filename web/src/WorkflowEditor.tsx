@@ -6,7 +6,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   createApiClient,
   toResult,
@@ -17,6 +17,7 @@ import {
 import { useTranslation } from '@area/i18n'
 import { useCatalogue, useServiceCatalogue } from './catalogue'
 import ConditionFields from './ConditionFields'
+import { examples, fromExample, type Example } from './examples'
 import Field from './Field'
 import IssueList from './IssueList'
 import NodeFields from './NodeFields'
@@ -34,15 +35,22 @@ export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
   const { session } = useSession()
   const { workflowId } = useParams()
+  // A new workflow can start from an example of the home page.
+  const [search] = useSearchParams()
+  const example = workflowId
+    ? undefined
+    : examples.find((item) => item.id === search.get('example'))
+
   return (
     <section aria-labelledby="editor-title">
       <h2 id="editor-title">{t(workflowId ? 'editor.editTitle' : 'editor.title')}</h2>
       {session ? (
         <Editor
-          key={workflowId ?? ''}
+          key={workflowId ?? example?.id ?? ''}
           apiBaseUrl={apiBaseUrl}
           token={session.token}
           workflowId={workflowId}
+          example={example}
         />
       ) : (
         <p>
@@ -56,7 +64,7 @@ export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
 type EditorProps = { apiBaseUrl: string; token: string; workflowId?: string }
 
 /** Loads the catalogue, and the workflow to edit, before showing the form. */
-function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
+function Editor({ apiBaseUrl, token, workflowId, example }: EditorProps & { example?: Example }) {
   const { t } = useTranslation()
   const { expire } = useSession()
   const { capability: describe } = useCatalogue()
@@ -116,7 +124,12 @@ function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
   const actions = options(catalogue.result.data.services, 'actions', describe)
   const reactions = options(catalogue.result.data.services, 'reactions', describe)
   const workflow = saved.result.data
-  const initial = workflow ? fromWorkflow(workflow, actions, reactions) : newWorkflow()
+  const suggested =
+    example &&
+    fromExample(example, t(`home.examples.${example.id}.title`), actions, reactions)
+  const initial = workflow
+    ? fromWorkflow(workflow, actions, reactions)
+    : (suggested ?? newWorkflow())
   if (!initial) return <p role="alert">{t('editor.unsupported')}</p>
   return (
     <Form
