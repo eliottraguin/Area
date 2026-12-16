@@ -205,14 +205,19 @@ database failure after a provider issues a token can still prevent AREA from
 storing it. Do not treat them as one atomic transaction. Android callback
 handling is not implemented.
 
-Gmail requests `gmail.readonly` with offline access and consent; GitHub requests
-`public_repo`; Slack requests the user scope `chat:write` and uses rotating
+Gmail requests `gmail.readonly` and `gmail.send` with offline access. GitHub
+requests `public_repo`. Slack requests the user scope `chat:write` and uses rotating
 user tokens. A Slack grant is identified by workspace and Slack user: AREA
 accounts connected to the same identity share the encrypted grant and its
 refresh lock. Different Slack users or workspaces have separate grants. One
 AREA account can currently connect one Slack workspace at a time.
 
 ### Gmail consent on the web
+
+Enable the Gmail API in the Google Cloud project. Under **Google Auth Platform
+→ Data Access**, include `https://www.googleapis.com/auth/gmail.readonly`
+and `https://www.googleapis.com/auth/gmail.send`. Add the test account under
+**Audience** if the external app is in testing. See the [Gmail scope list](https://developers.google.com/workspace/gmail/api/auth/scopes).
 
 Configure the Google OAuth web client and register `AREA_GOOGLE_REDIRECT_URL`
 as its callback. Set the client ID and secret, the exact allowed client return
@@ -225,13 +230,26 @@ The web client sends `PUT /subscriptions/gmail` with its Bearer session and
 the configured `return_url`, then opens the returned authorization URL in a
 browser on the same host as the API. The response sets an HttpOnly, Secure,
 SameSite=Lax cookie for the callback. Opening consent in a separate window
-allows the original page to keep its in-memory AREA session. The callback
-redirects to the allowed return URL with `oauth=connected`, `oauth=denied`, or
-`oauth=reconnect_required` if Google did not provide a refresh token. Gmail
-requests consent for each connection so Google can issue a fresh refresh token.
-Android callback handling is not implemented yet. The connections module can
+keeps the original tab signed in. The callback adds an `oauth` result to
+the configured return URL.
+
+| Result | Meaning |
+| --- | --- |
+| `connected` | AREA stored the grant for background use. |
+| `denied` | The user declined consent. |
+| `insufficient_scope` | Google reported a partial grant. AREA consumes the single-use state and leaves the existing grant in place. |
+| `reconnect_required` | Google did not provide the refresh token required by the worker. |
+
+For a Gmail connection created before sending was added, choose **Services →
+Reconnect Gmail** on the web and allow both permissions. A read-only grant
+can still poll the inbox while a send fails with `reconnect_required`.
+Reconnecting does not require disconnecting first. Declining a permission
+does not revoke the existing Google project grant.
+
+Android lists both reactions. Complete consent on the web. The connections module can
 load and refresh a stored grant, serializing concurrent refreshes in PostgreSQL.
 The worker polls enabled Gmail triggers every minute. See the
+[Gmail reactions](workflow-execution.md#gmail-reactions) and the
 [Gmail to GitHub to Slack test](workflow-execution.md#test-gmail-to-github-to-slack).
 
 `GET /subscriptions` lists the signed-in user's stored service grants without
