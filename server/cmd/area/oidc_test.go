@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/eliottraguin/area/server/internal/identity"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
@@ -34,7 +35,7 @@ func TestOIDCConfiguration(t *testing.T) {
 		env[key] = original
 	}
 	for _, raw := range []string{"http://example.org", "https://user@area.example", "https://area.example?next=evil", "https://area.example/#x", "javascript:bad"} {
-		if validOIDCURL(raw, "") {
+		if identity.ValidOIDCURL(raw, "") {
 			t.Errorf("accepted %s", raw)
 		}
 	}
