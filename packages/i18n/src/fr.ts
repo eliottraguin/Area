@@ -72,6 +72,11 @@ export const fr: typeof en = {
     searching: 'Lecture des workflows…',
     noMatch: 'Aucun workflow ne correspond.',
   },
+  templates: {
+    export: 'Exporter',
+    exportName: 'Exporter {{name}}',
+    exportFailed: 'Le workflow n’a pas pu être exporté. Réessayez.',
+  },
   editor: {
     editTitle: 'Modifier le workflow',
     unsupported: 'Ce workflow utilise une étape que le serveur ne propose plus. Il ne peut pas être modifié ici.',

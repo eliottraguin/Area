@@ -70,6 +70,11 @@ export const en = {
     searching: 'Reading the workflows…',
     noMatch: 'No workflow matches.',
   },
+  templates: {
+    export: 'Export',
+    exportName: 'Export {{name}}',
+    exportFailed: 'The workflow could not be exported. Try again.',
+  },
   editor: {
     editTitle: 'Edit the workflow',
     unsupported: 'This workflow uses a step that the server no longer offers. It cannot be edited here.',

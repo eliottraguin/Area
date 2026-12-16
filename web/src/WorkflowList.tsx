@@ -143,6 +143,7 @@ function WorkflowCard({ workflow, apiBaseUrl, token, onChanged }: CardProps) {
   const { expire } = useSession()
   const { pending, problem, submit } = useSubmit()
   const [error, setError] = useState<ApiError>()
+  const [exportFailed, setExportFailed] = useState(false)
   const { id, name, enabled } = workflow
 
   async function toggle() {
@@ -164,6 +165,21 @@ function WorkflowCard({ workflow, apiBaseUrl, token, onChanged }: CardProps) {
     if (done) onChanged()
   }
 
+  async function exportFile() {
+    setExportFailed(false)
+    const result = await toResult(
+      createApiClient(apiBaseUrl).GET('/workflows/{workflow_id}/export', {
+        params: { path: { workflow_id: id } },
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    )
+    if (result.ok) download(`${name}.area.json`, result.data)
+    else {
+      setExportFailed(true)
+      if (result.error.kind === 'http' && result.error.status === 401) expire()
+    }
+  }
+
   const form = problem?.form
   return (
     <article>
@@ -172,9 +188,20 @@ function WorkflowCard({ workflow, apiBaseUrl, token, onChanged }: CardProps) {
       <p>
         <Link to={`/workflows/${id}`}>{t('workflows.edit', { name })}</Link>
       </p>
-      <button type="button" disabled={pending} onClick={toggle}>
-        {t(enabled ? 'workflows.disable' : 'workflows.enable', { name })}
-      </button>
+      <div className="row">
+        <button type="button" disabled={pending} onClick={toggle}>
+          {t(enabled ? 'workflows.disable' : 'workflows.enable', { name })}
+        </button>
+        <button
+          type="button"
+          className="quiet export"
+          aria-label={t('templates.exportName', { name })}
+          onClick={exportFile}
+        >
+          {t('templates.export')}
+        </button>
+      </div>
+      {exportFailed && <p role="alert">{t('templates.exportFailed')}</p>}
       {isNotSubscribed(error) ? (
         <p role="alert">{t('workflows.notSubscribed')}</p>
       ) : (
@@ -197,4 +224,16 @@ function isNotSubscribed(error?: ApiError) {
   if (error?.kind !== 'http' || error.status !== 422) return false
   const problem = error.problem as { errors?: { code?: string }[] } | undefined
   return Array.isArray(problem?.errors) && problem.errors.some((item) => item?.code === 'not_subscribed')
+}
+
+/** Hands a document to the browser to save. */
+function download(filename: string, content: unknown) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' }),
+  )
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
 }
