@@ -22,7 +22,7 @@ func TestVerifiedAddress(t *testing.T) {
 }
 
 func TestRejectInvalidOIDCStart(t *testing.T) {
-	o := &OIDC{destinations: map[string]string{"web": "https://area.example/finish"}}
+	o := &OIDCFlow{OIDC: &OIDC{destinations: map[string]string{"web": "https://area.example/finish"}}}
 	for _, tc := range []struct{ client, challenge string }{
 		{"web", "invalid"},
 		{"web", strings.Repeat("x", 43)},
