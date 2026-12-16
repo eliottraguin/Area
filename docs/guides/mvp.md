@@ -195,9 +195,8 @@ message of a real execution in the MVP release evidence
 
 - **Clients.** The web client shows no run history. Android has no sign-in or
   workflow screens.
-- **Sign-in.** The web client uses email and password. A tab keeps its session
-  across reloads. New tabs require sign-in. [Google sign-in](oidc.md) is
-  available through the API.
+- **Sign-in.** Email and password only; OIDC is not implemented. A web tab keeps
+  its session over a reload; a new tab asks to sign in.
 - **Triggers.** Only Gmail `message.received` is polled. GitHub `issue.opened`
   is declared in the catalogue but cannot be enabled.
 - **Gmail.** A message over 8 MiB is read without its body, so a `bug` that is
