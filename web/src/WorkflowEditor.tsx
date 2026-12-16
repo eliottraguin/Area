@@ -16,6 +16,8 @@ import {
 } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
 import { useCatalogue, useServiceCatalogue } from './catalogue'
+import { blanks } from './blanks'
+import Checklist from './Checklist'
 import ConditionFields from './ConditionFields'
 import { examples, fromExample, type Example } from './examples'
 import Field from './Field'
@@ -131,6 +133,8 @@ function Editor({ apiBaseUrl, token, workflowId, example }: EditorProps & { exam
     ? fromWorkflow(workflow, actions, reactions)
     : (suggested ?? newWorkflow())
   if (!initial) return <p role="alert">{t('editor.unsupported')}</p>
+  const { services } = catalogue.result.data
+  const choices = [...actions, ...reactions]
   return (
     <Form
       apiBaseUrl={apiBaseUrl}
@@ -139,6 +143,19 @@ function Editor({ apiBaseUrl, token, workflowId, example }: EditorProps & { exam
       initial={initial}
       actions={actions}
       reactions={reactions}
+      // An example leaves things to do, shown as for an imported workflow.
+      aside={
+        suggested &&
+        ((draft) => (
+          <Checklist
+            apiBaseUrl={apiBaseUrl}
+            draft={draft}
+            inputs={blanks(suggested, choices)}
+            services={services}
+            choices={choices}
+          />
+        ))
+      }
     />
   )
 }

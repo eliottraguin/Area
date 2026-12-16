@@ -23,6 +23,9 @@ function renderEditor(save: () => Response, address = '/workflows/new') {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (request: Request) => {
+      if (request.url.endsWith('/subscriptions')) {
+        return Response.json({ subscriptions: [{ service_id: 'gmail', status: 'active' }] })
+      }
       if (request.method !== 'POST') return Response.json(catalogue)
       requests.push(request)
       return save()
@@ -319,7 +322,13 @@ test('starts from the example of the home page', async () => {
   await screen.findByLabelText('Name')
 
   // Only the repository, which is the user's own, is left to fill.
+  const box = (name: RegExp) =>
+    within(screen.getByRole('complementary')).getByRole('checkbox', { name }) as HTMLInputElement
+  await vi.waitFor(() => expect(box(/Connect Gmail/).checked).toBe(true))
+  expect(box(/Connect GitHub/).checked).toBe(false)
+  expect(box(/Repository/).checked).toBe(false)
   type('Repository', 'ada/area-triage')
+  expect(box(/Repository/).checked).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
 
   expect(await screen.findByText('the list')).toBeDefined()
