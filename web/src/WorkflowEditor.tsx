@@ -7,8 +7,7 @@ import {
   type ApiResult,
   type Schemas,
 } from '@area/api-client'
-import { useTranslation } from '@area/i18n'
-import { useCatalogue } from './catalogue'
+import { useCatalogue, useTranslation } from '@area/i18n'
 import ConditionFields from './ConditionFields'
 import Field from './Field'
 import IssueList from './IssueList'

@@ -1,8 +1,7 @@
 import { useCallback } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
-import { useTranslation } from '@area/i18n'
-import { useCatalogue } from './catalogue'
+import { useCatalogue, useTranslation } from '@area/i18n'
 import ServiceConnection from './ServiceConnection'
 import ServiceIcon from './ServiceIcon'
 import { useApi } from './useApi'
@@ -90,7 +89,7 @@ export default function ServiceList({ apiBaseUrl }: { apiBaseUrl: string }) {
   )
 }
 
-const outcomes = ['connected', 'denied', 'reconnect_required'] as const
+const outcomes = ['connected', 'denied', 'reconnect_required', 'insufficient_scope'] as const
 
 /**
  * The provider sends the user back here, in the tab that opened the consent,

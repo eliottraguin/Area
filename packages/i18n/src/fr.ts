@@ -41,6 +41,7 @@ export const fr: typeof en = {
   oauth: {
     connected: 'Accès accordé. Retournez dans l’onglet où vous avez commencé ; vous pouvez fermer celui-ci.',
     denied: 'L’accès n’a pas été accordé, rien n’a donc été connecté.',
+    insufficient_scope: 'Il manque des autorisations. Retournez dans Services et accordez toutes les autorisations demandées pour établir la connexion.',
     reconnect_required: 'Le service n’a pas donné un accès durable. Essayez de le connecter de nouveau.',
   },
   errors: {

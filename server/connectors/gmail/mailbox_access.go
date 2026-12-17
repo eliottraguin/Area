@@ -2,13 +2,8 @@ package gmail
 
 import (
 	"context"
-	"errors"
-	"net/http"
-
-	"google.golang.org/api/googleapi"
 
 	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
-	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 // checkMailboxAccess verifies the owner's Gmail grant when a recorded event
@@ -23,12 +18,6 @@ func checkMailboxAccess(access oauthflow.Access) func(context.Context, string) e
 		if err == nil {
 			return nil
 		}
-		var node *engine.NodeError
-		if errors.As(err, &node) {
-			return node
-		}
-		var response *googleapi.Error
-		permanent := errors.As(err, &response) && response.Code < 500 && response.Code != http.StatusTooManyRequests && response.Code != http.StatusForbidden
-		return &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not verify mailbox access", Permanent: permanent}
+		return readFailure(err, "Could not verify mailbox access")
 	}
 }

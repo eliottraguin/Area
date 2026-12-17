@@ -174,7 +174,7 @@ func (h *History) Get(ctx context.Context, userID, runID string) (Run, error) {
 	// copy.
 	for i := range checkpoints {
 		if checkpoints[i].NodeID == def.Trigger.ID {
-			checkpoints[i].Output = storable(event)
+			checkpoints[i].Output = triggerOutput(event)
 		}
 	}
 	run.Nodes = withUnreached(checkpoints, def, summary.Status)

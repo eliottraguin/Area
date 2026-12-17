@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"golang.org/x/oauth2"
+	gmailapi "google.golang.org/api/gmail/v1"
 
 	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
 	"github.com/eliottraguin/area/server/internal/connections"
@@ -24,7 +25,7 @@ func OAuthProvider(getenv func(string) string) (connections.OAuthProvider, error
 		TokenURL: "https://oauth2.googleapis.com/token",
 	}
 	flow, err := oauthflow.New(getenv, Descriptor().ID, "AREA_GOOGLE", endpoint,
-		[]string{"https://www.googleapis.com/auth/gmail.readonly"},
+		[]string{gmailapi.GmailReadonlyScope, gmailapi.GmailSendScope},
 		oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
 	if err != nil || flow == nil {
 		return nil, err
@@ -48,10 +49,36 @@ func (p *oauthProvider) ExchangeCode(ctx context.Context, state, code string) (*
 	if err != nil {
 		return nil, err
 	}
+	// Do not revoke a partial Google grant: revocation would also remove
+	// previously authorised scopes for this Google project.
+	if !hasMailPermissions(token) {
+		return nil, connections.ErrInsufficientScope
+	}
 	if token.RefreshToken == "" {
 		return nil, connections.ErrRefreshTokenMissing
 	}
 	return token, nil
+}
+
+// OAuth permits omitting scope when the full requested set was granted.
+func hasMailPermissions(token *oauth2.Token) bool {
+	granted := token.Extra("scope")
+	if granted == nil {
+		return true
+	}
+	scopes, _ := granted.(string)
+	var read, send bool
+	for _, scope := range strings.Fields(scopes) {
+		switch scope {
+		case gmailapi.MailGoogleComScope, gmailapi.GmailModifyScope:
+			return true
+		case gmailapi.GmailReadonlyScope:
+			read = true
+		case gmailapi.GmailSendScope, gmailapi.GmailComposeScope:
+			send = true
+		}
+	}
+	return read && send
 }
 
 // RevokeToken removes the Google project's grant for this account.

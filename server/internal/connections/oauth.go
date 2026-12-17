@@ -47,6 +47,9 @@ var ErrInvalidState = errors.New("invalid or expired OAuth state")
 // ErrRefreshTokenMissing asks the user to repeat provider consent.
 var ErrRefreshTokenMissing = errors.New("OAuth provider did not return a refresh token")
 
+// ErrInsufficientScope indicates that the user granted only some permissions.
+var ErrInsufficientScope = errors.New("incomplete OAuth consent")
+
 // ErrCodeExchange means the provider could not exchange an authorization code.
 var ErrCodeExchange = errors.New("OAuth code exchange failed")
 
@@ -87,6 +90,10 @@ func CompleteWebConsent(ctx context.Context, pool *pgxpool.Pool, key [32]byte, e
 		exchangeCtx, cancelExchange := context.WithDeadline(ctx, deadline.Add(-oauthFinalizationAllowance))
 		token, err := exchanger.ExchangeCode(exchangeCtx, state, *code)
 		cancelExchange()
+		if errors.Is(err, ErrInsufficientScope) {
+			result = "insufficient_scope"
+			return nil // Consume the state without replacing any existing grant.
+		}
 		if errors.Is(err, ErrRefreshTokenMissing) {
 			result = "reconnect_required"
 			return nil
