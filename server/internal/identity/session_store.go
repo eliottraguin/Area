@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,10 +24,19 @@ func CreateSession(ctx context.Context, pool *pgxpool.Pool, email, password stri
 	if err != nil {
 		return AuthenticatedSession{}, err
 	}
+	return issueSession(ctx, pool, account, now)
+}
+
+type sessionExecutor interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}
+
+// issueSession can participate in the transaction that creates an OIDC account.
+func issueSession(ctx context.Context, db sessionExecutor, account Account, now time.Time) (AuthenticatedSession, error) {
 	token := rand.Text()
 	hash := sha256.Sum256([]byte(token))
 	expiresAt := now.Add(sessionLifetime)
-	_, err = pool.Exec(ctx, `INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
+	_, err := db.Exec(ctx, `INSERT INTO sessions (user_id, token_hash, expires_at) VALUES ($1, $2, $3)`,
 		account.ID, hash[:], expiresAt)
 	if err != nil {
 		return AuthenticatedSession{}, fmt.Errorf("insert session: %w", err)
