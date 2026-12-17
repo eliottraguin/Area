@@ -80,7 +80,9 @@ func (s *Server) accountRateExceeded(w http.ResponseWriter, r *http.Request, rou
 		return false
 	}
 	switch route {
-	case "/accounts", "/accounts/confirm", "/sessions":
+	case "/accounts", "/accounts/confirm", "/sessions",
+		"/oidc/{provider}/start", "/oidc/exchange", "/oidc/register",
+		"/account/identities/{provider}/start", "/account/identities":
 		address := httprate.CanonicalizeIP(s.accountClientAddress(r).WithZone("").String())
 		key := route + " " + address
 		if wait := s.accounts.rateKeys.retryAfter(key, time.Now()); wait > 0 {
