@@ -143,6 +143,7 @@ export const en = {
         subject: 'Mail subject',
         body: 'Mail body',
         from: 'Sender',
+        thread_id: 'Conversation identifier',
         message_id: 'Mail identifier',
       },
       github: {
@@ -166,6 +167,7 @@ export const en = {
     },
     capabilities: {
       gmail: {
+        mail_response: 'Reply in the original Gmail conversation',
         mail_send: 'Send an email',
         message_received: 'A mail was received',
       },
@@ -179,6 +181,7 @@ export const en = {
       },
     },
     parameters: {
+      message_id: { label: 'Original mail identifier', hint: 'Use the mail identifier from the Gmail trigger.' },
       to: { label: 'Recipient' },
       subject: { label: 'Subject' },
       repository: { label: 'Repository', hint: 'Repository, as owner/name' },

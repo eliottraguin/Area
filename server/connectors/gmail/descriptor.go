@@ -31,6 +31,18 @@ func Descriptor() catalog.Service {
 				},
 				Outputs: map[string]catalog.ValueType{"message_id": catalog.String},
 			},
+			{
+				ID:          "mail.response",
+				Description: "Reply in the original Gmail conversation",
+				Parameters: []catalog.Parameter{
+					{Name: "message_id", Type: catalog.String, Required: true, Description: "Use the mail identifier from the Gmail trigger."},
+					body,
+				},
+				Outputs: map[string]catalog.ValueType{
+					"message_id": catalog.String,
+					"thread_id":  catalog.String,
+				},
+			},
 		},
 	}
 }

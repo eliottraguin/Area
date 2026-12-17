@@ -41,6 +41,27 @@
               "type": "string"
             }
           ]
+        },
+        {
+          "description": "Reply in the original Gmail conversation",
+          "id": "mail.response",
+          "outputs": {
+            "message_id": "string",
+            "thread_id": "string"
+          },
+          "parameters": [
+            {
+              "description": "Use the mail identifier from the Gmail trigger.",
+              "name": "message_id",
+              "required": true,
+              "type": "string"
+            },
+            {
+              "name": "body",
+              "required": true,
+              "type": "string"
+            }
+          ]
         }
       ]
     },
