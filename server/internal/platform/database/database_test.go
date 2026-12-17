@@ -471,3 +471,31 @@ func TestOIDCUpgradePreservesOwners(t *testing.T) {
 		t.Fatalf("expected one Google identity per user, got %v", err)
 	}
 }
+
+func TestGmailUpgradePreservesExistingRuns(t *testing.T) {
+	e := newEnv(t)
+	ctx := t.Context()
+	owner := open(t, e.migrateURL)
+	db := stdlib.OpenDBFromPool(owner)
+	t.Cleanup(func() { _ = db.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, database.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 25); err != nil {
+		t.Fatal(err)
+	}
+	user, workflow := seedWorkflow(t, owner, "mail@example.test")
+	event := scalar[string](t, owner, `INSERT INTO hook_events(workflow_id,external_id,payload) VALUES ($1,'message','{}') RETURNING id`, workflow)
+	run := scalar[string](t, owner, `INSERT INTO runs(workflow_id,event_id) VALUES ($1,$2) RETURNING id`, workflow, event)
+	if err := database.MigrateUp(ctx, e.migrateURL, e.runtime, quiet); err != nil {
+		t.Fatal(err)
+	}
+	app := open(t, e.runtimeURL)
+	mustExec(t, app, `INSERT INTO gmail_message_attempts(run_id,node_key) VALUES($1,'reply')`, run)
+	mustExec(t, app, `INSERT INTO gmail_rate_limit_windows(run_id,node_key) VALUES($1,'reply')`, run)
+	mustExec(t, app, `DELETE FROM users WHERE id=$1`, user)
+	if scalar[bool](t, app, `SELECT EXISTS (SELECT FROM gmail_message_attempts) OR EXISTS (SELECT FROM gmail_rate_limit_windows)`) {
+		t.Fatal("account deletion left Gmail delivery records")
+	}
+}

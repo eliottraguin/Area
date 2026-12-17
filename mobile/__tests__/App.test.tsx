@@ -46,6 +46,13 @@ test('reports an unreachable server', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The server cannot be reached.')
 })
 
+test('lists both Gmail reactions in French', async () => {
+  mockServices(answer(catalogue))
+  await renderApp('fr')
+  expect(await screen.findByText('Envoyer un mail')).toBeTruthy()
+  expect(screen.getByText('Répondre dans la conversation Gmail d’origine')).toBeTruthy()
+})
+
 test('is translated in French', async () => {
   mockServices(answer({ version: 1, services: [] }))
   await renderApp('fr')

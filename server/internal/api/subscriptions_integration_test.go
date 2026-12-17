@@ -129,6 +129,9 @@ func (exampleOAuthProvider) ExchangeCode(_ context.Context, _, code string) (*oa
 	if code == "provider-error" {
 		return nil, errors.New("sensitive-provider-response")
 	}
+	if code == "partial" {
+		return nil, connections.ErrInsufficientScope
+	}
 	if code == "no-refresh" {
 		return nil, connections.ErrRefreshTokenMissing
 	}
@@ -335,6 +338,14 @@ func TestStartGmailAuthorization(t *testing.T) {
 	state, cookie := startAgain()
 	if got := callbackWith(state, "provider-error", cookie); got.Code != 502 || strings.Contains(got.Body.String(), "sensitive-provider-response") {
 		t.Fatalf("provider failure status = %d", got.Code)
+	}
+	state, cookie = startAgain()
+	partial := callbackWith(state, "partial", cookie)
+	if partial.Code != http.StatusSeeOther || partial.Header().Get("Location") != returnURL+"?oauth=insufficient_scope" {
+		t.Fatalf("partial consent: %d %q", partial.Code, partial.Header().Get("Location"))
+	}
+	if replay := callbackWith(state, "sample", cookie); replay.Code != http.StatusBadRequest {
+		t.Fatal("partial consent did not consume state")
 	}
 	state, cookie = startAgain()
 	reconnect := callbackWith(state, "no-refresh", cookie)

@@ -27,6 +27,8 @@ test('lists the services and the identifiers of the catalogue', async () => {
   expect(screen.getByText('Slack')).toBeTruthy()
   for (const id of [
     'gmail/message.received',
+    'gmail/mail.send',
+    'gmail/mail.response',
     'github/issue.opened',
     'github/issue.create',
     'github/issue.comment',

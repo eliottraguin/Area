@@ -164,3 +164,20 @@ func TestInvalidMessageEncodingDoesNotExposeContent(t *testing.T) {
 		t.Fatalf("invalid message: %#v, %v", event, err)
 	}
 }
+
+func TestSelfDelivery(t *testing.T) {
+	for _, automated := range []bool{false, true} {
+		client := testGmailClient(t, func(r *http.Request) (*http.Response, error) {
+			headers := "[]"
+			if automated {
+				headers = `[{"name":"x-area-automated","value":"yes"}]`
+			}
+			data := fmt.Sprintf(`{"id":"abc","internalDate":"1000","labelIds":["INBOX","SENT"],"payload":{"headers":%s}}`, headers)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(data))}, nil
+		})
+		event, err := client.message(t.Context(), "abc", time.Time{})
+		if err != nil || (event == nil) != automated {
+			t.Fatalf("automated=%t event=%v err=%v", automated, event, err)
+		}
+	}
+}
