@@ -179,6 +179,10 @@ an empty volume.
   new key makes every existing grant unreadable, and users must connect their
   services again. Keep it identical in every `AREA_ENV_FILE` update.
 
+For optional [Google sign-in](oidc.md), set the six `AREA_OIDC_*` variables
+together. Use the public HTTPS callback under `/api/oidc/google/callback`.
+Only the API receives these settings.
+
 On top of the development variables, production needs:
 
 | Variable | Example | Purpose |
