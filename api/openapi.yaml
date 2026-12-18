@@ -447,6 +447,59 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Problem"
+  /workflows/import:
+    post:
+      operationId: importWorkflow
+      summary: Create a workflow from an exported file
+      description: |
+        The file is checked, then `workflow`, which is its content as the
+        caller completed or changed it, is saved like a new workflow, bound to
+        their subscriptions. A refused import saves nothing. A missing subscription is reported as `not_subscribed`,
+        with the identifier of the service in `reference`.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowImport"
+      responses:
+        "201":
+          description: The saved workflow, disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/WorkflowRejected"
+        default:
+          $ref: "#/components/responses/Problem"
+  /workflows/{workflow_id}/export:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      operationId: exportWorkflow
+      summary: Export a workflow as a file to share
+      description: |
+        The file holds no credential, account identifier or run data.
+        Parameters that name something of the owner's account are left out and
+        listed in `inputs`.
+      tags: [workflows]
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
   /workflows/{workflow_id}/runs:
     parameters:
       - $ref: "#/components/parameters/WorkflowId"
@@ -1040,7 +1093,9 @@ components:
         such node or output), `forward_reference` (the node runs later, or is
         the field's own node), `unreachable_output` (the node is on the other
         branch) and `not_subscribed` (the user has not subscribed to the
-        service).
+        service). An import also answers `invalid_template` (not a workflow
+        template, or its services do not match its workflow),
+        `unsupported_version` and `checksum_mismatch` (the file was altered).
       content:
         application/problem+json:
           schema:
@@ -1203,6 +1258,55 @@ components:
         message:
           type: string
           description: Short, sanitized explanation
+    WorkflowTemplate:
+      type: object
+      description: A workflow to share, as described in the workflow templates guide
+      additionalProperties: false
+      required: [format, version, services, inputs, workflow, checksum]
+      properties:
+        format:
+          type: string
+          example: area.workflow-template
+        version:
+          type: integer
+          example: 1
+        services:
+          description: Services the importer must be subscribed to
+          type: array
+          items:
+            type: string
+          example: [gmail, slack]
+        inputs:
+          description: Parameters left out of the file, to fill at import
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateInput"
+        workflow:
+          $ref: "#/components/schemas/WorkflowDraft"
+        checksum:
+          description: SHA-256 of the rest of the file, to detect alterations
+          type: string
+          example: sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    TemplateInput:
+      type: object
+      additionalProperties: false
+      required: [node_id, name]
+      properties:
+        node_id:
+          type: string
+          example: notify
+        name:
+          type: string
+          example: channel
+    WorkflowImport:
+      type: object
+      additionalProperties: false
+      required: [template, workflow]
+      properties:
+        template:
+          $ref: "#/components/schemas/WorkflowTemplate"
+        workflow:
+          $ref: "#/components/schemas/WorkflowDraft"
     WorkflowList:
       type: object
       additionalProperties: false
