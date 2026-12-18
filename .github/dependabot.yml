@@ -34,6 +34,16 @@ updates:
       # 7.x and still gets its minor and patch updates.
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
+      # Each Expo SDK targets one React Native release (SDK 58: 0.88.x), and
+      # 0.89 removes the fabricEnabled flag that Expo 58's generated
+      # MainActivity.kt still reads. React Native moves with the next SDK
+      # (npx expo install --fix), so only its 0.88.x patches come through here.
+      - dependency-name: react-native
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Expo SDK 58 pins async-storage to 2.2.0 (bundledNativeModules.json);
+      # 3.x also drops the jest/async-storage-mock file the tests use.
+      - dependency-name: "@react-native-async-storage/async-storage"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directories: ["/server", "/web", "/mobile"]
