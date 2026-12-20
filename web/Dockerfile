@@ -27,8 +27,9 @@ RUN xcaddy build --output /usr/bin/caddy \
 
 FROM caddy:2-alpine
 # The build cache keeps the upgrade layer: naming the fixed version of busybox
-# (CVE-2026-38754) runs it again, and fails the build if it is not available.
-RUN apk upgrade --no-cache && apk add --no-cache 'busybox>=1.37.0-r33'
+# (CVE-2026-38754, CVE-2026-124747) runs it again, and fails the build if it
+# is not available.
+RUN apk upgrade --no-cache && apk add --no-cache 'busybox>=1.37.0-r35'
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/web/dist /srv
