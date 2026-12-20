@@ -447,6 +447,59 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Problem"
+  /workflows/import:
+    post:
+      operationId: importWorkflow
+      summary: Create a workflow from an exported file
+      description: |
+        The file is checked, then `workflow`, which is its content as the
+        caller completed or changed it, is saved like a new workflow, bound to
+        their subscriptions. A refused import saves nothing. A missing subscription is reported as `not_subscribed`,
+        with the identifier of the service in `reference`.
+      tags: [workflows]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkflowImport"
+      responses:
+        "201":
+          description: The saved workflow, disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workflow"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/WorkflowRejected"
+        default:
+          $ref: "#/components/responses/Problem"
+  /workflows/{workflow_id}/export:
+    parameters:
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      operationId: exportWorkflow
+      summary: Export a workflow as a file to share
+      description: |
+        The file holds no credential, account identifier or run data.
+        Parameters that name something of the owner's account are left out and
+        listed in `inputs`.
+      tags: [workflows]
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTemplate"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Problem"
   /workflows/{workflow_id}/runs:
     parameters:
       - $ref: "#/components/parameters/WorkflowId"
@@ -573,6 +626,253 @@ paths:
           $ref: "#/components/responses/NotFound"
         default:
           $ref: "#/components/responses/Problem"
+  /oidc/{provider}/start:
+    post:
+      operationId: startOIDC
+      description: Open the returned URL in the system browser. Keep the verifier on the initiating client.
+      summary: Start external sign-in using an S256 challenge
+      tags: [sessions]
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OIDCStart"
+      responses:
+        "200":
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OIDCAuthorization"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /account/identities/{provider}/start:
+    post:
+      operationId: startOIDCLink
+      description: The same active Bearer session must confirm the link. A stale login requires reauthentication.
+      summary: Start linking an identity to a session less than five minutes old
+      tags: [sessions]
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OIDCStart"
+      responses:
+        "200":
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OIDCAuthorization"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /oidc/{provider}/authorize:
+    get:
+      operationId: authorizeOIDC
+      description: Consumes the request handle and sets a short-lived HttpOnly browser cookie before authorization.
+      summary: Open the one-time request in the system browser and redirect to the selected provider
+      tags: [sessions]
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
+        - name: request
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "303":
+          description: Redirect to the configured destination
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+        "400":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /oidc/{provider}/callback:
+    get:
+      operationId: completeOIDC
+      description: Requires the initiating browser, single-use state and either a code or a provider error. Never returns an AREA session in the redirect.
+      summary: Validate the browser callback and return a temporary code to the configured client
+      tags: [sessions]
+      security: []
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[a-z][a-z0-9-]{0,62}$"
+        - name: iss
+          in: query
+          description: The authorization response issuer must match the selected provider when present
+          schema:
+            type: string
+        - name: state
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "303":
+          description: Redirect to the configured destination
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                format: uri
+        "400":
+          $ref: "#/components/responses/Problem"
+        "502":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /oidc/exchange:
+    post:
+      operationId: exchangeOIDC
+      description: Returns a session for a known sign-in or a five-minute decision proof. The code expires after 60 seconds.
+      summary: Exchange the temporary code with the original client verifier
+      tags: [sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OIDCExchange"
+      responses:
+        "200":
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OIDCResult"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /oidc/register:
+    post:
+      operationId: registerOIDC
+      description: Creates a confirmed account and an opaque session in one transaction. Email collisions require explicit linking.
+      summary: Confirm account creation with a verified email and an unused choice proof
+      tags: [sessions]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OIDCDecision"
+      responses:
+        "201":
+          description: Account and session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
+  /account/identities:
+    post:
+      operationId: linkOIDC
+      description: Consumes a decision proof with the original verifier. Existing identities are never moved between accounts.
+      summary: Confirm a link with a fresh AREA session and a verified external identity
+      tags: [sessions]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OIDCDecision"
+      responses:
+        "204":
+          description: Identity linked
+        "400":
+          $ref: "#/components/responses/Problem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Problem"
+        "409":
+          $ref: "#/components/responses/Problem"
+        "429":
+          $ref: "#/components/responses/Problem"
+        "503":
+          $ref: "#/components/responses/Problem"
+        default:
+          $ref: "#/components/responses/Problem"
   /accounts:
     post:
       operationId: registerAccount
@@ -695,7 +995,7 @@ components:
     sessionToken:
       type: http
       scheme: bearer
-      description: Opaque session token returned by `POST /sessions`
+      description: Opaque session token returned by password or OIDC sign-in
   parameters:
     ServiceId:
       name: service_id
@@ -793,7 +1093,9 @@ components:
         such node or output), `forward_reference` (the node runs later, or is
         the field's own node), `unreachable_output` (the node is on the other
         branch) and `not_subscribed` (the user has not subscribed to the
-        service).
+        service). An import also answers `invalid_template` (not a workflow
+        template, or its services do not match its workflow),
+        `unsupported_version` and `checksum_mismatch` (the file was altered).
       content:
         application/problem+json:
           schema:
@@ -956,6 +1258,55 @@ components:
         message:
           type: string
           description: Short, sanitized explanation
+    WorkflowTemplate:
+      type: object
+      description: A workflow to share, as described in the workflow templates guide
+      additionalProperties: false
+      required: [format, version, services, inputs, workflow, checksum]
+      properties:
+        format:
+          type: string
+          example: area.workflow-template
+        version:
+          type: integer
+          example: 1
+        services:
+          description: Services the importer must be subscribed to
+          type: array
+          items:
+            type: string
+          example: [gmail, slack]
+        inputs:
+          description: Parameters left out of the file, to fill at import
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateInput"
+        workflow:
+          $ref: "#/components/schemas/WorkflowDraft"
+        checksum:
+          description: SHA-256 of the rest of the file, to detect alterations
+          type: string
+          example: sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    TemplateInput:
+      type: object
+      additionalProperties: false
+      required: [node_id, name]
+      properties:
+        node_id:
+          type: string
+          example: notify
+        name:
+          type: string
+          example: channel
+    WorkflowImport:
+      type: object
+      additionalProperties: false
+      required: [template, workflow]
+      properties:
+        template:
+          $ref: "#/components/schemas/WorkflowTemplate"
+        workflow:
+          $ref: "#/components/schemas/WorkflowDraft"
     WorkflowList:
       type: object
       additionalProperties: false
@@ -1345,6 +1696,64 @@ components:
           type: string
           format: password
           example: correct horse battery staple
+    OIDCStart:
+      type: object
+      required: [client, code_challenge]
+      properties:
+        client:
+          type: string
+          enum: [web, native]
+        code_challenge:
+          type: string
+          description: Base64url SHA-256 digest of a fresh client verifier without padding
+          pattern: '^[A-Za-z0-9_-]{43}$'
+    OIDCAuthorization:
+      type: object
+      required: [authorization_url]
+      properties:
+        authorization_url:
+          type: string
+          format: uri
+    OIDCExchange:
+      type: object
+      required: [code, code_verifier]
+      properties:
+        code:
+          type: string
+          description: Single-use AREA code received in the configured client redirect
+        code_verifier:
+          $ref: "#/components/schemas/OIDCVerifier"
+    OIDCDecision:
+      type: object
+      required: [proof, code_verifier]
+      properties:
+        proof:
+          type: string
+        code_verifier:
+          $ref: "#/components/schemas/OIDCVerifier"
+    OIDCVerifier:
+      type: string
+      pattern: '^[A-Za-z0-9._~-]{43,128}$'
+    OIDCResult:
+      type: object
+      required: [status]
+      description: |
+        Only authenticated includes a session. The other results include a
+        verified email, a one-time proof and its expiry. Only account_choice_required
+        permits registration. Both decisions allow authenticated linking.
+      properties:
+        status:
+          type: string
+          enum: [authenticated, account_choice_required, account_link_required]
+        session:
+          $ref: "#/components/schemas/Session"
+        email:
+          type: string
+        proof:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
     Account:
       type: object
       additionalProperties: false
@@ -1471,6 +1880,9 @@ components:
           maximum: 599
         detail:
           type: string
+        code:
+          type: string
+          description: Stable application error identifier when available
         instance:
           type: string
           format: uri-reference

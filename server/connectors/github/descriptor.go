@@ -7,7 +7,7 @@ import "github.com/eliottraguin/area/server/internal/catalog"
 func Descriptor() catalog.Service {
 	repository := catalog.Parameter{
 		Name: "repository", Type: catalog.String, Required: true,
-		Description: "Repository, as owner/name",
+		Description: "Repository, as owner/name", AccountBound: true,
 	}
 	issue := map[string]catalog.ValueType{
 		"number": catalog.Integer,

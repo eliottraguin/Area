@@ -236,6 +236,54 @@ export interface paths {
         patch: operations["setWorkflowEnabled"];
         trace?: never;
     };
+    "/workflows/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a workflow from an exported file
+         * @description The file is checked, then `workflow`, which is its content as the
+         *     caller completed or changed it, is saved like a new workflow, bound to
+         *     their subscriptions. A refused import saves nothing. A missing subscription is reported as `not_subscribed`,
+         *     with the identifier of the service in `reference`.
+         */
+        post: operations["importWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Export a workflow as a file to share
+         * @description The file holds no credential, account identifier or run data.
+         *     Parameters that name something of the owner's account are left out and
+         *     listed in `inputs`.
+         */
+        get: operations["exportWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows/{workflow_id}/runs": {
         parameters: {
             query?: never;
@@ -281,6 +329,146 @@ export interface paths {
         get: operations["getRun"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start external sign-in using an S256 challenge
+         * @description Open the returned URL in the system browser. Keep the verifier on the initiating client.
+         */
+        post: operations["startOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/identities/{provider}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start linking an identity to a session less than five minutes old
+         * @description The same active Bearer session must confirm the link. A stale login requires reauthentication.
+         */
+        post: operations["startOIDCLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/{provider}/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open the one-time request in the system browser and redirect to the selected provider
+         * @description Consumes the request handle and sets a short-lived HttpOnly browser cookie before authorization.
+         */
+        get: operations["authorizeOIDC"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/{provider}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Validate the browser callback and return a temporary code to the configured client
+         * @description Requires the initiating browser, single-use state and either a code or a provider error. Never returns an AREA session in the redirect.
+         */
+        get: operations["completeOIDC"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the temporary code with the original client verifier
+         * @description Returns a session for a known sign-in or a five-minute decision proof. The code expires after 60 seconds.
+         */
+        post: operations["exchangeOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm account creation with a verified email and an unused choice proof
+         * @description Creates a confirmed account and an opaque session in one transaction. Email collisions require explicit linking.
+         */
+        post: operations["registerOIDC"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a link with a fresh AREA session and a verified external identity
+         * @description Consumes a decision proof with the original verifier. Existing identities are never moved between accounts.
+         */
+        post: operations["linkOIDC"];
         delete?: never;
         options?: never;
         head?: never;
@@ -460,6 +648,39 @@ export interface components {
             code: string;
             /** @description Short, sanitized explanation */
             message: string;
+        };
+        /** @description A workflow to share, as described in the workflow templates guide */
+        WorkflowTemplate: {
+            /** @example area.workflow-template */
+            format: string;
+            /** @example 1 */
+            version: number;
+            /**
+             * @description Services the importer must be subscribed to
+             * @example [
+             *       "gmail",
+             *       "slack"
+             *     ]
+             */
+            services: string[];
+            /** @description Parameters left out of the file, to fill at import */
+            inputs: components["schemas"]["TemplateInput"][];
+            workflow: components["schemas"]["WorkflowDraft"];
+            /**
+             * @description SHA-256 of the rest of the file, to detect alterations
+             * @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+             */
+            checksum: string;
+        };
+        TemplateInput: {
+            /** @example notify */
+            node_id: string;
+            /** @example channel */
+            name: string;
+        };
+        WorkflowImport: {
+            template: components["schemas"]["WorkflowTemplate"];
+            workflow: components["schemas"]["WorkflowDraft"];
         };
         WorkflowList: {
             workflows: components["schemas"]["WorkflowSummary"][];
@@ -690,6 +911,40 @@ export interface components {
              */
             password: string;
         };
+        OIDCStart: {
+            /** @enum {string} */
+            client: "web" | "native";
+            /** @description Base64url SHA-256 digest of a fresh client verifier without padding */
+            code_challenge: string;
+        };
+        OIDCAuthorization: {
+            /** Format: uri */
+            authorization_url: string;
+        };
+        OIDCExchange: {
+            /** @description Single-use AREA code received in the configured client redirect */
+            code: string;
+            code_verifier: components["schemas"]["OIDCVerifier"];
+        };
+        OIDCDecision: {
+            proof: string;
+            code_verifier: components["schemas"]["OIDCVerifier"];
+        };
+        OIDCVerifier: string;
+        /**
+         * @description Only authenticated includes a session. The other results include a
+         *     verified email, a one-time proof and its expiry. Only account_choice_required
+         *     permits registration. Both decisions allow authenticated linking.
+         */
+        OIDCResult: {
+            /** @enum {string} */
+            status: "authenticated" | "account_choice_required" | "account_link_required";
+            session?: components["schemas"]["Session"];
+            email?: string;
+            proof?: string;
+            /** Format: date-time */
+            expires_at?: string;
+        };
         Account: {
             /**
              * Format: uuid
@@ -782,6 +1037,8 @@ export interface components {
             title: string;
             status: number;
             detail?: string;
+            /** @description Stable application error identifier when available */
+            code?: string;
             /** Format: uri-reference */
             instance?: string;
         };
@@ -822,7 +1079,9 @@ export interface components {
          *     such node or output), `forward_reference` (the node runs later, or is
          *     the field's own node), `unreachable_output` (the node is on the other
          *     branch) and `not_subscribed` (the user has not subscribed to the
-         *     service).
+         *     service). An import also answers `invalid_template` (not a workflow
+         *     template, or its services do not match its workflow),
+         *     `unsupported_version` and `checksum_mismatch` (the file was altered).
          */
         WorkflowRejected: {
             headers: {
@@ -1450,6 +1709,59 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    importWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowImport"];
+            };
+        };
+        responses: {
+            /** @description The saved workflow, disabled */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTemplate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listRuns: {
         parameters: {
             query?: {
@@ -1519,6 +1831,212 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCStart"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCAuthorization"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startOIDCLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCStart"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCAuthorization"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    authorizeOIDC: {
+        parameters: {
+            query: {
+                request: string;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the configured destination */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    completeOIDC: {
+        parameters: {
+            query: {
+                /** @description The authorization response issuer must match the selected provider when present */
+                iss?: string;
+                state: string;
+                code?: string;
+                error?: string;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the configured destination */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            502: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exchangeOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCExchange"];
+            };
+        };
+        responses: {
+            /** @description Request accepted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    registerOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCDecision"];
+            };
+        };
+        responses: {
+            /** @description Account and session created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    linkOIDC: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCDecision"];
+            };
+        };
+        responses: {
+            /** @description Identity linked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

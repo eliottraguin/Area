@@ -46,6 +46,9 @@ type Parameter struct {
 	Type        ValueType
 	Required    bool
 	Description string
+	// AccountBound marks a value that names something of the owner's
+	// account, such as a repository: an exported workflow leaves it out.
+	AccountBound bool
 }
 
 // Parameter names and output keys are written in {{ node.key }} references,

@@ -40,8 +40,11 @@ func (s *Server) checkWorkflowBody(next http.Handler) http.Handler {
 		decoder := json.NewDecoder(bytes.NewReader(data))
 		decoder.DisallowUnknownFields()
 		var draft any = &WorkflowDraft{}
-		if r.Method == http.MethodPatch {
+		switch {
+		case r.Method == http.MethodPatch:
 			draft = &WorkflowState{}
+		case importsWorkflow(r):
+			draft = &WorkflowImport{}
 		}
 		// Any other decoding error is left to the generated handler, which
 		// answers it as it does for every operation.
@@ -58,6 +61,11 @@ func (s *Server) checkWorkflowBody(next http.Handler) http.Handler {
 				return
 			}
 			if missing := absent(fields, "", "enabled"); len(missing) > 0 {
+				writeRejected(w, missing)
+				return
+			}
+		} else if importsWorkflow(r) {
+			if missing := missingImportFields(data); len(missing) > 0 {
 				writeRejected(w, missing)
 				return
 			}
@@ -94,6 +102,27 @@ func missingFields(data []byte) []FieldError {
 		}
 	}
 	return out
+}
+
+// missingImportFields is missingFields for an import, which holds a workflow
+// and the file it comes from.
+func missingImportFields(data []byte) []FieldError {
+	var body, template map[string]json.RawMessage
+	if json.Unmarshal(data, &body) != nil {
+		return nil
+	}
+	out := absent(body, "", "template", "workflow")
+	if raw, ok := body["workflow"]; ok {
+		out = append(out, missingFields(raw)...)
+	}
+	if json.Unmarshal(body["template"], &template) != nil || template == nil {
+		return out
+	}
+	return append(out, absent(template, "", "format", "version", "services", "inputs", "workflow", "checksum")...)
+}
+
+func importsWorkflow(r *http.Request) bool {
+	return r.Method == http.MethodPost && routePath(r) == "/workflows/import"
 }
 
 func missingInNode(raw json.RawMessage) []FieldError {
@@ -142,7 +171,7 @@ func writesWorkflow(r *http.Request) bool {
 	path := routePath(r)
 	switch r.Method {
 	case http.MethodPost:
-		return path == "/workflows"
+		return path == "/workflows" || importsWorkflow(r)
 	case http.MethodPut, http.MethodPatch:
 		id, found := strings.CutPrefix(path, "/workflows/")
 		return found && id != "" && !strings.Contains(id, "/")
