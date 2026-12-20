@@ -89,6 +89,8 @@ var cases = []contractCase{
 	{name: "replace a workflow without a session", method: http.MethodPut, path: workflowPath, body: `{}`, wantStatus: http.StatusUnauthorized},
 	{name: "enable a workflow without a session", method: http.MethodPatch, path: workflowPath, body: `{"enabled":true}`, wantStatus: http.StatusUnauthorized},
 	{name: "delete a workflow without a session", method: http.MethodDelete, path: workflowPath, wantStatus: http.StatusUnauthorized},
+	{name: "export a workflow without a session", method: http.MethodGet, path: workflowPath + "/export", wantStatus: http.StatusUnauthorized},
+	{name: "import a workflow without a session", method: http.MethodPost, path: "/workflows/import", body: `{}`, wantStatus: http.StatusUnauthorized},
 	{name: "runs without a session", method: http.MethodGet, path: workflowPath + "/runs?limit=1", wantStatus: http.StatusUnauthorized},
 	{name: "run without a session", method: http.MethodGet, path: runPath, wantStatus: http.StatusUnauthorized},
 	{name: "register", method: http.MethodPost, path: "/accounts", body: credentials, wantStatus: http.StatusNotImplemented},

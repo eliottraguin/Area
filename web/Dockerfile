@@ -26,7 +26,9 @@ RUN xcaddy build --output /usr/bin/caddy \
       --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2
 
 FROM caddy:2-alpine
-RUN apk upgrade --no-cache
+# The build cache keeps the upgrade layer: naming the fixed version of busybox
+# (CVE-2026-38754) runs it again, and fails the build if it is not available.
+RUN apk upgrade --no-cache && apk add --no-cache 'busybox>=1.37.0-r33'
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY web/Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /src/web/dist /srv
