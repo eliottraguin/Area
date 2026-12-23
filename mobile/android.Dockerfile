@@ -21,14 +21,22 @@
 # with the keystore; otherwise an APK signed with another key could be reused.
 #
 # The output holds the APK and SIGNER.txt, the certificate that signed it.
+#
+# Gradle and ccache keep their downloads and results in BuildKit cache mounts,
+# which stay on the machine: a second local build is faster on its own. CI
+# starts on an empty machine, so it saves them with `--target saved-cache` and
+# gives them back with `--build-context restored-cache=<folder>`.
 
 FROM node:26-trixie-slim AS node
+
+# Empty unless the build passes a folder under this name (see above).
+FROM scratch AS restored-cache
 
 FROM eclipse-temurin:25-jdk-noble AS sdk
 ENV ANDROID_HOME=/opt/android-sdk
 ENV PATH=${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl unzip libatomic1 \
+ && apt-get install -y --no-install-recommends ccache curl unzip libatomic1 \
  && rm -rf /var/lib/apt/lists/*
 # Command-line tools 23.0; checksum from https://dl.google.com/android/repository/repository2-3.xml
 ARG CMDLINE_TOOLS=commandlinetools-linux-16111833_latest.zip
@@ -76,6 +84,11 @@ RUN pnpm run prebuild:android
 RUN grep -q 'android:scheme="area"' android/app/src/main/AndroidManifest.xml \
  || { echo 'The area:// scheme is missing from AndroidManifest.xml (app.json "scheme")' >&2; exit 1; }
 
+# React Native uses ccache as soon as it is installed; the Expo modules need the
+# launcher. The last two settings let ccache reuse their precompiled headers.
+ENV CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    CCACHE_COMPILERCHECK=content CCACHE_PCH_EXTSUM=true CCACHE_SLOPPINESS=pch_defines,time_macros
+
 # Release APK: JavaScript bundled in, release keystore when provided.
 FROM prebuild AS build
 # The JavaScript bundle is produced by the Gradle step below, which reads
@@ -83,11 +96,14 @@ FROM prebuild AS build
 ARG EXPO_PUBLIC_API_URL=""
 ARG SIGNING_ID=debug
 RUN --mount=type=cache,id=gradle,target=/root/.gradle \
+    --mount=type=cache,id=ccache,target=/root/.cache/ccache \
+    --mount=type=bind,from=restored-cache,target=/restored-cache \
     --mount=type=secret,id=android_keystore,target=/run/secrets/upload.jks,required=false \
     --mount=type=secret,id=android_store_password,env=AREA_UPLOAD_STORE_PASSWORD,required=false \
     --mount=type=secret,id=android_key_alias,env=AREA_UPLOAD_KEY_ALIAS,required=false \
     --mount=type=secret,id=android_key_password,env=AREA_UPLOAD_KEY_PASSWORD,required=false \
-    if [ -z "${EXPO_PUBLIC_API_URL}" ]; then unset EXPO_PUBLIC_API_URL; else echo "Server address: ${EXPO_PUBLIC_API_URL}"; fi \
+    cp -a --update=none /restored-cache/. /root/ \
+ && if [ -z "${EXPO_PUBLIC_API_URL}" ]; then unset EXPO_PUBLIC_API_URL; else echo "Server address: ${EXPO_PUBLIC_API_URL}"; fi \
  && if [ -s /run/secrets/upload.jks ]; then export AREA_UPLOAD_STORE_FILE=/run/secrets/upload.jks; \
       echo "Signing with the release keystore (${SIGNING_ID})"; else echo "No keystore: signing with the debug key"; fi \
  && cd android && ./gradlew --no-daemon --console=plain assembleRelease \
@@ -104,7 +120,10 @@ COPY --from=build /out/ /
 # native OIDC redirect (area://) against a local server.
 FROM prebuild AS build-dev
 RUN --mount=type=cache,id=gradle,target=/root/.gradle \
-    cd android && ./gradlew --no-daemon --console=plain assembleDebug \
+    --mount=type=cache,id=ccache,target=/root/.cache/ccache \
+    --mount=type=bind,from=restored-cache,target=/restored-cache \
+    cp -a --update=none /restored-cache/. /root/ \
+ && cd android && ./gradlew --no-daemon --console=plain assembleDebug \
  && mkdir -p /out \
  && cp app/build/outputs/apk/debug/app-debug.apk "/out/area-${APP_VERSION}-dev.apk" \
  && "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" verify --print-certs \
@@ -112,3 +131,18 @@ RUN --mount=type=cache,id=gradle,target=/root/.gradle \
 
 FROM scratch AS apk-dev
 COPY --from=build-dev /out/ /
+
+# The content of the cache mounts after a build, for the next CI run. CACHE_ID
+# must change at each run: BuildKit does not see what a cache mount holds.
+FROM sdk AS save-cache
+ARG CACHE_ID
+RUN --mount=type=cache,id=gradle,target=/root/.gradle \
+    --mount=type=cache,id=ccache,target=/root/.cache/ccache \
+    echo "Saving the build cache of ${CACHE_ID}" \
+ && mkdir -p /saved/.cache \
+ && cp -a /root/.gradle /saved/.gradle \
+ && cp -a /root/.cache/ccache /saved/.cache/ccache \
+ && rm -rf /saved/.gradle/daemon /saved/.gradle/.tmp /saved/.gradle/jdks/*.tar.gz
+
+FROM scratch AS saved-cache
+COPY --from=save-cache /saved/ /
