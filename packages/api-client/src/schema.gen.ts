@@ -240,6 +240,54 @@ export interface paths {
         patch: operations["setWorkflowEnabled"];
         trace?: never;
     };
+    "/workflows/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a workflow from an exported file
+         * @description The file is checked, then `workflow`, which is its content as the
+         *     caller completed or changed it, is saved like a new workflow, bound to
+         *     their subscriptions. A refused import saves nothing. A missing subscription is reported as `not_subscribed`,
+         *     with the identifier of the service in `reference`.
+         */
+        post: operations["importWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Export a workflow as a file to share
+         * @description The file holds no credential, account identifier or run data.
+         *     Parameters that name something of the owner's account are left out and
+         *     listed in `inputs`.
+         */
+        get: operations["exportWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows/{workflow_id}/runs": {
         parameters: {
             query?: never;
@@ -604,6 +652,39 @@ export interface components {
             code: string;
             /** @description Short, sanitized explanation */
             message: string;
+        };
+        /** @description A workflow to share, as described in the workflow templates guide */
+        WorkflowTemplate: {
+            /** @example area.workflow-template */
+            format: string;
+            /** @example 1 */
+            version: number;
+            /**
+             * @description Services the importer must be subscribed to
+             * @example [
+             *       "gmail",
+             *       "slack"
+             *     ]
+             */
+            services: string[];
+            /** @description Parameters left out of the file, to fill at import */
+            inputs: components["schemas"]["TemplateInput"][];
+            workflow: components["schemas"]["WorkflowDraft"];
+            /**
+             * @description SHA-256 of the rest of the file, to detect alterations
+             * @example sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+             */
+            checksum: string;
+        };
+        TemplateInput: {
+            /** @example notify */
+            node_id: string;
+            /** @example channel */
+            name: string;
+        };
+        WorkflowImport: {
+            template: components["schemas"]["WorkflowTemplate"];
+            workflow: components["schemas"]["WorkflowDraft"];
         };
         WorkflowList: {
             workflows: components["schemas"]["WorkflowSummary"][];
@@ -1002,7 +1083,9 @@ export interface components {
          *     such node or output), `forward_reference` (the node runs later, or is
          *     the field's own node), `unreachable_output` (the node is on the other
          *     branch) and `not_subscribed` (the user has not subscribed to the
-         *     service).
+         *     service). An import also answers `invalid_template` (not a workflow
+         *     template, or its services do not match its workflow),
+         *     `unsupported_version` and `checksum_mismatch` (the file was altered).
          */
         WorkflowRejected: {
             headers: {
@@ -1692,6 +1775,59 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    importWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowImport"];
+            };
+        };
+        responses: {
+            /** @description The saved workflow, disabled */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["WorkflowRejected"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a workflow */
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTemplate"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["Problem"];
         };
     };
