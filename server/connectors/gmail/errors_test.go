@@ -48,6 +48,8 @@ func TestGmailRetryDelay(t *testing.T) {
 	for input, want := range map[string]time.Duration{
 		"": time.Minute, "0": time.Second, "13": 13 * time.Second,
 		"invalid": time.Minute, "9223372036854775807": time.Hour + time.Second,
+		"3600": time.Hour, "3601": time.Hour + time.Second,
+		"18446744073709551615": time.Hour + time.Second,
 	} {
 		if got := retryDelay(input); got != want {
 			t.Errorf("%q: got %s want %s", input, got, want)
