@@ -155,9 +155,12 @@ paths:
                           - name: repository
                             type: string
                             required: true
+                            description: Repository, as owner/name
                         outputs:
+                          repository: string
                           number: integer
                           title: string
+                          body: string
                           url: string
                     reactions:
                       - id: issue.create
