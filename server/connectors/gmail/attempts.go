@@ -81,7 +81,10 @@ func sendFailure(ctx context.Context, store effects.Store, run, node string, err
 // so a large Retry-After cannot overflow into a short delay.
 func retryDelay(value string) time.Duration {
 	if seconds, err := strconv.ParseUint(value, 10, 64); err == nil {
-		return time.Duration(max(1, min(seconds, 3601))) * time.Second
+		if seconds > 3600 {
+			return time.Hour + time.Second
+		}
+		return max(time.Second, time.Duration(seconds)*time.Second)
 	}
 	if date, err := http.ParseTime(value); err == nil {
 		return max(time.Second, time.Until(date))
