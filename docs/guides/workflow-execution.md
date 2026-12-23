@@ -211,6 +211,11 @@ run per workflow. Multiple enabled workflows can still process the same mail.
   `message_outcome_unknown`. If Gmail returns a reply ID without confirming
   the original thread, the error is `gmail_thread_unconfirmed`. Check **Sent**
   and the conversation before starting a new run.
+- Gmail skips delivery status reports before creating a workflow run, even
+  when a mail server omits the original AREA trace. The trigger checks MIME
+  delivery status reports, failed-recipient headers and automatic bounces
+  from mailer-daemon or postmaster. A subject line alone does not suppress
+  a message. Nonstandard bounces without these signals can still trigger a run.
 - AREA signs an opaque `X-AREA-Trace` header for each chain. A new recipient
   can process the mail once. A return to a previous sending account is
   ignored, including delivery to the same inbox. After 16 senders, the next

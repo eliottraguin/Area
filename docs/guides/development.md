@@ -85,6 +85,13 @@ set -a && . ./.env && set +a    # export it into the current shell
 | `AREA_DATABASE_RUNTIME_ROLE` | server (`migrate`) | `area_app` | role that `migrate` grants data access to |
 | `AREA_TEST_DATABASE_URL` | server tests | none | PostgreSQL superuser URL for the persistence tests; they are skipped without it |
 | `AREA_TRUST_PROXY_HEADERS` | server (`api`) | `false` | accept the client address set by Caddy; enable only when the API listener is isolated from untrusted clients |
+| `AREA_TEST_OIDC_BROWSER` | server tests | off | set to `1` for the [Chromium OIDC check](oidc.md#verification) |
+| `AREA_OIDC_GOOGLE_CLIENT_ID` | server (`api`) | none | OAuth web client ID for [Google sign-in](oidc.md) |
+| `AREA_OIDC_GOOGLE_CLIENT_SECRET` | server (`api`) | none | secret for the sign-in client |
+| `AREA_OIDC_GOOGLE_REDIRECT_URL` | server (`api`) | none | exact Google callback, including `/api` behind Caddy |
+| `AREA_OIDC_WEB_RETURN_URL` | server (`api`) | none | exact web return page for the single-use code |
+| `AREA_OIDC_NATIVE_RETURN_URL` | server (`api`) | none | set to `area://oauth/callback` |
+| `AREA_OIDC_STATE_KEY` | server (`api`) | none | separate base64-encoded 32-byte key for temporary provider verifiers |
 | `AREA_GOOGLE_CLIENT_ID` | server (`api`, `worker`) | none | Google OAuth client ID; when set, enables starting Gmail consent |
 | `AREA_GOOGLE_CLIENT_SECRET` | server (`api`, `worker`) | none | Google OAuth client secret used to exchange authorization codes |
 | `AREA_GOOGLE_REDIRECT_URL` | server (`api`, `worker`) | none | callback URL registered with Google |
