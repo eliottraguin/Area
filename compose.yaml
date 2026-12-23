@@ -87,12 +87,21 @@ services:
   api:
     <<: *server
     command: ["api"]
+    # Additional OIDC clients are private to the API.
+    env_file:
+      - path: .env.oidc
+        required: false
     restart: unless-stopped
     environment:
       <<: *oauth
       AREA_HTTP_ADDR: :${AREA_API_PORT:-8080}
       AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
       AREA_TRUST_PROXY_HEADERS: "true"
+      AREA_OIDC_GOOGLE_CLIENT_ID: ${AREA_OIDC_GOOGLE_CLIENT_ID:-}
+      AREA_OIDC_GOOGLE_CLIENT_SECRET: ${AREA_OIDC_GOOGLE_CLIENT_SECRET:-}
+      AREA_OIDC_GOOGLE_REDIRECT_URL: ${AREA_OIDC_GOOGLE_REDIRECT_URL:-}
+      AREA_OIDC_WEB_RETURN_URL: ${AREA_OIDC_WEB_RETURN_URL:-}
+      AREA_OIDC_STATE_KEY: ${AREA_OIDC_STATE_KEY:-}
     # Reaches the database on backend, and is reached by Caddy on edge.
     networks: [backend, edge]
     depends_on:

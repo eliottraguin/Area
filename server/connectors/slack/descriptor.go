@@ -5,7 +5,7 @@ import "github.com/eliottraguin/area/server/internal/catalog"
 
 // Descriptor declares what the connector offers to workflows.
 func Descriptor() catalog.Service {
-	channel := catalog.Parameter{Name: "channel", Type: catalog.String, Required: true}
+	channel := catalog.Parameter{Name: "channel", Type: catalog.String, Required: true, AccountBound: true}
 	return catalog.Service{
 		ID:          "slack",
 		Name:        "Slack",

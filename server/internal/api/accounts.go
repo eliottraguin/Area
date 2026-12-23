@@ -120,14 +120,16 @@ func (s *Server) CreateSession(ctx context.Context, req CreateSessionRequestObje
 	if err != nil {
 		return nil, errors.New("create session failed")
 	}
+	body, err := sessionResponse(session)
+	return CreateSession201JSONResponse(body), err
+}
+
+func sessionResponse(session identity.AuthenticatedSession) (Session, error) {
 	id, err := uuid.Parse(session.Account.ID)
 	if err != nil {
-		return nil, errors.New("invalid account identifier from database")
+		return Session{}, errors.New("invalid account identifier from database")
 	}
-	return CreateSession201JSONResponse{
-		Account: Account{Id: id, Email: session.Account.Email},
-		Token:   session.Token, ExpiresAt: session.ExpiresAt,
-	}, nil
+	return Session{Account: Account{Id: id, Email: session.Account.Email}, Token: session.Token, ExpiresAt: session.ExpiresAt}, nil
 }
 
 func (s *Server) DeleteSession(ctx context.Context, _ DeleteSessionRequestObject) (DeleteSessionResponseObject, error) {
