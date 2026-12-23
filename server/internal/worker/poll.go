@@ -9,6 +9,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
@@ -83,6 +84,15 @@ func (w *scanWorker) Work(ctx context.Context, _ *river.Job[scanArgs]) error {
 func (w *pollWorker) Work(ctx context.Context, job *river.Job[pollArgs]) error {
 	more, err := w.events.Poll(ctx, job.Args.WorkflowID, w.pollers)
 	if err != nil {
+		var failure *engine.NodeError
+		if errors.As(err, &failure) {
+			if failure.RetryAfter > 0 {
+				return river.JobSnooze(failure.RetryAfter)
+			}
+			if failure.Permanent {
+				return nil
+			}
+		}
 		// River persists errors. Do not copy provider payloads or database details.
 		var safe interface{ SafePollError() string }
 		if errors.As(err, &safe) {

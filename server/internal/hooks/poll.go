@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 type Source struct {
@@ -15,9 +18,10 @@ type Source struct {
 }
 
 type PollRequest struct {
-	Owner  string
-	Since  time.Time
-	Cursor string
+	Parameters map[string]any
+	Owner      string
+	Since      time.Time
+	Cursor     string
 }
 
 type Page struct {
@@ -79,9 +83,10 @@ func (s *Service) Poll(ctx context.Context, id string, pollers Pollers) (bool, e
 	var req PollRequest
 	var source Source
 	var version pollVersion
-	err := s.pool.QueryRow(ctx, `SELECT w.user_id, n.id, n.service, n.type,
+	var key string
+	err := s.pool.QueryRow(ctx, `SELECT w.user_id, n.id, n.service, n.type,n.params,n.key,
 		GREATEST(w.enabled_since,c.granted_at)`+activeTrigger+` AND w.id=$1`, id).
-		Scan(&req.Owner, &version.node, &source.Service, &source.Capability, &version.since)
+		Scan(&req.Owner, &version.node, &source.Service, &source.Capability, &req.Parameters, &key, &version.since)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && pollers[source] == nil) {
 		return false, nil
 	}
@@ -99,6 +104,12 @@ func (s *Service) Poll(ctx context.Context, id string, pollers Pollers) (bool, e
 		req.Cursor = previous
 	}
 	page, err := pollers[source](ctx, req)
+	var failure *engine.NodeError
+	if errors.As(err, &failure) && ctx.Err() == nil {
+		if dbErr := s.recordFailure(ctx, id, key, version, updated, failure); dbErr != nil {
+			return false, dbErr
+		}
+	}
 	if err != nil {
 		return false, err
 	}
@@ -121,4 +132,37 @@ func (v pollVersion) check(ctx context.Context, tx pgx.Tx, id string) error {
 		return ErrStaleCursor
 	}
 	return err
+}
+
+// One diagnostic per error code and sync interval. A successful poll (even
+// an empty page) starts a new interval. Never advance on a failed read.
+func (s *Service) recordFailure(ctx context.Context, id, key string, v pollVersion, updated time.Time, f *engine.NodeError) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var current bool
+		// A 401 can already have marked the same grant for reconnection.
+		err := tx.QueryRow(ctx, `SELECT true FROM workflows w JOIN nodes n ON n.workflow_id=w.id
+			JOIN connections c ON c.user_id=w.user_id AND c.service=n.service
+			JOIN users u ON u.id=w.user_id
+			WHERE w.id=$1 AND w.enabled AND n.id=$2 AND u.disabled_at IS NULL
+			AND greatest(w.enabled_since,c.granted_at)=$3
+			AND NOT EXISTS (SELECT FROM hook_cursors WHERE workflow_id=w.id AND updated_at>$4)
+			FOR SHARE OF w,c,u`, id, v.node, v.since, updated).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		external := fmt.Sprintf("poll-error:%s:%d:%d:%s", v.node, v.since.UnixMicro(), updated.UnixMicro(), f.Code)
+		var event string
+		err = tx.QueryRow(ctx, `INSERT INTO hook_events(workflow_id,external_id,payload)
+			VALUES($1,$2,'{}') ON CONFLICT(workflow_id,external_id) DO NOTHING RETURNING id`, id, external).Scan(&event)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return engine.FailTrigger(ctx, tx, id, event, key, f)
+	})
 }

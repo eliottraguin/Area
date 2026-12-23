@@ -347,3 +347,21 @@ func TestInvalidMessageEncodingFailsTriggerBeforeEffects(t *testing.T) {
 		t.Fatalf("failure=%v, effects=%d", err, len(connector.effects))
 	}
 }
+
+func TestTriggerTraceStaysWithItsService(t *testing.T) {
+	def := bugWorkflow()
+	def.Condition.Then = append(def.Condition.Then, workflows.Node{
+		ID: "reply", Service: "gmail", Capability: "mail.response",
+		Parameters: map[string]any{"message_id": "mail-id", "body": "{{ issue.url }}"},
+	})
+	x := execution(def, "bug")
+	x.Event[engine.TriggerTraceKey] = "opaque"
+	receiver := newProvider()
+	if err := newEngine(t, memory{}, receiver).Execute(t.Context(), x); err != nil {
+		t.Fatal(err)
+	}
+	if len(receiver.effects) != 3 || receiver.effects[0].TriggerTrace != "" ||
+		receiver.effects[1].TriggerTrace != "" || receiver.effects[2].TriggerTrace != "opaque" {
+		t.Fatal("only the Gmail reaction should inherit the trace")
+	}
+}
