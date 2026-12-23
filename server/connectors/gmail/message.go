@@ -149,7 +149,9 @@ func (c gmailClient) message(ctx context.Context, id string, since time.Time) (*
 	msg, err := c.service.Users.Messages.Get("me", id).Format("full").Context(ctx).Do()
 	err = providerFailure(err)
 	if errors.Is(err, errResponseTooLarge) {
-		msg, err = c.service.Users.Messages.Get("me", id).Format("metadata").MetadataHeaders("Subject", "From", automationHeader, traceHeader).Context(ctx).Do()
+		msg, err = c.service.Users.Messages.Get("me", id).Format("metadata").
+			MetadataHeaders("Subject", "From", automationHeader, traceHeader,
+				"Content-Type", "Return-Path", "Auto-Submitted", "X-Failed-Recipients").Context(ctx).Do()
 		err = providerFailure(err)
 	}
 	if errors.Is(err, errNotFound) {
@@ -163,6 +165,9 @@ func (c gmailClient) message(ctx context.Context, id string, since time.Time) (*
 	}
 	at := time.UnixMilli(msg.InternalDate)
 	if at.Before(since) || !slices.Contains(msg.LabelIds, "INBOX") || slices.Contains(msg.LabelIds, "DRAFT") {
+		return nil, nil
+	}
+	if isDeliveryReport(msg.Payload) {
 		return nil, nil
 	}
 	// Another AREA mailbox can act on this delivery. Stop only when the
