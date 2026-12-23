@@ -2,15 +2,13 @@ package github
 
 import (
 	"context"
-	"errors"
-	"net/http"
+
 	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	ghapi "github.com/google/go-github/v82/github"
 
-	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
@@ -37,53 +35,20 @@ func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	api, err := newClient(ctx, c.Access, r.UserID)
-	if err != nil {
-		return nil, err
-	}
-	run, node, ok := strings.Cut(r.IdempotencyKey, ":")
-	if !ok || node == "" {
-		return nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Missing workflow step identifier", Permanent: true}
-	}
-	attempts := issueAttempts{pool: c.Access.Pool}
-	if err := attempts.reserve(ctx, run, node); err != nil {
-		return nil, err
-	}
-	issue, res, err := api.Issues.Create(ctx, owner, repo, request)
-	var failure *engine.NodeError
-	if errors.As(err, &failure) && (failure.Code == oauthflow.CodeAccessRenewed || failure.Code == oauthflow.CodeAccessRefreshFailed || failure.Code == oauthflow.CodeAccessUnavailable) {
-		if dbErr := attempts.release(ctx, run, node); dbErr != nil {
-			return nil, dbErr
-		}
-		return nil, failure
-	}
-	if errors.As(err, &failure) && failure.Permanent {
-		return nil, failure
-	}
-	if res == nil {
-		return nil, uncertainIssue()
-	}
-	if res.StatusCode == http.StatusTooManyRequests || (res.StatusCode == http.StatusForbidden &&
-		(res.Header.Get("Retry-After") != "" || res.Header.Get("X-RateLimit-Remaining") == "0")) {
-		return nil, attempts.rateLimited(ctx, run, node, res.Header)
-	}
-	if res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout {
-		return nil, uncertainIssue()
-	}
-	if res.StatusCode != http.StatusCreated {
-		return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "GitHub rejected issue creation", Permanent: true}
-	}
-	if err != nil {
-		return nil, uncertainIssue()
-	}
-	return issueOutput(issue)
+	return write(ctx, c, r, uncertainIssue, func(api *ghapi.Client) (*ghapi.Issue, *ghapi.Response, error) {
+		return api.Issues.Create(ctx, owner, repo, request)
+	}, issueOutput)
+}
+
+func validRepository(repo string) bool {
+	return repositoryName.MatchString(repo) && !strings.HasSuffix(repo, "/.") && !strings.HasSuffix(repo, "/..")
 }
 
 func issueRequest(params map[string]any) (string, string, *ghapi.IssueRequest, error) {
 	repo, _ := params["repository"].(string)
 	title, _ := params["title"].(string)
 	body, _ := params["body"].(string)
-	if !repositoryName.MatchString(repo) || strings.HasSuffix(repo, "/.") || strings.HasSuffix(repo, "/..") || strings.TrimSpace(title) == "" {
+	if !validRepository(repo) || strings.TrimSpace(title) == "" {
 		return "", "", nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Expected owner/repository and a non-empty issue title", Permanent: true}
 	}
 	title = issueTitle(title)
