@@ -131,9 +131,11 @@ charset produces a failed run with `invalid_message_encoding` and no message
 content, while other messages continue. The workflow owner can read valid fields
 in run history, including for the false branch of a condition.
 
+For issue polling and comments, see [GitHub issue workflows](github-issues.md).
+
 For GitHub `issue.create`, set `repository` to a test repository, `title`
 to `{{ mail.subject }}` and `body` to `{{ mail.body }}`. Use synthetic mail
-because the issue may be public. The body is limited to 500 characters. Titles
+because the issue may be public. The excerpt is limited to 500 characters before the loop marker. Titles
 longer than 256 UTF-8 bytes are shortened at a character boundary and end in
 `…`; this conservative byte limit may shorten non-ASCII titles below 256 characters.
 The next node receives `number`, `title` and `url`. Slack `message.post` accepts

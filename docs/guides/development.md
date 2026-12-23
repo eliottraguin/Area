@@ -398,9 +398,9 @@ disconnecting services works for each of Gmail, GitHub and Slack that has its
 OAuth variables set. `DELETE /workflows/{workflow_id}` is not implemented and
 returns `501`.
 
-Gmail `message.received` is the only trigger the worker polls. GitHub
-`issue.opened` is in the catalogue, but enabling a workflow that uses it is
-refused with `trigger_unavailable`.
+The worker polls Gmail `message.received` and GitHub `issue.opened` when their
+OAuth providers are configured. See the [GitHub issue workflow](github-issues.md)
+for permissions, history, restart checks and comment delivery.
 
 ### API reference
 
