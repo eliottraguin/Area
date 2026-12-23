@@ -197,8 +197,8 @@ message of a real execution in the MVP release evidence
   workflow screens.
 - **Sign-in.** Email and password only; OIDC is not implemented. A web tab keeps
   its session over a reload; a new tab asks to sign in.
-- **Triggers.** See [GitHub issue workflows](github-issues.md) for the polling
-  trigger added after the MVP alongside Gmail `message.received`.
+- **Triggers.** Only Gmail `message.received` is polled. GitHub `issue.opened`
+  is declared in the catalogue but cannot be enabled.
 - **Gmail.** A message over 8 MiB is read without its body, so a `bug` that is
   only in the body is missed. Attachments are not read.
 - **GitHub.** The issue body is cut at 500 characters. The `public_repo` scope
