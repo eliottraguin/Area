@@ -165,9 +165,13 @@ jobs:
           retention-days: 14
 
       # Runs after the signing material is gone. An unchanged key already has its
-      # copy, so most builds of main skip this too.
+      # copy, so most builds of main skip this too. The APK is already uploaded: a
+      # copy that fails or hangs only costs the next build its cache.
       - name: Collect the Gradle and ccache folders
+        id: collect
         if: steps.caches.outputs.save == 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 5
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -176,15 +180,23 @@ jobs:
           outputs: type=local,dest=${{ runner.temp }}/saved-cache
           build-args: CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
 
+      # Gradle does not run when Docker already has the APK in its layers, and the
+      # folders are then empty. A saved key cannot be replaced: do not waste it.
       - name: Move them where they are restored
-        if: steps.caches.outputs.save == 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        id: collected
+        if: steps.collect.outcome == 'success'
         run: |
+          if [ ! -d "${RUNNER_TEMP}/saved-cache/.gradle/caches" ]; then
+            echo "::notice::Gradle did not run: no build cache to save."
+            exit 0
+          fi
           rm -rf "${RUNNER_TEMP}/build-cache"
           mv "${RUNNER_TEMP}/saved-cache" "${RUNNER_TEMP}/build-cache"
           du -sh "${RUNNER_TEMP}/build-cache"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Save the Gradle and ccache folders
-        if: steps.caches.outputs.save == 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        if: steps.collected.outputs.ready == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/build-cache
