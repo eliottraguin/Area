@@ -115,8 +115,21 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		if err != nil {
 			return err
 		}
-		checker := health.NewChecker(healthChecks(pool, runtime.OAuthProviders)...)
-		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).
+		runtimeOIDC, err := configuredOIDC(pool, os.Getenv)
+		if err != nil {
+			return err
+		}
+		checks := healthChecks(pool, runtime.OAuthProviders)
+		var oidc *identity.OIDC
+		if runtimeOIDC != nil {
+			oidc = runtimeOIDC.OIDC
+			checks = append(checks, runtimeOIDC.checks...)
+			cleanupCtx, stop := context.WithCancel(ctx)
+			defer stop()
+			go cleanupOIDC(cleanupCtx, oidc, logger)
+		}
+		checker := health.NewChecker(checks...)
+		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).WithOIDC(oidc).
 			WithWorkflows(pool).WithWorkflowPollers(runtime.Pollers).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		if len(runtime.OAuthProviders) > 0 {
@@ -125,6 +138,10 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		for serviceID, provider := range runtime.OAuthProviders {
 			server.WithOAuthProvider(serviceID, provider)
 		}
+	} else if oidc, err := configuredOIDC(nil, os.Getenv); err != nil {
+		return err
+	} else if oidc != nil {
+		return errors.New("missing AREA_DATABASE_URL for OIDC sign-in")
 	}
 	return serve(ctx, logger, "api", server.Handler())
 }
