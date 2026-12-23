@@ -44,6 +44,23 @@ the signature is invalid).
 Releases derive both from the tag: `v1.2.3` gives `1.2.3` and
 `1 × 1,000,000 + 2 × 1,000 + 3 = 1002003`.
 
+### What CI keeps between builds
+
+CI starts each build on an empty machine. Two caches spare it most of the work:
+
+| Cache | Holds | Renewed when |
+| --- | --- | --- |
+| Docker layers | the Android SDK, the NDK and the installed packages | a layer changes |
+| Gradle and ccache folders | Gradle's downloads and results, the compiled C++ | `pnpm-lock.yaml`, `app.json`, a config plugin or the Dockerfile changes |
+
+Only `main` and manual runs (**Run workflow**) write them; pull requests read
+those of `main`. The first build after a dependency change is therefore slower
+until it is merged. The signing keys are never part of a cache.
+
+The second cache is taken out of the build with the `saved-cache` target of
+the Dockerfile, and given back as the `restored-cache` build context. Locally,
+Docker keeps these folders by itself: neither is needed.
+
 ## Build the APK locally
 
 Needs Docker and about 10 GB of free disk space. The first build downloads
@@ -89,9 +106,10 @@ if needed.
 | Release `vX.Y.Z` | the GitHub release's assets: `area-X.Y.Z.apk`, `SHA256SUMS` and `SIGNER.txt` | release keystore, always: a release fails without it |
 | Development build | **Actions**, **CI**, **Run workflow**: artifact `area-apk-dev-<commit sha>`; on `main`, also `area-latest-dev.apk` in `android-latest` | debug key |
 
-The APK job only runs when `mobile/`, `packages/api-client/`, `packages/i18n/`, `package.json`,
-`pnpm-lock.yaml`, `pnpm-workspace.yaml` or the Android workflow changed. To
-build it anyway, start the CI workflow by hand (**Run workflow**).
+The APK job only runs when `mobile/` (except its tests), `packages/api-client/`, `packages/i18n/`, `package.json`,
+`pnpm-lock.yaml`, `pnpm-workspace.yaml` or the Android workflow changed. A
+change of the generated `schema.gen.ts` alone does not count, as it holds only
+types. To build it anyway, start the CI workflow by hand (**Run workflow**).
 
 `main` builds use the CI run number as `versionCode`, and releases use
 `major × 1,000,000 + minor × 1,000 + patch`. Both are signed with the release

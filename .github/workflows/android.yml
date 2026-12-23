@@ -57,13 +57,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # The Android SDK, NDK and Gradle caches need more room than a runner
-      # has free by default. These preinstalled toolchains are not used here.
-      - name: Free disk space
+      # Only main and manual runs write the caches. A pull request reads the ones
+      # of main: a copy per pull request would exceed the 10 GB GitHub keeps, and
+      # push out the copy every build relies on.
+      - name: Choose whether to save the caches
+        id: caches
+        env:
+          SAVE: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          echo "save=$SAVE" >> "$GITHUB_OUTPUT"
+          mkdir -p "${RUNNER_TEMP}/build-cache"
           df -h /
+
+      # What Gradle downloaded and built, and the compiled C++ (ccache). It
+      # depends on the native dependencies, not on the application's own code.
+      - name: Restore the Gradle and ccache folders
+        id: build-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/build-cache
+          key: android-build-${{ inputs.variant }}-${{ hashFiles('pnpm-lock.yaml', 'mobile/app.json', 'mobile/plugins/**', 'mobile/android.Dockerfile') }}
+          restore-keys: android-build-${{ inputs.variant }}-
 
       # Secrets are handed to BuildKit as secret mounts: they are only visible
       # to the Gradle step and never stored in a layer. Empty files mean "no
@@ -111,6 +125,7 @@ jobs:
           file: mobile/android.Dockerfile
           target: ${{ inputs.variant == 'dev' && 'apk-dev' || 'apk' }}
           outputs: type=local,dest=dist
+          build-contexts: restored-cache=${{ runner.temp }}/build-cache
           build-args: |
             APP_VERSION=${{ inputs.version }}
             APP_VERSION_CODE=${{ inputs.version-code }}
@@ -122,7 +137,7 @@ jobs:
             android_key_alias=${{ runner.temp }}/android-signing/key_alias
             android_key_password=${{ runner.temp }}/android-signing/key_password
           cache-from: type=gha,scope=android-${{ inputs.variant }}
-          cache-to: type=gha,mode=max,scope=android-${{ inputs.variant }}
+          cache-to: ${{ steps.caches.outputs.save == 'true' && format('type=gha,mode=max,scope=android-{0}', inputs.variant) || '' }}
 
       - name: Remove signing material
         if: always()
@@ -148,3 +163,29 @@ jobs:
             dist/SIGNER.txt
           if-no-files-found: error
           retention-days: 14
+
+      # Runs after the signing material is gone. An unchanged key already has its
+      # copy, so most builds of main skip this too.
+      - name: Collect the Gradle and ccache folders
+        if: steps.caches.outputs.save == 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: mobile/android.Dockerfile
+          target: saved-cache
+          outputs: type=local,dest=${{ runner.temp }}/saved-cache
+          build-args: CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Move them where they are restored
+        if: steps.caches.outputs.save == 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        run: |
+          rm -rf "${RUNNER_TEMP}/build-cache"
+          mv "${RUNNER_TEMP}/saved-cache" "${RUNNER_TEMP}/build-cache"
+          du -sh "${RUNNER_TEMP}/build-cache"
+
+      - name: Save the Gradle and ccache folders
+        if: steps.caches.outputs.save == 'true' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/build-cache
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
