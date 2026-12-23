@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/riverqueue/river"
 	"golang.org/x/oauth2"
 
 	"github.com/eliottraguin/area/server/internal/connections"
@@ -107,7 +106,9 @@ func TestGmailPollingToGitHub(t *testing.T) {
 			if q.Get("pageToken") != "more" {
 				t.Error("wrong page token")
 			}
-			return reply(http.StatusOK, `{"historyId":"124","history":[{"messagesAdded":[{"message":{"id":"a"}},{"message":{"id":"invalid"}},{"message":{"id":"b"}}]}]}`)
+			return reply(http.StatusOK, `{"historyId":"124","history":[{"messagesAdded":[{"message":{"id":"a"}},{"message":{"id":"bounce"}},{"message":{"id":"invalid"}},{"message":{"id":"b"}}]}]}`)
+		case "messages/bounce":
+			return reply(http.StatusOK, fmt.Sprintf(`{"id":"bounce","internalDate":"%d","labelIds":["INBOX"],"payload":{"headers":[{"name":"Content-Type","value":"multipart/report; report-type=delivery-status"},{"name":"Subject","value":"BUG undelivered"}]}}`, time.Now().UnixMilli()))
 		case "messages/a", "messages/b", "messages/old", "messages/invalid":
 			id := strings.TrimPrefix(path, "messages/")
 			if id == "invalid" {
@@ -151,8 +152,6 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstDone, firstCancel := firstWorker.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
-	defer firstCancel()
 	if err := firstWorker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +181,6 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
-	defer cancel()
 	if err := jobs.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -192,26 +189,23 @@ func TestGmailPollingToGitHub(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	timeout := time.After(20 * time.Second)
-	for runs := 0; runs < 3; {
-		select {
-		case e := <-done:
-			if e.Kind == river.EventKindJobFailed {
-				t.Fatalf("failed %s: %v", e.Job.Kind, e.Job.Errors)
-			}
-			if e.Job.Kind == "workflow_run" && (e.Kind == river.EventKindJobCompleted || e.Kind == river.EventKindJobCancelled) {
-				runs++
-			}
-		case e := <-firstDone:
-			if e.Kind == river.EventKindJobFailed {
-				t.Fatalf("failed %s: %v", e.Job.Kind, e.Job.Errors)
-			}
-			if e.Job.Kind == "workflow_run" && (e.Kind == river.EventKindJobCompleted || e.Kind == river.EventKindJobCancelled) {
-				runs++
-			}
-		case <-timeout:
-			t.Fatal("worker did not finish both runs")
+	// The second page is snoozed and can be dispatched to either worker.
+	// Wait for durable results, including the expected encoding failure.
+	deadline = time.Now().Add(45 * time.Second)
+	for {
+		var finished, total, failures int
+		err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('succeeded','failed')), count(*),
+            (SELECT count(*) FROM river_job WHERE state IN ('retryable','discarded')) FROM runs`).Scan(&finished, &total, &failures)
+		if err != nil {
+			t.Fatal(err)
 		}
+		if failures > 0 || total > 3 || time.Now().After(deadline) {
+			t.Fatalf("expected 3 finished runs, got %d/%d, failed jobs=%d, history requests=%d", finished, total, failures, history.Load())
+		}
+		if finished == 3 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE status='succeeded'`).Scan(&n); err != nil || n != 2 || posts.Load() != 1 || history.Load() != 3 {
