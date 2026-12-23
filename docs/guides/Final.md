@@ -19,3 +19,19 @@ flows, account conflicts and verification.
 The API can run multiple OIDC providers at once. Each sign-in attempt stays
 bound to its issuer and callback. See [Add a provider](oidc.md#add-a-provider)
 for the folder layout, deployment settings and supported provider features.
+
+## GitHub issue workflows
+
+Issue #118 adds background polling for newly opened issues in a selected
+repository while the API and worker are running. The poller resumes from a
+persistent cursor after worker restarts and deduplicates issues by their
+stable GitHub ID. Pull requests, edits and reopenings do not start a workflow.
+
+The trigger exposes the repository, issue number, title, body and URL.
+Workflows can post a comment and pass its URL to later steps. GitHub access
+errors appear in run history, and uncertain comment delivery stops for
+manual inspection. Signed markers on issues created by AREA prevent a chain
+of workflows from returning to a repository it has already visited.
+
+The [GitHub issue workflow guide](github-issues.md) covers setup, limitations
+and the PostgreSQL-backed verification.
