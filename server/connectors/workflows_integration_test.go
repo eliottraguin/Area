@@ -87,7 +87,7 @@ func TestDelegatedWorkflow(t *testing.T) {
 				t.Fatal("wrong GitHub owner")
 			}
 			var payload map[string]string
-			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload["title"] != "Bug report" || payload["body"] != "Mail excerpt" {
+			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload["title"] != "Bug report" || !strings.HasPrefix(payload["body"], "Mail excerpt\n\n<!-- AREA-Trace:") {
 				t.Fatal("wrong issue input")
 			}
 			if onGitHubPost != nil {
