@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
@@ -205,7 +205,7 @@ test('shows each refusal at its field and goes to the first one', async () => {
   ).toBeDefined()
   expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true')
   expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')))
   expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('A mail')
 })
 

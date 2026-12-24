@@ -6,6 +6,7 @@ import (
 	gmailapi "google.golang.org/api/gmail/v1"
 
 	"github.com/eliottraguin/area/server/connectors/internal/effects"
+	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 // Reserve only once all reads and validation have succeeded. Gmail does not
@@ -23,5 +24,12 @@ func (c Reactions) deliver(ctx context.Context, api *gmailapi.Service, run, node
 	if message == nil || message.Id == "" {
 		return nil, unknownDelivery()
 	}
-	return map[string]any{"message_id": message.Id}, nil
+	output := map[string]any{"message_id": message.Id}
+	if request.ThreadId != "" {
+		if message.ThreadId != request.ThreadId {
+			return nil, &engine.NodeError{Code: "gmail_thread_unconfirmed", Message: "Gmail accepted the reply but did not confirm the original thread. Check Sent before repeating it.", Permanent: true}
+		}
+		output["thread_id"] = message.ThreadId
+	}
+	return output, nil
 }
