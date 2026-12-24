@@ -45,7 +45,7 @@ const fromNode = (node: Schemas['Node']): NodeDraft => ({
  * has one of its steps: saving the form would then drop that step.
  */
 export function fromWorkflow(
-  workflow: Schemas['Workflow'],
+  workflow: Schemas['WorkflowDraft'],
   actions: Option[],
   reactions: Option[],
 ): FormDraft | undefined {

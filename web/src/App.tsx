@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes, useLocation } from 'react-router'
 import { useTranslation } from '@area/i18n'
 import Home from './Home'
+import ImportWorkflow from './ImportWorkflow'
 import LanguageSwitch from './LanguageSwitch'
 import Login from './Login'
 import NotFound from './NotFound'
@@ -67,6 +68,7 @@ export default function App({ apiBaseUrl = '/api' }: { apiBaseUrl?: string }) {
           <Route path="/" element={<Home apiBaseUrl={apiBaseUrl} />} />
           <Route path="/services" element={<ServiceList apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows" element={<WorkflowList apiBaseUrl={apiBaseUrl} />} />
+          <Route path="/workflows/import" element={<ImportWorkflow apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows/new" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/workflows/:workflowId" element={<WorkflowEditor apiBaseUrl={apiBaseUrl} />} />
           <Route path="/login" element={<Login apiBaseUrl={apiBaseUrl} returnTo={lastPage} />} />

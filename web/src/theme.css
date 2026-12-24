@@ -197,6 +197,28 @@ input:not([type='checkbox']) {
   border: var(--rule);
 }
 
+/* The button the browser draws inside the field keeps to its middle. */
+input[type='file'] {
+  padding-block: 10px;
+}
+
+/* Buttons that act on the same thing, side by side while there is room. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Sharing is a side action: a link with an arrow, not a second button. */
+.row button.export {
+  margin-left: auto;
+}
+
+button.export::before {
+  content: '↓ ';
+}
+
 input:not([type='checkbox']) {
   width: 100%;
   font-family: var(--mono);
@@ -506,4 +528,66 @@ section:is([aria-labelledby='services-title'], [aria-labelledby='workflows-title
 
 .language .select {
   min-width: 150px;
+}
+
+/* A file or an example: the editor, and beside it what is left to do. */
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  align-items: start;
+  gap: 24px;
+}
+
+.checklist {
+  position: sticky;
+  top: 16px;
+  padding: 16px;
+  background: var(--surface);
+  border: var(--rule);
+}
+
+.checklist ul {
+  padding: 0;
+  list-style: none;
+}
+
+.checklist li {
+  margin-bottom: 12px;
+}
+
+.checklist input[type='checkbox'] {
+  pointer-events: none;
+}
+
+.checklist label.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.checklist a {
+  display: block;
+  margin-left: 26px;
+  font-size: 13px;
+}
+
+/* The fields still to fill stand out until they hold a value. */
+.editor.guided p:has(> input:required:invalid) {
+  padding-left: 12px;
+  border-left: 4px solid var(--accent);
+}
+
+.editor.guided p > input:required:invalid {
+  background: var(--surface);
+  border: 2px dashed var(--accent);
+}
+
+@media (max-width: 900px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .checklist {
+    position: static;
+    order: -1;
+  }
 }
