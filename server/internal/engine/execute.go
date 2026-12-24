@@ -139,7 +139,7 @@ func (r *run) now() time.Time {
 // output: the event is already stored, and personal data is not copied.
 func (r *run) trigger(ctx context.Context) error {
 	id := r.Definition.Trigger.ID
-	r.outputs[id] = storable(r.Event)
+	r.outputs[id] = triggerOutput(r.Event)
 	if r.done[id].Status == StatusSucceeded {
 		return nil
 	}
@@ -172,9 +172,14 @@ func (r *run) reaction(ctx context.Context, node workflows.Node, position int) e
 	var output map[string]any
 	parameters, failure := r.parameters(node)
 	if failure == nil {
+		var trace string
+		if node.Service == r.Definition.Trigger.Service {
+			trace, _ = r.Event[TriggerTraceKey].(string)
+		}
 		var err error
 		output, err = r.react(ctx, Reaction{
 			UserID: r.UserID, Service: node.Service, Capability: node.Capability,
+			TriggerTrace:   trace,
 			Parameters:     parameters,
 			IdempotencyKey: r.RunID + ":" + node.ID,
 		})
@@ -383,6 +388,14 @@ func asText(value any) string {
 		return fmt.Sprint(value)
 	}
 	return string(encoded)
+}
+
+// Only the matching connector receives its internal trace. Keep it out of
+// both public run history and the values available to workflow templates.
+func triggerOutput(event map[string]any) map[string]any {
+	output := storable(event)
+	delete(output, TriggerTraceKey)
+	return output
 }
 
 // storable returns the output as plain JSON values, the form the database

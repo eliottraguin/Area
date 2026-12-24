@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   createApiClient,
@@ -7,8 +14,8 @@ import {
   type ApiResult,
   type Schemas,
 } from '@area/api-client'
-import { useTranslation } from '@area/i18n'
-import { useCatalogue } from './catalogue'
+import { useCatalogue, useTranslation } from '@area/i18n'
+import { useServiceCatalogue } from './catalogue'
 import ConditionFields from './ConditionFields'
 import Field from './Field'
 import IssueList from './IssueList'
@@ -27,7 +34,6 @@ export default function WorkflowEditor({ apiBaseUrl }: { apiBaseUrl: string }) {
   const { t } = useTranslation()
   const { session } = useSession()
   const { workflowId } = useParams()
-
   return (
     <section aria-labelledby="editor-title">
       <h2 id="editor-title">{t(workflowId ? 'editor.editTitle' : 'editor.title')}</h2>
@@ -54,22 +60,7 @@ function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
   const { t } = useTranslation()
   const { expire } = useSession()
   const { capability: describe } = useCatalogue()
-  const catalogue = useApi(
-    useCallback(
-      (signal: AbortSignal) =>
-        toResult(createApiClient(apiBaseUrl).GET('/services', { signal }), {
-          isValid: (data) =>
-            Array.isArray(data.services) &&
-            data.services.every((service) =>
-              [service?.actions, service?.reactions].every(
-                (list) =>
-                  Array.isArray(list) && list.every((item) => Array.isArray(item?.parameters)),
-              ),
-            ),
-        }),
-      [apiBaseUrl],
-    ),
-  )
+  const catalogue = useServiceCatalogue(apiBaseUrl)
   const saved = useApi(
     useCallback(
       async (signal: AbortSignal): Promise<ApiResult<Schemas['Workflow'] | null>> => {
@@ -139,9 +130,26 @@ function Editor({ apiBaseUrl, token, workflowId }: EditorProps) {
   )
 }
 
-type FormProps = EditorProps & { initial: FormDraft; actions: Option[]; reactions: Option[] }
+type FormProps = EditorProps & {
+  initial: FormDraft
+  actions: Option[]
+  reactions: Option[]
+  /** The form holds a file to import, sent this way and not as a new workflow. */
+  importing?: (workflow: Schemas['WorkflowDraft']) => Parameters<typeof toResult>[0]
+  /** What is left to do, beside the form. Its empty fields then stand out. */
+  aside?: (draft: FormDraft) => ReactNode
+}
 
-function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: FormProps) {
+export function Form({
+  apiBaseUrl,
+  token,
+  workflowId,
+  initial,
+  actions,
+  reactions,
+  importing,
+  aside,
+}: FormProps) {
   const { t } = useTranslation()
   const { expire } = useSession()
   const navigate = useNavigate()
@@ -169,7 +177,9 @@ function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: Fo
       const client = createApiClient(apiBaseUrl)
       const headers = { Authorization: `Bearer ${token}` }
       const result = await toResult(
-        workflowId
+        importing
+          ? importing(body)
+          : workflowId
           ? client.PUT('/workflows/{workflow_id}', {
               params: { path: { workflow_id: workflowId } },
               body,
@@ -183,12 +193,17 @@ function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: Fo
       }
       return result
     })
-    if (saved) navigate('/workflows')
+    if (saved) navigate('/workflows', { state: importing && { imported: body.name } })
   }
 
-  return (
+  const content = (
     <IssuesContext value={issues}>
-      <form className="editor" ref={form} onSubmit={save} aria-busy={pending}>
+      <form
+        className={aside ? 'editor guided' : 'editor'}
+        ref={form}
+        onSubmit={save}
+        aria-busy={pending}
+      >
         <WorkflowName value={name} onChange={(name) => set({ name })} />
         <NodeFields legend={t('editor.trigger')} choices={actions} draft={trigger} onChange={(trigger) => set({ trigger })} />
         <div className="connector" aria-hidden="true" />
@@ -211,10 +226,18 @@ function Form({ apiBaseUrl, token, workflowId, initial, actions, reactions }: Fo
         />
         {problem && <p role="alert">{failure()}</p>}
         <button type="submit" disabled={pending}>
-          {pending ? t('editor.saving') : t('editor.save')}
+          {pending ? t('editor.saving') : t(importing ? 'templates.save' : 'editor.save')}
         </button>
       </form>
     </IssuesContext>
+  )
+
+  if (!aside) return content
+  return (
+    <div className="review">
+      {content}
+      {aside(draft)}
+    </div>
   )
 
   function failure() {

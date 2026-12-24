@@ -100,7 +100,7 @@ The final plan selects six services and **13 capabilities**: one trigger and one
 
 | Service | Trigger target | Reaction target | Delivery and follow-up |
 | --- | --- | --- | --- |
-| Gmail | Incoming message (`message.received`) | Reply in the original thread | The incoming trigger is used by the MVP. Reply and safe handling of duplicate or uncertain delivery are open in [#117](https://github.com/eliottraguin/Area/issues/117). |
+| Gmail | Incoming message (`message.received`) | Reply in the original thread | [Gmail reactions](../guides/workflow-execution.md#gmail-reactions) cover replies and standalone sends. Duplicate events, revoked access and uncertain delivery are tested with simulated providers for [#117](https://github.com/eliottraguin/Area/issues/117). |
 | GitHub | Issue opened | Create an issue; comment on an issue | Issue creation is used by the MVP. Detecting new issues and making comments executable are tracked in [#118](https://github.com/eliottraguin/Area/issues/118). |
 | Slack | New channel message | Post a message | Posting is used by the MVP. The trigger, deduplication and prevention of notification loops are open in [#119](https://github.com/eliottraguin/Area/issues/119). |
 | Trello | Card moved between lists | Create a card linked to the source | Both operations and their authorization and test setup are planned in [#49](https://github.com/eliottraguin/Area/issues/49). |

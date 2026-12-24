@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createI18n, I18nextProvider } from '@area/i18n'
 import catalogue from '../../api/fixtures/listServices/200.json'
@@ -205,7 +205,7 @@ test('shows each refusal at its field and goes to the first one', async () => {
   ).toBeDefined()
   expect(screen.getByLabelText('Name').getAttribute('aria-invalid')).toBe('true')
   expect(screen.getByLabelText('Title').getAttribute('aria-invalid')).toBe('true')
-  expect(document.activeElement).toBe(screen.getByLabelText('Name'))
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')))
   expect(screen.getByLabelText<HTMLInputElement>('Title').value).toBe('A mail')
 })
 
@@ -309,4 +309,31 @@ test('saves the reference behind a readable name that was typed', async () => {
   await screen.findByText('the list')
   const sent = await requests[0].json()
   expect(sent.reactions[0].parameters.title).toBe('New: {{ trigger.subject }} {unknown}')
+})
+
+test('replies to the triggering Gmail message with the GitHub issue link', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Acknowledge report')
+  type('Trigger', 'gmail/message.received')
+  type('Reaction 1', 'github/issue.create')
+  type('Repository', 'team/triage')
+  type('Title', '{{ trigger.subject }}')
+  fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }))
+  type('Reaction 2', 'gmail/mail.response')
+  const reply = within(screen.getByLabelText('Reaction 2').closest('fieldset')!)
+  expect(reply.queryByLabelText('Recipient')).toBeNull()
+  expect(reply.queryByLabelText('Subject')).toBeNull()
+  fireEvent.click(reply.getByRole('button', { name: 'Insert Mail identifier into Original mail identifier' }))
+  type('Text', 'Follow the issue')
+  fireEvent.click(reply.getByRole('button', { name: 'Insert Link (Reaction 1) into Text' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  expect((await requests[0].json()).reactions[1]).toEqual({
+    id: 'step2',
+    service_id: 'gmail',
+    capability_id: 'mail.response',
+    parameters: { message_id: '{{ trigger.message_id }}', body: 'Follow the issue {{ step1.url }}' },
+  })
 })

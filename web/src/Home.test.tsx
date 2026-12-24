@@ -72,6 +72,11 @@ test('presents AREA to a visitor: examples, services and the steps', async () =>
   expect(screen.getAllByRole('link', { name: 'Build this' })).toHaveLength(3)
   expect(screen.getAllByRole('link', { name: 'Build this' })[0].getAttribute('href')).toBe('/register')
   expect(screen.getByRole('heading', { name: 'How it works' })).toBeDefined()
-  expect(await screen.findByText('Actions 1 · REActions 2')).toBeDefined()
+  for (const service of catalogue.services) {
+    const name = await screen.findByText(service.name, { selector: 'strong' })
+    expect(name.closest('li')?.textContent).toContain(
+      `Actions ${service.actions.length} · REActions ${service.reactions.length}`,
+    )
+  }
   expect(await screen.findByText('Server v1.2.3 (9f1731e)')).toBeDefined()
 })

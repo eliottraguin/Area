@@ -39,6 +39,7 @@ export const en = {
   oauth: {
     connected: 'Access granted. Go back to the tab where you started; you can close this one.',
     denied: 'Access was not granted, so nothing was connected.',
+    insufficient_scope: 'Some permissions are missing. Return to Services and grant all requested permissions to connect.',
     reconnect_required: 'The service did not give a lasting access. Try connecting it again.',
   },
   errors: {
@@ -70,6 +71,20 @@ export const en = {
     searching: 'Reading the workflows…',
     noMatch: 'No workflow matches.',
   },
+  templates: {
+    title: 'Import a workflow',
+    import: 'Import a workflow',
+    file: 'Workflow file',
+    notTemplate: 'This file is not a workflow exported from AREA.',
+    checklist: 'To complete',
+    connect: 'Connect {{service}}',
+    field: '{{label}} · {{step}}',
+    save: 'Import the workflow',
+    done: '“{{name}}” is imported. It stays disabled until you enable it.',
+    export: 'Export',
+    exportName: 'Export {{name}}',
+    exportFailed: 'The workflow could not be exported. Try again.',
+  },
   editor: {
     editTitle: 'Edit the workflow',
     unsupported: 'This workflow uses a step that the server no longer offers. It cannot be edited here.',
@@ -93,6 +108,9 @@ export const en = {
       forward_reference: 'This reference names a step that runs later.',
       unreachable_output: 'This reference names a step of the other branch.',
       not_subscribed: 'Connect this service before using it in a workflow.',
+      invalid_template: 'This file is not a workflow exported from AREA.',
+      unsupported_version: 'This file comes from a newer version of AREA.',
+      checksum_mismatch: 'This file was changed after its export.',
     },
     reactions: 'Reactions',
     reactionNamed: 'Reaction {{id}}',
@@ -142,6 +160,7 @@ export const en = {
         subject: 'Mail subject',
         body: 'Mail body',
         from: 'Sender',
+        thread_id: 'Conversation identifier',
         message_id: 'Mail identifier',
       },
       github: {
@@ -165,6 +184,8 @@ export const en = {
     },
     capabilities: {
       gmail: {
+        mail_response: 'Reply in the original Gmail conversation',
+        mail_send: 'Send an email',
         message_received: 'A mail was received',
       },
       github: {
@@ -177,6 +198,9 @@ export const en = {
       },
     },
     parameters: {
+      message_id: { label: 'Original mail identifier', hint: 'Use the mail identifier from the Gmail trigger.' },
+      to: { label: 'Recipient' },
+      subject: { label: 'Subject' },
       repository: { label: 'Repository', hint: 'Repository, as owner/name' },
       title: { label: 'Title' },
       body: { label: 'Text' },
