@@ -26,7 +26,8 @@ func TestStoresPreserveProviderReservations(t *testing.T) {
 	}
 	github := effects.New(pool, "github_issue_attempts", "github_rate_limit_windows")
 	slack := effects.New(pool, "slack_message_attempts", "slack_rate_limit_windows")
-	for _, store := range []effects.Store{github, slack} {
+	gmail := effects.New(pool, "gmail_message_attempts", "gmail_rate_limit_windows")
+	for _, store := range []effects.Store{github, slack, gmail} {
 		if err := store.Reserve(t.Context(), run, "send"); err != nil {
 			t.Fatal(err)
 		}

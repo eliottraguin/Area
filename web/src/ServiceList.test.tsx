@@ -38,6 +38,8 @@ test('lists the services and the identifiers of the catalogue', async () => {
   expect(screen.getByRole('heading', { name: 'Slack' })).toBeDefined()
   for (const id of [
     'gmail/message.received',
+    'gmail/mail.send',
+    'gmail/mail.response',
     'github/issue.opened',
     'github/issue.create',
     'github/issue.comment',

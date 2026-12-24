@@ -99,6 +99,14 @@ const languages = [
     add: 'Add a reaction',
     first: 'Reaction 1, if true',
     second: 'Reaction 2, if true',
+    third: 'Reaction 3, if true',
+    reply: 'Reply in the original Gmail conversation',
+    original: 'Original mail identifier',
+    originalValue: '{Mail identifier}',
+    insertId: 'Insert Mail identifier into Original mail identifier',
+    replyText: 'Text',
+    insertLink: 'Insert Link (Reaction 1, if true) into Text',
+    linkValue: '{Link (Reaction 1, if true)}',
     moveUp: 'Move 2, if true up',
     moveDown: 'Move 2, if true down',
     save: 'Save the workflow',
@@ -131,6 +139,14 @@ const languages = [
     add: 'Ajouter une réaction',
     first: 'Réaction 1, si vrai',
     second: 'Réaction 2, si vrai',
+    third: 'Réaction 3, si vrai',
+    reply: 'Répondre dans la conversation Gmail d’origine',
+    original: 'Identifiant du mail d’origine',
+    originalValue: '{Identifiant du mail}',
+    insertId: 'Insérer Identifiant du mail dans Identifiant du mail d’origine',
+    replyText: 'Texte',
+    insertLink: 'Insérer Lien (Réaction 1, si vrai) dans Texte',
+    linkValue: '{Lien (Réaction 1, si vrai)}',
     moveUp: 'Monter 2, si vrai',
     moveDown: 'Descendre 2, si vrai',
     save: 'Enregistrer le workflow',
@@ -188,6 +204,14 @@ for (const words of languages) {
       await press(button(words.moveDown))
       await expect(button(words.moveUp)).toBeFocused()
 
+      await press(button(words.add).nth(1))
+      await choose(list(words.third), words.reply)
+      const reply = step(words.third)
+      await press(reply.locator('summary', { hasText: words.original }))
+      await press(button(words.insertId))
+      await press(reply.locator('summary', { hasText: words.replyText }))
+      await press(button(words.insertLink))
+
       await press(button(words.save))
       await expect(page.getByRole('alert').filter({ hasText: words.tooLong })).toBeVisible()
       const title = step(words.first).getByRole('textbox', { name: words.title })
@@ -196,9 +220,8 @@ for (const words of languages) {
       await press(button(words.save))
       await expect(link(words.edit)).toBeVisible()
 
-      // A reload forgets the session: the workflow must come back from the server.
+      // Reload the saved workflow in the same authenticated tab.
       await page.reload()
-      await signIn()
       await press(link(words.edit))
       await expect(field(words.name)).toHaveValue('Bug mails')
       await expect(field(words.left)).toHaveValue(words.subject)
@@ -207,6 +230,10 @@ for (const words of languages) {
       await press(page.getByRole('button', { name: new RegExp(`^${words.second} ·`) }))
       await expect(list(words.second)).toBeFocused()
       await expect(list(words.second)).toHaveText(words.post)
+      await press(page.getByRole('button', { name: new RegExp(`^${words.third} ·`) }))
+      await expect(list(words.third)).toHaveText(words.reply)
+      await expect(field(words.original)).toHaveValue(words.originalValue)
+      await expect(field(words.replyText)).toHaveValue(words.linkValue)
     })
   })
 }

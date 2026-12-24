@@ -156,3 +156,43 @@ func TestRevokeTokenErrorResponses(t *testing.T) {
 		})
 	}
 }
+
+func TestGmailConsent(t *testing.T) {
+	provider := testProvider(t)
+	auth, err := url.Parse(provider.AuthorizationURL("state"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const read = "https://www.googleapis.com/auth/gmail.readonly"
+	const send = "https://www.googleapis.com/auth/gmail.send"
+	if got := auth.Query().Get("scope"); got != read+" "+send {
+		t.Fatalf("unexpected scope request: %q", got)
+	}
+	for _, tc := range []struct {
+		grant    string
+		complete bool
+	}{
+		{read, false},
+		{send, false},
+		{"", false},
+		{read + " " + send + ".self", false},
+		{send + " openid " + read, true},
+		{"https://www.googleapis.com/auth/gmail.modify", true},
+	} {
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.String() != "https://oauth2.googleapis.com/token" {
+				t.Fatal("consent must not revoke the previous grant")
+			}
+			body := `{"access_token":"access","refresh_token":"refresh","scope":"` + tc.grant + `"}`
+			return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		token, err := provider.ExchangeCode(context.WithValue(t.Context(), oauth2.HTTPClient, client), "state", "test")
+		if tc.complete {
+			if err != nil || token == nil {
+				t.Errorf("complete grant %q rejected: %v", tc.grant, err)
+			}
+		} else if !errors.Is(err, connections.ErrInsufficientScope) || token != nil {
+			t.Errorf("expected insufficient scope for %q, got %v", tc.grant, err)
+		}
+	}
+}
