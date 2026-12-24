@@ -14,8 +14,8 @@ import {
   type ApiResult,
   type Schemas,
 } from '@area/api-client'
-import { useTranslation } from '@area/i18n'
-import { useCatalogue, useServiceCatalogue } from './catalogue'
+import { useCatalogue, useTranslation } from '@area/i18n'
+import { useServiceCatalogue } from './catalogue'
 import ConditionFields from './ConditionFields'
 import Field from './Field'
 import IssueList from './IssueList'

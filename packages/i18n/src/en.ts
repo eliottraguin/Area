@@ -39,6 +39,7 @@ export const en = {
   oauth: {
     connected: 'Access granted. Go back to the tab where you started; you can close this one.',
     denied: 'Access was not granted, so nothing was connected.',
+    insufficient_scope: 'Some permissions are missing. Return to Services and grant all requested permissions to connect.',
     reconnect_required: 'The service did not give a lasting access. Try connecting it again.',
   },
   errors: {

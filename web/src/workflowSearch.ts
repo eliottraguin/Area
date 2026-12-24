@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
-import { useCatalogue } from './catalogue'
+import { useCatalogue } from '@area/i18n'
 
 type Summary = Schemas['WorkflowSummary']
 type Node = Schemas['Node']

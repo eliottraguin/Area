@@ -1,6 +1,5 @@
 import { useId } from 'react'
-import { useTranslation } from '@area/i18n'
-import { useCatalogue } from './catalogue'
+import { useCatalogue, useTranslation } from '@area/i18n'
 import Field from './Field'
 import InsertValue from './InsertValue'
 import IssueList from './IssueList'
