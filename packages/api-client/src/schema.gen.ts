@@ -1365,12 +1365,15 @@ export interface operations {
                      *                 {
                      *                   "name": "repository",
                      *                   "type": "string",
-                     *                   "required": true
+                     *                   "required": true,
+                     *                   "description": "Repository, as owner/name"
                      *                 }
                      *               ],
                      *               "outputs": {
+                     *                 "repository": "string",
                      *                 "number": "integer",
                      *                 "title": "string",
+                     *                 "body": "string",
                      *                 "url": "string"
                      *               }
                      *             }

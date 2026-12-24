@@ -77,7 +77,7 @@ func TestGmailPollingToGitHub(t *testing.T) {
 		if req.URL.Host == "api.github.com" && req.Method == http.MethodPost && req.URL.Path == "/repos/team/triage/issues" {
 			posts.Add(1)
 			var input map[string]string
-			if req.Header.Get("Authorization") != "Bearer access-github" || json.NewDecoder(req.Body).Decode(&input) != nil || input["title"] != "Report" || input["body"] != "A BUG here" {
+			if req.Header.Get("Authorization") != "Bearer access-github" || json.NewDecoder(req.Body).Decode(&input) != nil || input["title"] != "Report" || !strings.HasPrefix(input["body"], "A BUG here\n\n<!-- AREA-Trace:") {
 				t.Error("wrong GitHub grant or issue")
 			}
 			return reply(http.StatusCreated, `{"number":5,"title":"Report","html_url":"https://github.com/team/triage/issues/5"}`)
