@@ -185,6 +185,7 @@ export const fr: typeof en = {
     },
     capabilities: {
       gmail: {
+        mail_send: 'Envoyer un mail',
         message_received: 'Un mail est reçu',
       },
       github: {
@@ -197,6 +198,8 @@ export const fr: typeof en = {
       },
     },
     parameters: {
+      to: { label: 'Destinataire' },
+      subject: { label: 'Objet' },
       repository: { label: 'Dépôt', hint: 'Dépôt, sous la forme propriétaire/nom' },
       title: { label: 'Titre' },
       body: { label: 'Texte' },

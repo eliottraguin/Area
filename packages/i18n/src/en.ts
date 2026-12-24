@@ -183,6 +183,7 @@ export const en = {
     },
     capabilities: {
       gmail: {
+        mail_send: 'Send an email',
         message_received: 'A mail was received',
       },
       github: {
@@ -195,6 +196,8 @@ export const en = {
       },
     },
     parameters: {
+      to: { label: 'Recipient' },
+      subject: { label: 'Subject' },
       repository: { label: 'Repository', hint: 'Repository, as owner/name' },
       title: { label: 'Title' },
       body: { label: 'Text' },
