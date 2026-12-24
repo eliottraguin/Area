@@ -15,3 +15,7 @@ peerDependencyRules:
     # openapi-typescript declares typescript ^5.x but generates identically with
     # 6.x (still the JS compiler API). 7.x is not supported: ts.factory is gone.
     "openapi-typescript>typescript": "6"
+
+# Jest still pulls in parse5 7 through jsdom 26 (GHSA-wp8c-jm64-5g84).
+overrides:
+  "parse5@>=7.0.0 <8.1.1": "8.1.1"

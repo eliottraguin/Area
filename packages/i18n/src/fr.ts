@@ -41,6 +41,7 @@ export const fr: typeof en = {
   oauth: {
     connected: 'Accès accordé. Retournez dans l’onglet où vous avez commencé ; vous pouvez fermer celui-ci.',
     denied: 'L’accès n’a pas été accordé, rien n’a donc été connecté.',
+    insufficient_scope: 'Il manque des autorisations. Retournez dans Services et accordez toutes les autorisations demandées pour établir la connexion.',
     reconnect_required: 'Le service n’a pas donné un accès durable. Essayez de le connecter de nouveau.',
   },
   errors: {
@@ -161,6 +162,7 @@ export const fr: typeof en = {
         subject: 'Objet du mail',
         body: 'Corps du mail',
         from: 'Expéditeur',
+        thread_id: 'Identifiant de la conversation',
         message_id: 'Identifiant du mail',
       },
       github: {
@@ -184,6 +186,8 @@ export const fr: typeof en = {
     },
     capabilities: {
       gmail: {
+        mail_response: 'Répondre dans la conversation Gmail d’origine',
+        mail_send: 'Envoyer un mail',
         message_received: 'Un mail est reçu',
       },
       github: {
@@ -196,6 +200,9 @@ export const fr: typeof en = {
       },
     },
     parameters: {
+      message_id: { label: 'Identifiant du mail d’origine', hint: 'Utilisez l’identifiant du mail fourni par le déclencheur Gmail.' },
+      to: { label: 'Destinataire' },
+      subject: { label: 'Objet' },
       repository: { label: 'Dépôt', hint: 'Dépôt, sous la forme propriétaire/nom' },
       title: { label: 'Titre' },
       body: { label: 'Texte' },

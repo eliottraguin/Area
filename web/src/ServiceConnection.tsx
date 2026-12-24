@@ -28,19 +28,21 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
   const { t } = useTranslation()
   const { session, expire } = useSession()
   const { pending, problem, submit } = useSubmit()
-  const [consentUrl, setConsentUrl] = useState<string>()
-  // The browser refused to open the tab: the user opens it from a link.
-  const [blocked, setBlocked] = useState(false)
+  const [consent, setConsent] = useState<{ url: string; blocked: boolean; renewal: boolean }>()
   const [confirming, setConfirming] = useState(false)
   const status = subscription?.status
-  const waitingForConsent = consentUrl !== undefined && status !== 'active'
+  const waitingForConsent = consent && (status !== 'active' || consent.renewal)
 
   // The user comes back from the other tab: look at what they decided.
   useEffect(() => {
     if (!waitingForConsent) return
-    window.addEventListener('focus', onChanged)
-    return () => window.removeEventListener('focus', onChanged)
-  }, [waitingForConsent, onChanged])
+    const refresh = () => {
+      if (consent.renewal && !consent.blocked) setConsent(undefined)
+      onChanged()
+    }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [consent, waitingForConsent, onChanged])
 
   if (!session) return null
   const client = createApiClient(apiBaseUrl)
@@ -74,8 +76,7 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
       if (result.ok && 'authorization_url' in result.data) {
         // Consent happens in another tab: the session stays in this one.
         const url = result.data.authorization_url
-        setConsentUrl(url)
-        setBlocked(!tab)
+        setConsent({ url, blocked: !tab, renewal: status === 'active' })
         if (tab) {
           tab.opener = null
           tab.location.href = url
@@ -98,6 +99,7 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
       return result
     })
     if (done) {
+      setConsent(undefined)
       setConfirming(false)
       onChanged()
     }
@@ -108,9 +110,11 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
   return (
     <div>
       {status === 'active' && !confirming && (
-        <button type="button" disabled={pending} onClick={() => setConfirming(true)}>
-          {t('connection.disconnect', { name })}
-        </button>
+        <>
+          <button type="button" disabled={pending} onClick={() => setConfirming(true)}>
+            {t('connection.disconnect', { name })}
+          </button>{' '}
+        </>
       )}
       {status === 'active' && confirming && (
         <div role="group" aria-label={t('connection.disconnect', { name })}>
@@ -123,18 +127,24 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
           </button>
         </div>
       )}
-      {status !== 'active' && (
+      {/* Renew consent in place so a declined permission never discards the old grant. */}
+      {!confirming && (
         <button type="button" disabled={pending} onClick={connect}>
           {pending
             ? t('connection.working')
-            : t(status === 'reconnect_required' ? 'connection.reconnect' : 'connection.connect', { name })}
+            : t(status ? 'connection.reconnect' : 'connection.connect', { name })}
         </button>
       )}
       {waitingForConsent && (
         <p role="status">
-          {blocked && (
+          {consent.blocked && (
             <>
-              <a href={consentUrl} target="_blank" rel="noopener noreferrer">
+              <a
+                href={consent.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setConsent({ ...consent, blocked: false })}
+              >
                 {t('connection.authorize', { name })}
               </a>{' '}
             </>

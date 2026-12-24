@@ -111,6 +111,9 @@ export interface paths {
          * Complete a service authorization in the browser
          * @description The provider redirects the browser here after consent. The request is
          *     bound to the browser and the AREA session that started authorization.
+         *     The client receives `oauth=connected`, `oauth=denied`,
+         *     `oauth=reconnect_required` or `oauth=insufficient_scope` in the
+         *     redirect URL. Partial consent leaves any existing grant unchanged.
          */
         get: operations["completeServiceAuthorization"];
         put?: never;
@@ -157,8 +160,9 @@ export interface paths {
          * Subscribe to a service, or reconnect it
          * @description A service that needs no consent is active at once. Otherwise the
          *     client opens `authorization_url`; the provider sends the user back to
-         *     the server, which then redirects to `return_url`. The subscription
-         *     list tells whether the user agreed.
+         *     the server, which then redirects to `return_url`. Read the consent
+         *     result there and refresh the subscription list. Existing Gmail
+         *     connections can renew consent to allow both reading and sending mail.
          */
         put: operations["subscribeToService"];
         post?: never;
@@ -1389,6 +1393,71 @@ export interface operations {
                      *               ],
                      *               "outputs": {
                      *                 "url": "string"
+                     *               }
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "id": "gmail",
+                     *           "name": "Gmail",
+                     *           "description": "Mails of a Gmail mailbox",
+                     *           "actions": [
+                     *             {
+                     *               "id": "message.received",
+                     *               "description": "A mail was received",
+                     *               "parameters": [],
+                     *               "outputs": {
+                     *                 "message_id": "string",
+                     *                 "from": "string",
+                     *                 "subject": "string",
+                     *                 "body": "string"
+                     *               }
+                     *             }
+                     *           ],
+                     *           "reactions": [
+                     *             {
+                     *               "id": "mail.send",
+                     *               "description": "Send a plain-text email",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "to",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 },
+                     *                 {
+                     *                   "name": "subject",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 },
+                     *                 {
+                     *                   "name": "body",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "message_id": "string"
+                     *               }
+                     *             },
+                     *             {
+                     *               "id": "mail.response",
+                     *               "description": "Reply in the original Gmail conversation",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "message_id",
+                     *                   "type": "string",
+                     *                   "required": true,
+                     *                   "description": "Use the mail identifier from the Gmail trigger."
+                     *                 },
+                     *                 {
+                     *                   "name": "body",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "message_id": "string",
+                     *                 "thread_id": "string"
                      *               }
                      *             }
                      *           ]

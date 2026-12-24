@@ -39,6 +39,7 @@ export const en = {
   oauth: {
     connected: 'Access granted. Go back to the tab where you started; you can close this one.',
     denied: 'Access was not granted, so nothing was connected.',
+    insufficient_scope: 'Some permissions are missing. Return to Services and grant all requested permissions to connect.',
     reconnect_required: 'The service did not give a lasting access. Try connecting it again.',
   },
   errors: {
@@ -159,6 +160,7 @@ export const en = {
         subject: 'Mail subject',
         body: 'Mail body',
         from: 'Sender',
+        thread_id: 'Conversation identifier',
         message_id: 'Mail identifier',
       },
       github: {
@@ -182,6 +184,8 @@ export const en = {
     },
     capabilities: {
       gmail: {
+        mail_response: 'Reply in the original Gmail conversation',
+        mail_send: 'Send an email',
         message_received: 'A mail was received',
       },
       github: {
@@ -194,6 +198,9 @@ export const en = {
       },
     },
     parameters: {
+      message_id: { label: 'Original mail identifier', hint: 'Use the mail identifier from the Gmail trigger.' },
+      to: { label: 'Recipient' },
+      subject: { label: 'Subject' },
       repository: { label: 'Repository', hint: 'Repository, as owner/name' },
       title: { label: 'Title' },
       body: { label: 'Text' },

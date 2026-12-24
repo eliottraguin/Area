@@ -18,6 +18,7 @@ func Register() registration.Connector {
 			access := oauthflow.Access{Pool: pool, Key: key, Service: Descriptor().ID, Host: APIHost, Refresher: refresher}
 			workflow := registration.Workflow{Trigger: checkMailboxAccess(access)}
 			if provider != nil {
+				workflow.Reaction = Reactions{Access: access}
 				workflow.Pollers = map[string]hooks.Poller{"message.received": mailbox{access}.poll}
 			}
 			return workflow
