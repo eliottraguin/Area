@@ -38,6 +38,8 @@ function withReleaseSigning(config) {
 }
 
 const GRADLE_PROPERTIES = {
+  // Reuses the results of earlier builds, kept in ~/.gradle (see android.Dockerfile).
+  'org.gradle.caching': 'true',
   'org.gradle.jvmargs': '-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8',
   'org.gradle.parallel': 'false',
   'org.gradle.workers.max': '2',

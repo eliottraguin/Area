@@ -207,8 +207,14 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
+          # The excluded files cannot change the APK: the mobile job checks both,
+          # and the generated schema holds only types. Without this, every change
+          # of the API would build one.
+          predicate-quantifier: some-with-excludes
           filters: |
             android:
+              - '!packages/api-client/src/schema.gen.ts'
+              - '!mobile/__tests__/**'
               - 'mobile/**'
               - 'packages/api-client/**'
               - 'packages/i18n/**'
