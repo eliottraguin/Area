@@ -1,5 +1,7 @@
-import type { Schemas } from '@area/api-client'
+import { useCallback } from 'react'
+import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import { useApi } from './useApi'
 
 /**
  * The server describes its catalogue in English. These give the text in the
@@ -22,4 +24,24 @@ export function useCatalogue() {
       hint: description && text(`catalogue.parameters.${name}.hint`, description),
     }),
   }
+}
+
+/** What the server offers to build a workflow with. */
+export function useServiceCatalogue(apiBaseUrl: string) {
+  return useApi(
+    useCallback(
+      (signal: AbortSignal) =>
+        toResult(createApiClient(apiBaseUrl).GET('/services', { signal }), {
+          isValid: (data) =>
+            Array.isArray(data.services) &&
+            data.services.every((service) =>
+              [service?.actions, service?.reactions].every(
+                (list) =>
+                  Array.isArray(list) && list.every((item) => Array.isArray(item?.parameters)),
+              ),
+            ),
+        }),
+      [apiBaseUrl],
+    ),
+  )
 }
