@@ -5,6 +5,10 @@ import (
 	"time"
 )
 
+// TriggerTraceKey carries opaque loop detection data between a trigger and
+// reactions of the same service. It is not a public template output.
+const TriggerTraceKey = "_area_trace"
+
 // Reaction is one effect the engine asks a connector to perform.
 type Reaction struct {
 	// UserID owns the workflow: the connector uses this user's grant.
@@ -16,6 +20,7 @@ type Reaction struct {
 	// IdempotencyKey is the same on every attempt of this node in this run.
 	// A connector sends it to the provider when its API accepts one.
 	IdempotencyKey string
+	TriggerTrace   string
 }
 
 // Connector performs reactions.

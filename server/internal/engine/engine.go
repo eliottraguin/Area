@@ -223,3 +223,17 @@ func (w *RunWorker) finish(ctx context.Context, runID, status string, reason *st
 	}
 	return nil
 }
+
+// FailTrigger writes terminal history without scheduling any reactions.
+func FailTrigger(ctx context.Context, tx pgx.Tx, workflowID, eventID, key string, f *NodeError) error {
+	definition, err := snapshot(ctx, tx, workflowID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `WITH failed AS (
+			INSERT INTO runs(workflow_id,event_id,definition,status,started_at,finished_at,error)
+			VALUES($1,$2,$3,'failed',now(),now(),$4) RETURNING id)
+			INSERT INTO run_checkpoints(run_id,node_key,status,error_code,error,started_at)
+			SELECT id,$5,'failed',$6,$4,now() FROM failed`, workflowID, eventID, definition, f.Message, key, f.Code)
+	return err
+}
