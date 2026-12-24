@@ -22,6 +22,9 @@ const codes = [
   'forward_reference',
   'unreachable_output',
   'not_subscribed',
+  'invalid_template',
+  'unsupported_version',
+  'checksum_mismatch',
 ] as const
 
 /** One reason the server refused a workflow. */
