@@ -1,11 +1,12 @@
 import { useCallback } from 'react'
 import { Button, StyleSheet, Text, View } from 'react-native'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
-import { useTranslation } from '@area/i18n'
+import { useCatalogue, useTranslation } from '@area/i18n'
 import { useApi } from './useApi'
 
 export default function ServiceList({ serverUrl }: { serverUrl: string }) {
   const { t } = useTranslation()
+  const translate = useCatalogue()
   const { result, retry } = useApi(
     useCallback(
       (signal: AbortSignal) =>
@@ -48,7 +49,7 @@ export default function ServiceList({ serverUrl }: { serverUrl: string }) {
             <Text accessibilityRole="header" style={styles.name}>
               {service.name}
             </Text>
-            <Text>{service.description}</Text>
+            <Text>{translate.service(service)}</Text>
             <Capabilities title={t('services.actions')} serviceId={service.id} items={service.actions} />
             <Capabilities title={t('services.reactions')} serviceId={service.id} items={service.reactions} />
           </View>
@@ -66,6 +67,7 @@ function Capabilities({
   serviceId: string
   items: Schemas['Capability'][]
 }) {
+  const { capability } = useCatalogue()
   if (items.length === 0) return null
   return (
     <View>
@@ -74,7 +76,7 @@ function Capabilities({
       </Text>
       {items.map((item) => (
         <View key={item.id}>
-          <Text>{item.description}</Text>
+          <Text>{capability(serviceId, item)}</Text>
           <Text style={styles.id}>{`${serviceId}/${item.id}`}</Text>
         </View>
       ))}

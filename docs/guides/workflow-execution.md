@@ -73,8 +73,8 @@ in the worker: mail received during an outage is accepted when it returns.
 | Killed during a reaction | The run stays `running` until River rescues the job, 10 minutes after it started plus up to 30 seconds. |
 
 In both interrupted cases, the reaction that was in progress is called again.
-A GitHub or Slack write that may already have happened is not repeated: the run
-fails with `issue_outcome_unknown` or `message_outcome_unknown`. A run whose
+If a GitHub, Gmail or Slack write may already have happened, the run stops
+with `issue_outcome_unknown` or `message_outcome_unknown`. A run whose
 fourth and last attempt is killed stays `running`, because no worker is left to
 mark it `failed`.
 
@@ -158,6 +158,90 @@ Check the target repository manually before starting a new run. A crash can
 likewise leave an unresolved reservation. Explicit rate limits and known
 pre-send access failures follow their separate retry rules.
 
+## Gmail reactions
+
+Connect Gmail with [read and send access](development.md#gmail-consent-on-the-web).
+The worker sends plain text from the workflow owner's mailbox. Both reactions
+are listed in the web and Android catalogues.
+
+| Reaction | Required inputs | Outputs |
+| --- | --- | --- |
+| `mail.send` | `to` (one address), `subject`, `body` | `message_id` |
+| `mail.response` | `message_id` (the Gmail ID of the source message), `body` | `message_id` of the reply, `thread_id` |
+
+For a support acknowledgement, select the trigger's **Mail identifier** as
+the original mail identifier and insert the GitHub step's **Link** in the
+reply text. This example creates a public issue for each incoming message.
+Only enable it with a dedicated test inbox and synthetic messages. Replace
+`OWNER/REPO` before submitting it to `POST /workflows`.
+
+```json
+{
+  "name": "Acknowledge incoming reports",
+  "trigger": {"id": "mail", "service_id": "gmail", "capability_id": "message.received", "parameters": {}},
+  "reactions": [
+    {"id": "issue", "service_id": "github", "capability_id": "issue.create", "parameters": {
+      "repository": "OWNER/REPO", "title": "{{ mail.subject }}"
+    }},
+    {"id": "reply", "service_id": "gmail", "capability_id": "mail.response", "parameters": {
+      "message_id": "{{ mail.message_id }}", "body": "Track your report at {{ issue.url }}"
+    }}
+  ]
+}
+```
+
+The reply reads the source headers in the connected mailbox. It uses
+`Reply-To` when present, otherwise `From`. It keeps the subject, sets
+`threadId`, and builds `In-Reply-To` and `References` from RFC message
+identifiers as described in [Gmail's threading guide](https://developers.google.com/workspace/gmail/api/guides/threads).
+An ambiguous recipient, missing source or unusable parent identifier stops
+the step before sending. The worker never falls back to a new conversation.
+
+### Delivery and loops
+
+Migration 00026 follows the OIDC migration 00025. It reserves each Gmail
+write by run and node. Repeated delivery of a trigger ID creates only one
+run per workflow. Multiple enabled workflows can still process the same mail.
+
+- A known rate limit (HTTP 429 or a rate-limit reason in HTTP 403) releases
+  the reservation and honours `Retry-After` within one hour of the first
+  refusal. A daily quota, Workspace policy or disabled Gmail API needs action
+  before trying again. A missing scope requires renewed consent.
+- A lost response, HTTP 5xx or existing reservation stops the write with
+  `message_outcome_unknown`. If Gmail returns a reply ID without confirming
+  the original thread, the error is `gmail_thread_unconfirmed`. Check **Sent**
+  and the conversation before starting a new run.
+- Gmail skips delivery status reports before creating a workflow run, even
+  when a mail server omits the original AREA trace. The trigger checks MIME
+  delivery status reports, failed-recipient headers and automatic bounces
+  from mailer-daemon or postmaster. A subject line alone does not suppress
+  a message. Nonstandard bounces without these signals can still trigger a run.
+- AREA signs an opaque `X-AREA-Trace` header for each chain. A new recipient
+  can process the mail once. A return to a previous sending account is
+  ignored, including delivery to the same inbox. After 16 senders, the next
+  send stops with `workflow_loop_detected`. The trace is excluded from
+  templates and run history. This protection relies on a shared deployment
+  key and preserved headers. The older `X-AREA-Automated` marker alone is
+  trusted only on a message labelled `SENT`.
+
+### Verify without external mail
+
+Set `AREA_TEST_DATABASE_URL` to an isolated PostgreSQL 18 instance with
+permission to create temporary roles and databases. From `server/`, run
+the following checks with the provider HTTP transports simulated.
+
+```sh
+go test -count=1 -race ./connectors/gmail ./connectors/internal/effects
+go test -count=1 -race ./connectors -run '^TestGmail(PollingToGitHub|ReplyRevocation)$'
+go test -count=1 -race ./internal/api -run '^TestStartGmailAuthorization$'
+```
+
+The River test repeats a message ID across two history pages. It checks for
+one GitHub issue and one reply containing its URL, addressed to the original
+Reply-To in the same thread. The revocation test checks the failed run,
+reconnection and successful processing of a new event. The database tests
+skip when the test URL is unset.
+
 ## Test Gmail to GitHub to Slack
 
 Connect Gmail, GitHub and Slack to the same confirmed AREA account using
@@ -188,8 +272,8 @@ timeout. The workflow and run history remain available for inspection.
 If the test times out, check `docker compose logs --since 10m worker`, the
 repository and the Slack channel before retrying. Queued runs can still finish.
 
-The separate Go integration test `TestGmailPollingToGitHub` covers the Gmail
-and GitHub steps with PostgreSQL, River and simulated provider responses.
+The [isolated Gmail checks](#verify-without-external-mail) cover the Gmail
+and GitHub steps without creating an issue or sending a message.
 
 ## MVP: Gmail to GitHub to Slack
 

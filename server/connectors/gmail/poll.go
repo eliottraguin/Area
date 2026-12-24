@@ -14,7 +14,10 @@ import (
 )
 
 type mailbox struct{ access oauthflow.Access }
-type gmailClient struct{ service *gmailapi.Service }
+type gmailClient struct {
+	service *gmailapi.Service
+	trace   mailTrace
+}
 
 var (
 	errNotFound        = errors.New("gmail resource unavailable")
@@ -46,7 +49,7 @@ func (m mailbox) poll(ctx context.Context, req hooks.PollRequest) (hooks.Page, e
 	if err != nil {
 		return hooks.Page{}, err
 	}
-	return (gmailClient{service: service}).poll(ctx, req)
+	return (gmailClient{service: service, trace: mailTrace{key: m.access.Key, owner: req.Owner}}).poll(ctx, req)
 }
 
 // readCursor preserves compatibility with previously stored cursor values.

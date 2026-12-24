@@ -2,6 +2,8 @@ import { createInstance } from 'i18next'
 import { en } from './en'
 import { fr } from './fr'
 
+export { useCatalogue } from './catalogue'
+
 // Re-exported so that both clients bind to the same copy of i18next.
 export { I18nextProvider, useTranslation } from 'react-i18next'
 

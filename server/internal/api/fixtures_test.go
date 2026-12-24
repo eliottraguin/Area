@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/eliottraguin/area/server/internal/api"
 )
 
 // The web and Android clients develop against the responses in api/fixtures,
@@ -107,6 +109,34 @@ func TestServerAnswersLikeTheFixtures(t *testing.T) {
 				t.Fatalf("server answers %s, the fixture says %v", rec.Body, want)
 			}
 		})
+	}
+}
+
+// The partial OpenAPI example and the complete client fixture must agree
+// on the trigger and both Gmail reactions.
+func TestGmailCatalogueExample(t *testing.T) {
+	doc, _ := loadRouter(t)
+	response := declaredResponse(doc, "listServices", http.StatusOK)
+	example, err := json.Marshal(response.Content.Get("application/json").Example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gmail := func(data []byte) api.Service {
+		t.Helper()
+		var catalogue api.ServiceCatalogue
+		if err := json.Unmarshal(data, &catalogue); err != nil {
+			t.Fatal(err)
+		}
+		for _, service := range catalogue.Services {
+			if service.Id == "gmail" {
+				return service
+			}
+		}
+		t.Fatal("missing Gmail service")
+		return api.Service{}
+	}
+	if !reflect.DeepEqual(gmail(example), gmail(readFixture(t, "listServices/200.json"))) {
+		t.Fatal("the documented Gmail catalogue differs from the client fixture")
 	}
 }
 

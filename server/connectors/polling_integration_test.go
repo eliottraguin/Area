@@ -1,19 +1,21 @@
 package connectors_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime/quotedprintable"
 	"net/http"
+	"net/mail"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/riverqueue/river"
 	"golang.org/x/oauth2"
 
 	"github.com/eliottraguin/area/server/internal/connections"
@@ -24,8 +26,9 @@ import (
 	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
-// Exercise the actual periodic dispatcher, River queues, condition and GitHub
-// connector. Only the two external HTTP providers are replaced.
+// Exercise the real dispatcher, River, GitHub creation and threaded Gmail
+// reply. History delivers the same report on two successive pages. Only
+// HTTP at the two provider boundaries is simulated.
 func TestGmailPollingToGitHub(t *testing.T) {
 	_, runtimeURL := dbtest.New(t)
 	ctx := t.Context()
@@ -56,9 +59,14 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	saved, problems, err := store.Create(ctx, auth.UserID, workflows.Definition{
 		Name: "Inbox triage", Trigger: workflows.Node{ID: "mail", Service: "gmail", Capability: "message.received"},
 		Condition: &workflows.Condition{ID: "is_bug", Left: "{{ mail.subject }} {{ mail.body }}", Operator: "contains_word", Right: "bug",
-			Then: []workflows.Node{{ID: "issue", Service: "github", Capability: "issue.create", Parameters: map[string]any{
-				"repository": "team/triage", "title": "{{ mail.subject }}", "body": "{{ mail.body }}",
-			}}}}})
+			Then: []workflows.Node{
+				{ID: "issue", Service: "github", Capability: "issue.create", Parameters: map[string]any{
+					"repository": "team/triage", "title": "{{ mail.subject }}", "body": "{{ mail.body }}",
+				}},
+				{ID: "reply", Service: "gmail", Capability: "mail.response", Parameters: map[string]any{
+					"message_id": "{{ mail.message_id }}", "body": "Track your report at {{ issue.url }}",
+				}},
+			}}})
 	if err != nil || len(problems) > 0 {
 		t.Fatalf("create: %v %v", err, problems)
 	}
@@ -69,7 +77,7 @@ func TestGmailPollingToGitHub(t *testing.T) {
 		}
 	}
 	setEnabled(true)
-	var posts, history atomic.Int32
+	var posts, history, replies atomic.Int32
 	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
 		reply := func(status int, body string) (*http.Response, error) {
 			return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
@@ -107,8 +115,26 @@ func TestGmailPollingToGitHub(t *testing.T) {
 			if q.Get("pageToken") != "more" {
 				t.Error("wrong page token")
 			}
-			return reply(http.StatusOK, `{"historyId":"124","history":[{"messagesAdded":[{"message":{"id":"a"}},{"message":{"id":"invalid"}},{"message":{"id":"b"}}]}]}`)
+			return reply(http.StatusOK, `{"historyId":"124","history":[{"messagesAdded":[{"message":{"id":"a"}},{"message":{"id":"bounce"}},{"message":{"id":"invalid"}},{"message":{"id":"b"}}]}]}`)
+		case "messages/bounce":
+			return reply(http.StatusOK, fmt.Sprintf(`{"id":"bounce","internalDate":"%d","labelIds":["INBOX"],"payload":{"headers":[{"name":"Content-Type","value":"multipart/report; report-type=delivery-status"},{"name":"Subject","value":"BUG undelivered"}]}}`, time.Now().UnixMilli()))
+		case "messages/send":
+			replies.Add(1)
+			checkGmailReply(t, req)
+			return reply(http.StatusOK, `{"id":"sent","threadId":"discussion"}`)
 		case "messages/a", "messages/b", "messages/old", "messages/invalid":
+			if q.Get("format") == "metadata" {
+				if path != "messages/a" || req.Method != http.MethodGet {
+					t.Error("reply used the wrong source message")
+				}
+				return reply(http.StatusOK, `{"id":"a","threadId":"discussion","payload":{"headers":[
+                    {"name":"From","value":"Reporter <from@example.test>"},
+                    {"name":"Reply-To","value":"support@example.test"},
+                    {"name":"Subject","value":"Report"},
+                    {"name":"Message-ID","value":"<report@example.test>"},
+                    {"name":"References","value":"<first@example.test>"}
+                ]}}`)
+			}
 			id := strings.TrimPrefix(path, "messages/")
 			if id == "invalid" {
 				return reply(http.StatusOK, fmt.Sprintf(`{"id":"invalid","internalDate":"%d","labelIds":["INBOX"],"payload":{"mimeType":"text/plain","headers":[{"name":"Content-Type","value":"text/plain; charset=not-a-charset"}],"body":{"data":"cHJpdmF0ZQ"}}}`, time.Now().Add(time.Second).UnixMilli()))
@@ -151,8 +177,6 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	firstDone, firstCancel := firstWorker.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
-	defer firstCancel()
 	if err := firstWorker.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -182,8 +206,6 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
-	defer cancel()
 	if err := jobs.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -192,30 +214,32 @@ func TestGmailPollingToGitHub(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	timeout := time.After(20 * time.Second)
-	for runs := 0; runs < 3; {
-		select {
-		case e := <-done:
-			if e.Kind == river.EventKindJobFailed {
-				t.Fatalf("failed %s: %v", e.Job.Kind, e.Job.Errors)
-			}
-			if e.Job.Kind == "workflow_run" && (e.Kind == river.EventKindJobCompleted || e.Kind == river.EventKindJobCancelled) {
-				runs++
-			}
-		case e := <-firstDone:
-			if e.Kind == river.EventKindJobFailed {
-				t.Fatalf("failed %s: %v", e.Job.Kind, e.Job.Errors)
-			}
-			if e.Job.Kind == "workflow_run" && (e.Kind == river.EventKindJobCompleted || e.Kind == river.EventKindJobCancelled) {
-				runs++
-			}
-		case <-timeout:
-			t.Fatal("worker did not finish both runs")
+	// The second page is snoozed and can be dispatched to either worker.
+	// Wait for durable results, including the expected encoding failure.
+	deadline = time.Now().Add(45 * time.Second)
+	for {
+		var finished, total, failures int
+		err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status IN ('succeeded','failed')), count(*),
+            (SELECT count(*) FROM river_job WHERE state IN ('retryable','discarded')) FROM runs`).Scan(&finished, &total, &failures)
+		if err != nil {
+			t.Fatal(err)
 		}
+		if failures > 0 || total > 3 || time.Now().After(deadline) {
+			t.Fatalf("expected 3 finished runs, got %d/%d, failed jobs=%d, history requests=%d", finished, total, failures, history.Load())
+		}
+		if finished == 3 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE status='succeeded'`).Scan(&n); err != nil || n != 2 || posts.Load() != 1 || history.Load() != 3 {
 		t.Fatalf("got %d successful runs, %d issues and %d history requests: %v", n, posts.Load(), history.Load(), err)
+	}
+	var replyOK bool
+	if err := pool.QueryRow(ctx, `SELECT output = '{"message_id":"sent","thread_id":"discussion"}'::jsonb
+		FROM run_checkpoints WHERE node_key='reply' AND status='succeeded'`).Scan(&replyOK); err != nil || !replyOK || replies.Load() != 1 {
+		t.Fatalf("reply checkpoint valid=%v, deliveries=%d: %v", replyOK, replies.Load(), err)
 	}
 	var invalidCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM runs r JOIN hook_events e ON e.id=r.event_id
@@ -238,5 +262,41 @@ func TestGmailPollingToGitHub(t *testing.T) {
 	setEnabled(false)
 	if ids, err := events.PollTargets(ctx); err != nil || len(ids) != 0 {
 		t.Fatal("disabled workflow still polled")
+	}
+}
+
+func checkGmailReply(t *testing.T, req *http.Request) {
+	t.Helper()
+	var sent struct {
+		Raw      string
+		ThreadID string `json:"threadId"`
+	}
+	if req.Method != http.MethodPost || json.NewDecoder(req.Body).Decode(&sent) != nil || sent.ThreadID != "discussion" {
+		t.Error("missing original thread")
+		return
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(sent.Raw)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	message, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for name, want := range map[string]string{
+		"To": "<support@example.test>", "Subject": "Report",
+		"In-Reply-To":    "<report@example.test>",
+		"References":     "<first@example.test> <report@example.test>",
+		"Auto-Submitted": "auto-replied",
+	} {
+		if got := message.Header.Get(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	body, err := io.ReadAll(quotedprintable.NewReader(message.Body))
+	if err != nil || string(body) != "Track your report at https://github.com/team/triage/issues/5" {
+		t.Errorf("wrong reply text: %q, %v", body, err)
 	}
 }

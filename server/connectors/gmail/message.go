@@ -17,6 +17,7 @@ import (
 	"golang.org/x/text/encoding/htmlindex"
 	gmailapi "google.golang.org/api/gmail/v1"
 
+	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
@@ -25,7 +26,7 @@ func header(p *gmailapi.MessagePart, name string) string {
 		return ""
 	}
 	for _, h := range p.Headers {
-		if strings.EqualFold(name, h.Name) {
+		if h != nil && strings.EqualFold(name, h.Name) {
 			if decoded, err := new(mime.WordDecoder).DecodeHeader(h.Value); err == nil {
 				return decoded
 			}
@@ -148,7 +149,9 @@ func (c gmailClient) message(ctx context.Context, id string, since time.Time) (*
 	msg, err := c.service.Users.Messages.Get("me", id).Format("full").Context(ctx).Do()
 	err = providerFailure(err)
 	if errors.Is(err, errResponseTooLarge) {
-		msg, err = c.service.Users.Messages.Get("me", id).Format("metadata").MetadataHeaders("Subject", "From").Context(ctx).Do()
+		msg, err = c.service.Users.Messages.Get("me", id).Format("metadata").
+			MetadataHeaders("Subject", "From", automationHeader, traceHeader,
+				"Content-Type", "Return-Path", "Auto-Submitted", "X-Failed-Recipients").Context(ctx).Do()
 		err = providerFailure(err)
 	}
 	if errors.Is(err, errNotFound) {
@@ -164,6 +167,20 @@ func (c gmailClient) message(ctx context.Context, id string, since time.Time) (*
 	if at.Before(since) || !slices.Contains(msg.LabelIds, "INBOX") || slices.Contains(msg.LabelIds, "DRAFT") {
 		return nil, nil
 	}
+	if isDeliveryReport(msg.Payload) {
+		return nil, nil
+	}
+	// Another AREA mailbox can act on this delivery. Stop only when the
+	// automation returns to a sender, including a self-addressed message.
+	trace := strings.TrimSpace(header(msg.Payload, traceHeader))
+	path := c.trace.parse(trace)
+	if path != nil && c.trace.visited(path) {
+		return nil, nil
+	}
+	// Older AREA messages have only the marker. Trust it only on a sent copy.
+	if slices.Contains(msg.LabelIds, "SENT") && strings.EqualFold(strings.TrimSpace(header(msg.Payload, automationHeader)), "yes") {
+		return nil, nil
+	}
 	body, bodyErr := text(msg.Payload, "text/plain")
 	if bodyErr == nil && strings.TrimSpace(body) == "" {
 		body, bodyErr = text(msg.Payload, "text/html")
@@ -172,10 +189,14 @@ func (c gmailClient) message(ctx context.Context, id string, since time.Time) (*
 		payload := []byte(`{"_area_trigger_error":"invalid_message_encoding"}`)
 		return &hooks.Occurrence{ExternalID: id, OccurredAt: at, Payload: payload}, nil
 	}
-	payload, err := json.Marshal(map[string]string{
+	fields := map[string]string{
 		"message_id": id, "subject": header(msg.Payload, "Subject"),
 		"from": header(msg.Payload, "From"), "body": body,
-	})
+	}
+	if path != nil {
+		fields[engine.TriggerTraceKey] = trace
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return nil, err
 	}

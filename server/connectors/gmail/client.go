@@ -73,6 +73,7 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 	b.remaining -= int64(n)
 	return n, err
 }
+
 func providerFailure(err error) error {
 	if err == nil {
 		return nil
@@ -90,12 +91,7 @@ func providerFailure(err error) error {
 	case http.StatusBadRequest:
 		return errInvalidPage
 	case http.StatusForbidden:
-		for _, item := range googleErr.Errors {
-			switch item.Reason {
-			case "accessNotConfigured", "insufficientPermissions", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded", "forbidden":
-				return providerError{fmt.Sprintf("gmail request failed with HTTP 403 (%s)", item.Reason)}
-			}
-		}
+		return providerError{forbidden(googleErr).Error()}
 	}
 	return providerError{fmt.Sprintf("gmail request failed with HTTP %d", googleErr.Code)}
 }

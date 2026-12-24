@@ -41,6 +41,7 @@ export const fr: typeof en = {
   oauth: {
     connected: 'Accès accordé. Retournez dans l’onglet où vous avez commencé ; vous pouvez fermer celui-ci.',
     denied: 'L’accès n’a pas été accordé, rien n’a donc été connecté.',
+    insufficient_scope: 'Il manque des autorisations. Retournez dans Services et accordez toutes les autorisations demandées pour établir la connexion.',
     reconnect_required: 'Le service n’a pas donné un accès durable. Essayez de le connecter de nouveau.',
   },
   errors: {
@@ -72,6 +73,20 @@ export const fr: typeof en = {
     searching: 'Lecture des workflows…',
     noMatch: 'Aucun workflow ne correspond.',
   },
+  templates: {
+    title: 'Importer un workflow',
+    import: 'Importer un workflow',
+    file: 'Fichier du workflow',
+    notTemplate: 'Ce fichier n’est pas un workflow exporté depuis AREA.',
+    checklist: 'À compléter',
+    connect: 'Connecter {{service}}',
+    field: '{{label}} · {{step}}',
+    save: 'Importer le workflow',
+    done: '« {{name}} » est importé. Il reste désactivé tant que vous ne l’activez pas.',
+    export: 'Exporter',
+    exportName: 'Exporter {{name}}',
+    exportFailed: 'Le workflow n’a pas pu être exporté. Réessayez.',
+  },
   editor: {
     editTitle: 'Modifier le workflow',
     unsupported: 'Ce workflow utilise une étape que le serveur ne propose plus. Il ne peut pas être modifié ici.',
@@ -95,6 +110,9 @@ export const fr: typeof en = {
       forward_reference: 'Cette référence désigne une étape exécutée plus tard.',
       unreachable_output: 'Cette référence désigne une étape de l’autre branche.',
       not_subscribed: 'Connectez ce service avant de l’utiliser dans un workflow.',
+      invalid_template: 'Ce fichier n’est pas un workflow exporté depuis AREA.',
+      unsupported_version: 'Ce fichier vient d’une version plus récente d’AREA.',
+      checksum_mismatch: 'Ce fichier a été modifié après son export.',
     },
     reactions: 'Réactions',
     reactionNamed: 'Réaction {{id}}',
@@ -144,6 +162,7 @@ export const fr: typeof en = {
         subject: 'Objet du mail',
         body: 'Corps du mail',
         from: 'Expéditeur',
+        thread_id: 'Identifiant de la conversation',
         message_id: 'Identifiant du mail',
       },
       github: {
@@ -167,6 +186,8 @@ export const fr: typeof en = {
     },
     capabilities: {
       gmail: {
+        mail_response: 'Répondre dans la conversation Gmail d’origine',
+        mail_send: 'Envoyer un mail',
         message_received: 'Un mail est reçu',
       },
       github: {
@@ -179,6 +200,9 @@ export const fr: typeof en = {
       },
     },
     parameters: {
+      message_id: { label: 'Identifiant du mail d’origine', hint: 'Utilisez l’identifiant du mail fourni par le déclencheur Gmail.' },
+      to: { label: 'Destinataire' },
+      subject: { label: 'Objet' },
       repository: { label: 'Dépôt', hint: 'Dépôt, sous la forme propriétaire/nom' },
       title: { label: 'Titre' },
       body: { label: 'Texte' },

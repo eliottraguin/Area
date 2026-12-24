@@ -208,6 +208,7 @@ test('ends the session when the server refuses the token of a connection', async
 
 test.each([
   ['connected', 'Access granted. Go back to the tab where you started; you can close this one.'],
+  ['insufficient_scope', 'Some permissions are missing. Return to Services and grant all requested permissions to connect.'],
   ['denied', 'Access was not granted, so nothing was connected.'],
   ['reconnect_required', 'The service did not give a lasting access. Try connecting it again.'],
 ])('tells the user what happened when the provider sends them back (%s)', async (outcome, message) => {
@@ -221,4 +222,16 @@ test('ignores an outcome it does not know', async () => {
   renderList('/services?oauth=whatever')
   await screen.findByRole('heading', { name: 'GitHub' })
   expect(screen.queryByText(/Access/)).toBeNull()
+})
+
+test('renews an active Gmail grant without disconnecting the mailbox', async () => {
+  const sent = stubServer([{ service_id: 'gmail', status: 'active' }], () =>
+    consent('https://accounts.google.com/authorize'),
+  )
+  renderList()
+  fireEvent.click(await screen.findByRole('button', { name: 'Reconnect Gmail' }))
+  const link = await screen.findByRole('link', { name: 'Authorize Gmail (opens in a new tab)' })
+  expect(link.getAttribute('href')).toBe('https://accounts.google.com/authorize')
+  expect(sent.filter(({ method }) => method !== 'GET').map(({ method }) => method)).toEqual(['PUT'])
+  expect(within(card('Gmail')).getByText('Connected')).toBeDefined()
 })
