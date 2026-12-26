@@ -5,8 +5,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/eliottraguin/area/server/internal/api"
 )
 
 const trigger = `"trigger":{"id":"mail","service_id":"gmail","capability_id":"message.received","parameters":{}}`

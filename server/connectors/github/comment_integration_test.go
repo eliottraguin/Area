@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/platform/database"
 	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
-	"golang.org/x/oauth2"
 )
 
 type commentRefresher struct{}
@@ -71,7 +72,7 @@ func TestCommentUncertainAfterSending(t *testing.T) {
 				if scenario == "other issue" {
 					body = `{"html_url":"https://github.com/org/repo/issues/43#issuecomment-8"}`
 				}
-				return &http.Response{StatusCode: 201, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+				return &http.Response{StatusCode: http.StatusCreated, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 			})}
 			ctx = context.WithValue(ctx, oauth2.HTTPClient, base)
 			reaction := engine.Reaction{UserID: auth.UserID, Capability: "issue.comment", IdempotencyKey: run + ":comment", Parameters: map[string]any{"repository": "org/repo", "number": 42, "body": "hello"}}

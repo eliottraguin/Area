@@ -5,8 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/eliottraguin/area/server/internal/engine"
 	ghapi "github.com/google/go-github/v82/github"
+
+	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 func TestCommentParameters(t *testing.T) {
