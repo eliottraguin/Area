@@ -42,20 +42,31 @@ func write[T any](ctx context.Context, c Reactions, r engine.Reaction, uncertain
 	if errors.As(err, &failure) && failure.Permanent {
 		return nil, failure
 	}
-	if res == nil {
-		return nil, uncertain()
+	if limit := rateLimit(res, err); limit != nil {
+		if limit.Permanent {
+			return nil, limit
+		}
+		return nil, attempts.rateLimited(cleanup, run, node, limit)
 	}
-	if limited(res) {
-		return nil, attempts.rateLimited(cleanup, run, node, res.Header)
-	}
-	if res.StatusCode >= 500 || res.StatusCode == http.StatusRequestTimeout {
-		return nil, uncertain()
-	}
-	if res.StatusCode != http.StatusCreated {
-		return nil, refusal(res.StatusCode)
-	}
-	if err != nil {
-		return nil, uncertain()
+	if failure := writeError(res, err, uncertain); failure != nil {
+		return nil, failure
 	}
 	return output(receipt)
+}
+
+// Only a decoded 201 confirms creation. Another 2xx may still have
+// applied the write, so keep its reservation and ask for verification.
+func writeError(res *ghapi.Response, err error, uncertain func() error) error {
+	if res == nil || res.Response == nil {
+		return uncertain()
+	}
+	status := res.StatusCode
+	switch {
+	case status == http.StatusCreated && err == nil:
+		return nil
+	case status >= 200 && status < 300, status == http.StatusRequestTimeout, status >= 500:
+		return uncertain()
+	default:
+		return refusal(status)
+	}
 }
