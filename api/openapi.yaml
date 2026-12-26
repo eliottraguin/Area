@@ -118,6 +118,8 @@ paths:
                       reactions:
                         - name: issue.create
                           description: Create an issue
+                        - name: issue.comment
+                          description: Comment on an issue
         default:
           $ref: "#/components/responses/Problem"
   /services:
@@ -165,6 +167,25 @@ paths:
                             type: string
                             required: true
                           - name: title
+                            type: string
+                            required: true
+                          - name: body
+                            type: string
+                            required: false
+                        outputs:
+                          number: integer
+                          title: string
+                          url: string
+                      - id: issue.comment
+                        description: Comment on an issue
+                        parameters:
+                          - name: repository
+                            type: string
+                            required: true
+                          - name: number
+                            type: integer
+                            required: true
+                          - name: body
                             type: string
                             required: true
                         outputs:

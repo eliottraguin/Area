@@ -1,6 +1,7 @@
 package workflows_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -128,6 +129,10 @@ func TestValidate(t *testing.T) {
 		{name: "a text where an integer is expected", def: chain(comment("n", "twelve")),
 			want: []workflows.Problem{{Code: "invalid_type", NodeID: "n", Field: "number"}}},
 		{name: "an integer", def: chain(comment("n", 12.0))},
+		{name: "decimal integer", def: chain(comment("n", json.Number("42.0")))},
+		{name: "integer exponent", def: chain(comment("n", json.Number("4.2e1")))},
+		{name: "precise fraction", def: chain(comment("n", json.Number("1.0000000000000001"))), want: []workflows.Problem{{Code: "invalid_type", NodeID: "n", Field: "number"}}},
+		{name: "integer overflow", def: chain(comment("n", json.Number("9223372036854775808"))), want: []workflows.Problem{{Code: "invalid_type", NodeID: "n", Field: "number"}}},
 		{name: "an integer reference mixed with text", def: chain(comment("n", "#{{ issue.number }}")),
 			want: []workflows.Problem{{Code: "invalid_type", NodeID: "n", Field: "number"}}},
 		{name: "a text output where an integer is expected", def: chain(comment("n", "{{ issue.title }}")),

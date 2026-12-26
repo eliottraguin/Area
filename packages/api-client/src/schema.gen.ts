@@ -1321,6 +1321,10 @@ export interface operations {
                      *               {
                      *                 "name": "issue.create",
                      *                 "description": "Create an issue"
+                     *               },
+                     *               {
+                     *                 "name": "issue.comment",
+                     *                 "description": "Comment on an issue"
                      *               }
                      *             ]
                      *           }
@@ -1387,6 +1391,37 @@ export interface operations {
                      *                 },
                      *                 {
                      *                   "name": "title",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 },
+                     *                 {
+                     *                   "name": "body",
+                     *                   "type": "string",
+                     *                   "required": false
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "number": "integer",
+                     *                 "title": "string",
+                     *                 "url": "string"
+                     *               }
+                     *             },
+                     *             {
+                     *               "id": "issue.comment",
+                     *               "description": "Comment on an issue",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "repository",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 },
+                     *                 {
+                     *                   "name": "number",
+                     *                   "type": "integer",
+                     *                   "required": true
+                     *                 },
+                     *                 {
+                     *                   "name": "body",
                      *                   "type": "string",
                      *                   "required": true
                      *                 }

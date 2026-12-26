@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/eliottraguin/area/server/internal/catalog"
+	"github.com/eliottraguin/area/server/internal/numeric"
 )
 
 const (
@@ -242,8 +243,8 @@ func holds(t catalog.ValueType, value any) bool {
 		_, ok := value.(bool)
 		return ok
 	case catalog.Integer:
-		n, ok := number(value)
-		return ok && n == math.Trunc(n)
+		_, ok := numeric.Integer(value)
+		return ok
 	case catalog.Number:
 		_, ok := number(value)
 		return ok

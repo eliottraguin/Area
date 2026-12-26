@@ -425,4 +425,19 @@ func TestWorkflowsHTTP(t *testing.T) {
 		assertListed("waiting_worker")
 	})
 
+	t.Run("integer parameters retain their exact HTTP values", func(t *testing.T) {
+		body := `{"name":"exact number","trigger":{"id":"issue","service_id":"github","capability_id":"issue.opened","parameters":{"repository":"area/area"}},"reactions":[{"id":"comment","service_id":"github","capability_id":"issue.comment","parameters":{"repository":"area/area","number":9007199254740993,"body":"hello"}}]}`
+		created := request(http.MethodPost, "/workflows", body, ada, http.StatusCreated)
+		if !bytes.Contains(created.Body.Bytes(), []byte(`9007199254740993`)) {
+			t.Fatalf("rounded number: %s", created.Body)
+		}
+		id := decode(created)["id"].(string)
+		reloaded := request(http.MethodGet, "/workflows/"+id, "", ada, http.StatusOK)
+		if !bytes.Contains(reloaded.Body.Bytes(), []byte(`9007199254740993`)) {
+			t.Fatalf("rounded persisted number: %s", reloaded.Body)
+		}
+		fraction := strings.Replace(body, "9007199254740993", "1.0000000000000001", 1)
+		request(http.MethodPost, "/workflows", fraction, ada, http.StatusUnprocessableEntity)
+	})
+
 }

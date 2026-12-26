@@ -13,6 +13,8 @@ type Reactions struct {
 
 func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any, error) {
 	switch r.Capability {
+	case "issue.comment":
+		return c.comment(ctx, r)
 	case "issue.create":
 		return c.createIssue(ctx, r)
 	default:
