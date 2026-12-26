@@ -398,3 +398,175 @@ func TestRunsQueuedWhileTheWorkerIsDownAreConsumed(t *testing.T) {
 		t.Errorf("events, jobs and runs do not reconcile")
 	}
 }
+
+func TestPollFailureHistory(t *testing.T) {
+	e := newEnv(t)
+	id := enabledWorkflow(t, e.app)
+	mustExec(t, e.app, `UPDATE nodes SET params='{"repository":"org/project"}' WHERE workflow_id=$1`, id)
+	owner := scalar[string](t, e.app, `INSERT INTO connections(user_id,service,token_ciphertext) SELECT user_id,'github','x' FROM workflows WHERE id=$1 RETURNING user_id`, id)
+	var failure error = &engine.NodeError{Code: "denied", Message: "Access denied", Permanent: true}
+	pollers := hooks.Pollers{{Service: "github", Capability: "issue.opened"}: func(_ context.Context, req hooks.PollRequest) (hooks.Page, error) {
+		if req.Parameters["repository"] != "org/project" {
+			t.Fatal(req)
+		}
+		return hooks.Page{Next: "sync"}, failure
+	}}
+	poll := func() {
+		_, err := service(t, e.app).Poll(t.Context(), id, pollers)
+		if !errors.Is(err, failure) {
+			t.Fatalf("poll: %v", err)
+		}
+	}
+	poll()
+	mustExec(t, e.app, `UPDATE hook_poll_backoff SET retry_at=clock_timestamp()-interval '1 second'`)
+	poll()
+	run := scalar[string](t, e.app, "SELECT id FROM runs")
+	history, err := engine.NewHistory(e.app).Get(t.Context(), owner, run)
+	if err != nil || history.Status != "failed" || len(history.Nodes) != 1 || history.Nodes[0].Error.Code != "denied" {
+		t.Fatal(history, err)
+	}
+	if scalar[int](t, e.app, "SELECT count(*) FROM river_job") != 0 || scalar[int](t, e.app, "SELECT count(*) FROM hook_cursors") != 0 {
+		t.Fatal("failure scheduled work or moved cursor")
+	}
+	saved := failure
+	failure = nil
+	mustExec(t, e.app, `UPDATE hook_poll_backoff SET retry_at=clock_timestamp()-interval '1 second'`)
+	poll()
+	failure = saved
+	poll()
+	if scalar[int](t, e.app, "SELECT count(*) FROM runs") != 2 {
+		t.Fatal("expected one failure per incident")
+	}
+}
+
+func TestPollFailureConcurrency(t *testing.T) {
+	for _, scenario := range []string{"duplicate", "disabled", "reconnected", "cursor advanced", "checkpoint rollback"} {
+		t.Run(scenario, func(t *testing.T) {
+			e := newEnv(t)
+			id := enabledWorkflow(t, e.app)
+			mustExec(t, e.app, `INSERT INTO connections(user_id,service,token_ciphertext) SELECT user_id,'github','x' FROM workflows WHERE id=$1`, id)
+			s := service(t, e.app)
+			entered := make(chan struct{}, 2)
+			release := make(chan struct{})
+			failure := &engine.NodeError{Code: "denied", Message: "Access denied", Permanent: true}
+			pollers := hooks.Pollers{{Service: "github", Capability: "issue.opened"}: func(context.Context, hooks.PollRequest) (hooks.Page, error) {
+				entered <- struct{}{}
+				<-release
+				return hooks.Page{}, failure
+			}}
+			results := make(chan error, 2)
+			run := func() { _, err := s.Poll(context.Background(), id, pollers); results <- err }
+			go run()
+			<-entered
+			if scenario == "duplicate" {
+				go run()
+				<-entered
+			}
+			switch scenario {
+			case "disabled":
+				mustExec(t, e.app, `UPDATE workflows SET enabled=false WHERE id=$1`, id)
+			case "reconnected":
+				mustExec(t, e.app, `UPDATE connections SET granted_at=clock_timestamp()+interval '1 second'`)
+			case "cursor advanced":
+				_, err := s.AcceptPoll(context.Background(), id, "", "new", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+			case "checkpoint rollback":
+				mustExec(t, e.owner, `CREATE FUNCTION reject_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected checkpoint failure'; END $$`)
+				mustExec(t, e.owner, `CREATE TRIGGER reject_checkpoint BEFORE INSERT ON run_checkpoints FOR EACH ROW EXECUTE FUNCTION reject_checkpoint()`)
+			}
+			close(release)
+			count := 1
+			if scenario == "duplicate" {
+				count = 2
+			}
+			for i := 0; i < count; i++ {
+				err := <-results
+				if scenario == "checkpoint rollback" {
+					if err == nil || errors.Is(err, failure) {
+						t.Fatalf("expected database failure, got %v", err)
+					}
+				} else if !errors.Is(err, failure) {
+					t.Fatalf("poll: %v", err)
+				}
+			}
+			expected := 0
+			if scenario == "duplicate" {
+				expected = 1
+			}
+			for _, table := range []string{"hook_events", "runs", "run_checkpoints", "hook_poll_backoff"} {
+				if n := scalar[int](t, e.app, "SELECT count(*) FROM "+table); n != expected {
+					t.Errorf("%s: got %d, want %d", table, n, expected)
+				}
+			}
+			if n := scalar[int](t, e.app, `SELECT count(*) FROM river_job`); n != 0 {
+				t.Errorf("unexpected jobs: %d", n)
+			}
+		})
+	}
+}
+
+func TestPermanentPollBackoff(t *testing.T) {
+	e := newEnv(t)
+	id := enabledWorkflow(t, e.app)
+	mustExec(t, e.app, `INSERT INTO connections(user_id,service,token_ciphertext) SELECT user_id,'github','x' FROM workflows WHERE id=$1`, id)
+	s := service(t, e.app)
+	calls := 0
+	fail := true
+	pollers := hooks.Pollers{{Service: "github", Capability: "issue.opened"}: func(context.Context, hooks.PollRequest) (hooks.Page, error) {
+		calls++
+		if fail {
+			return hooks.Page{}, &engine.NodeError{Code: "denied", Message: "Access denied", Permanent: true}
+		}
+		return hooks.Page{Next: "success"}, nil
+	}}
+	poll := func() { _, _ = s.Poll(context.Background(), id, pollers) }
+	poll()
+	targets, err := s.PollTargets(context.Background())
+	if err != nil || len(targets) != 0 {
+		t.Fatalf("cooldown targets: %v %v", targets, err)
+	}
+	poll()
+	if calls != 1 {
+		t.Fatalf("provider called during cooldown: %d", calls)
+	}
+	for want := 2; want <= 8; want++ {
+		mustExec(t, e.app, `UPDATE hook_poll_backoff SET retry_at=clock_timestamp()-interval '1 second'`)
+		poll()
+		attempts := scalar[int](t, e.app, `SELECT failures FROM hook_poll_backoff`)
+		expected := want
+		if expected > 7 {
+			expected = 7
+		}
+		if attempts != expected {
+			t.Fatalf("attempts=%d, want %d", attempts, expected)
+		}
+		minutes := scalar[float64](t, e.app, `SELECT extract(epoch from (retry_at-clock_timestamp()))/60 FROM hook_poll_backoff`)
+		expectedMinutes := float64(int(2) << (expected - 1))
+		if minutes < expectedMinutes-0.1 || minutes > expectedMinutes {
+			t.Fatalf("retry delay=%f, want %f minutes", minutes, expectedMinutes)
+		}
+	}
+	// New consent is immediately eligible and starts a fresh backoff.
+	mustExec(t, e.app, `UPDATE connections SET granted_at=clock_timestamp()+interval '1 second'`)
+	targets, err = s.PollTargets(context.Background())
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("renewal targets: %v %v", targets, err)
+	}
+	poll()
+	if n := scalar[int](t, e.app, `SELECT failures FROM hook_poll_backoff`); n != 1 {
+		t.Fatalf("renewal failures=%d", n)
+	}
+	// Replacing a trigger (as workflow edits do) also makes it eligible.
+	mustExec(t, e.app, `UPDATE nodes SET id=uuidv7() WHERE workflow_id=$1`, id)
+	targets, err = s.PollTargets(context.Background())
+	if err != nil || len(targets) != 1 {
+		t.Fatalf("edit targets: %v %v", targets, err)
+	}
+	fail = false
+	poll()
+	if n := scalar[int](t, e.app, `SELECT count(*) FROM hook_poll_backoff`); n != 0 {
+		t.Fatalf("success retained backoff: %d", n)
+	}
+}

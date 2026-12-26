@@ -160,6 +160,9 @@ func (s *Service) accept(ctx context.Context, workflowID string, occurrences []O
 		if err := moveCursor(ctx, tx, workflowID, *move); err != nil {
 			return nil, err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM hook_poll_backoff WHERE workflow_id=$1`, workflowID); err != nil {
+			return nil, fmt.Errorf("clear poll backoff: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)

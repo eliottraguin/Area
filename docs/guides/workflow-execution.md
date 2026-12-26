@@ -106,6 +106,14 @@ cursor, runs and jobs together. Gmail stores the pending message IDs from a
 provider page in the cursor and commits each message separately. Retries
 resume from the last committed cursor.
 
+A permanent trigger error is recorded in run history without advancing the
+cursor or scheduling reactions. Further attempts for the same trigger and
+grant are delayed by 2, 4, 8, 16, 32, 64, then at most 128 minutes. The delay
+is stored in PostgreSQL and survives worker restarts. A successful poll clears
+it; editing the workflow, re-enabling it, or renewing the connection makes the
+new trigger or grant immediately eligible. The periodic scanner still runs
+approximately once a minute, so the actual retry may occur slightly later.
+
 The API reports `trigger_availability` separately from `enabled`. The
 value is `unavailable` if the API lacks the trigger configuration,
 `waiting_worker` if no live worker advertises its queue, `available` if
