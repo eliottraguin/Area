@@ -94,6 +94,11 @@ func TestDelegatedWorkflow(t *testing.T) {
 				onGitHubPost()
 			}
 			res := response(githubStatus, `{"number":7,"title":"Bug report","html_url":"https://github.com/team/triage/issues/7","other":"private-data"}`)
+			if githubStatus == http.StatusForbidden {
+				res = response(githubStatus, `{"documentation_url":"https://docs.github.com/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits"}`)
+				res.Header.Set("X-RateLimit-Remaining", "100")
+				res.Header.Set("X-RateLimit-Reset", "2000000000")
+			}
 			if retryAfter != "" {
 				res.Header.Set("Retry-After", retryAfter)
 			}
@@ -289,6 +294,33 @@ func TestDelegatedWorkflow(t *testing.T) {
 	if err != nil || posts != beforePosts+1 {
 		t.Fatalf("retry after pre-send failure: %v", err)
 	}
+	t.Run("secondary limit permits retry", func(t *testing.T) {
+		githubStatus = http.StatusForbidden
+		run := accept(first, "secondary-limit")
+		before := posts
+		if err := work(run, 1); !errors.As(err, &snooze) || snooze.Duration != time.Minute {
+			t.Fatalf("secondary limit: %v", err)
+		}
+		githubStatus = http.StatusCreated
+		if err := work(run, 2); err != nil || posts != before+2 {
+			t.Fatalf("retry after secondary limit: %v, posts %d", err, posts-before)
+		}
+	})
+	t.Run("accepted write stays reserved", func(t *testing.T) {
+		step := engine.Reaction{UserID: alice.UserID, Service: "github", Capability: "issue.create",
+			IdempotencyKey: reconnected + ":accepted",
+			Parameters:     map[string]any{"repository": "team/triage", "title": "Bug report", "body": "Mail excerpt"}}
+		before := posts
+		for _, status := range []int{http.StatusAccepted, http.StatusCreated} {
+			githubStatus = status
+			_, err := cfg.Connector.React(ctx, step)
+			var f *engine.NodeError
+			if !errors.As(err, &f) || f.Code != "issue_outcome_unknown" || !f.Permanent || posts != before+1 {
+				t.Fatalf("expected one ambiguous write, got %v, posts %d", err, posts-before)
+			}
+		}
+	})
+	githubStatus = http.StatusCreated
 	beforePosts = posts
 	gmailStatus = http.StatusUnauthorized
 	if work(accept(first, "two"), 1) == nil || posts != beforePosts {

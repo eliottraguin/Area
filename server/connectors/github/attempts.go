@@ -3,9 +3,6 @@ package github
 import (
 	"context"
 	"errors"
-	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -13,7 +10,10 @@ import (
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
-type issueAttempts struct{ pool *pgxpool.Pool }
+type issueAttempts struct {
+	pool      *pgxpool.Pool
+	uncertain func() error
+}
 
 func (a issueAttempts) store() effects.Store {
 	return effects.New(a.pool, "github_issue_attempts", "github_rate_limit_windows")
@@ -23,7 +23,7 @@ func (a issueAttempts) reserve(ctx context.Context, run, node string) error {
 	err := a.store().Reserve(ctx, run, node)
 	switch {
 	case errors.Is(err, effects.ErrAlreadyAttempted):
-		return uncertainIssue()
+		return a.uncertain()
 	case errors.Is(err, effects.ErrWindowExpired):
 		return rateLimitTimeout()
 	default:
@@ -41,38 +41,13 @@ func (a issueAttempts) release(ctx context.Context, run, node string) error {
 
 // rateLimited records the first explicit refusal and releases the reservation
 // atomically. The one-hour budget survives worker restarts and snoozes.
-func (a issueAttempts) rateLimited(ctx context.Context, run, node string, header http.Header) error {
-	delay := time.Minute
-	if value := header.Get("Retry-After"); value != "" {
-		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
-			// A value over one hour cannot fit the retry budget. Cap it
-			// before converting to time.Duration to avoid integer overflow.
-			if seconds > 3600 {
-				delay = time.Hour + time.Second
-			} else {
-				delay = time.Duration(seconds) * time.Second
-			}
-		} else if date, err := http.ParseTime(value); err == nil {
-			delay = time.Until(date)
-		} else {
-			return &engine.NodeError{Code: "rate_limit_invalid", Message: "GitHub returned an invalid retry delay", Permanent: true}
-		}
-	} else if value := header.Get("X-RateLimit-Reset"); value != "" {
-		if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds > 0 {
-			delay = time.Until(time.Unix(seconds, 0))
-		} else {
-			return &engine.NodeError{Code: "rate_limit_invalid", Message: "GitHub returned an invalid retry delay", Permanent: true}
-		}
-	}
-	if delay < time.Second {
-		delay = time.Second
-	}
-	err := a.store().RateLimited(ctx, run, node, delay)
+func (a issueAttempts) rateLimited(ctx context.Context, run, node string, limit *engine.NodeError) error {
+	err := a.store().RateLimited(ctx, run, node, limit.RetryAfter)
 	if errors.Is(err, effects.ErrWindowExpired) {
 		return rateLimitTimeout()
 	}
 	if err != nil {
 		return err
 	}
-	return &engine.NodeError{Code: "rate_limited", Message: "GitHub rate limit reached", RetryAfter: delay}
+	return limit
 }
