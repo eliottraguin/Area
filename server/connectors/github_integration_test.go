@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -16,50 +15,24 @@ import (
 	"github.com/riverqueue/river"
 	"golang.org/x/oauth2"
 
-	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
-	"github.com/eliottraguin/area/server/internal/hooks"
-	"github.com/eliottraguin/area/server/internal/platform/database"
-	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
-	"github.com/eliottraguin/area/server/internal/worker"
 	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
 // Exercise the actual periodic dispatcher, River queues and GitHub
 // connector. Only GitHub HTTP is replaced.
 func TestGitHubIssueWorkflow(t *testing.T) {
-	_, runtimeURL := dbtest.New(t)
+	f := newGitHubFixture(t)
 	ctx := t.Context()
-	pool, err := database.Open(ctx, runtimeURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	key := [32]byte{9}
-	cfg := testRuntime(t, pool, key)
-	logger := slog.New(slog.DiscardHandler)
-	events, err := hooks.NewService(pool, logger)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var auth connections.Authorization
-	err = pool.QueryRow(ctx, `WITH u AS (INSERT INTO users(email) VALUES ('poll@example.test') RETURNING id)
- INSERT INTO sessions(user_id,token_hash,expires_at) SELECT id,$1,now()+interval '1 hour' FROM u RETURNING user_id,id`, make([]byte, 32)).Scan(&auth.UserID, &auth.SessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := connections.StoreToken(ctx, pool, key, auth, "github", &oauth2.Token{AccessToken: "access-github"}); err != nil {
-		t.Fatal(err)
-	}
-	store := workflows.NewStore(pool, cfg.Services)
+	store := workflows.NewStore(f.pool, f.cfg.Services)
 	const repo = "team/triage"
-	saved, problems, err := store.Create(ctx, auth.UserID, workflows.Definition{
+	saved, problems, err := store.Create(ctx, f.user, workflows.Definition{
 		Name: "New issue", Trigger: workflows.Node{ID: "opened", Service: "github", Capability: "issue.opened", Parameters: map[string]any{"repository": repo}},
 		Reactions: []workflows.Node{{ID: "reply", Service: "github", Capability: "issue.comment", Parameters: map[string]any{"repository": repo, "number": "{{ opened.number }}", "body": "Triage {{ opened.url }}"}}}})
 	if err != nil || len(problems) > 0 {
 		t.Fatal(problems, err)
 	}
-	if _, p, err := store.SetEnabled(ctx, auth.UserID, saved.ID, true); err != nil || len(p) > 0 {
+	if _, p, err := store.SetEnabled(ctx, f.user, saved.ID, true); err != nil || len(p) > 0 {
 		t.Fatal(p, err)
 	}
 
@@ -99,45 +72,14 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 
 	// A new River client must scan the same issue again without dispatching
 	// another run. Wait for the poll commit on each side of the restart.
-	start := func(want string) {
-		t.Helper()
-		jobs, err := worker.NewClient(pool, logger, key, nil, cfg.Config, cfg.Pollers, worker.DefaultMaxWorkers)
-		if err != nil {
-			t.Fatal(err)
-		}
-		done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
-		defer cancel()
-		if err := jobs.Start(ctx); err != nil {
-			t.Fatal(err)
-		}
-		defer func() {
-			if err := jobs.Stop(ctx); err != nil {
-				t.Error(err)
-			}
-		}()
-		timeout := time.After(15 * time.Second)
-		for {
-			select {
-			case event := <-done:
-				if event.Kind != river.EventKindJobCompleted {
-					t.Fatalf("job %s: %v", event.Job.Kind, event.Job.Errors)
-				}
-				if event.Job.Kind == want {
-					return
-				}
-			case <-timeout:
-				t.Fatal("worker timeout", want)
-			}
-		}
-	}
-	start("workflow_run")
-	start("poll_trigger")
-	history := engine.NewHistory(pool)
-	runs, _, err := history.List(ctx, auth.UserID, saved.ID, 10, "")
+	f.runUntil(t, ctx, "workflow_run", river.EventKindJobCompleted)
+	f.runUntil(t, ctx, "poll_trigger", river.EventKindJobCompleted)
+	history := engine.NewHistory(f.pool)
+	runs, _, err := history.List(ctx, f.user, saved.ID, 10, "")
 	if err != nil || len(runs) != 1 || posts.Load() != 1 || reads.Load() < 2 {
 		t.Fatalf("%v runs, %d posts, %d reads: %v", runs, posts.Load(), reads.Load(), err)
 	}
-	run, err := history.Get(ctx, auth.UserID, runs[0].ID)
+	run, err := history.Get(ctx, f.user, runs[0].ID)
 	if err != nil || run.Status != "succeeded" || len(run.Nodes) != 2 || run.Nodes[1].Output["url"] != commentURL {
 		t.Fatal(run, err)
 	}
@@ -158,16 +100,16 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 		{408, "comment_outcome_unknown", false}, {503, "comment_outcome_unknown", false}, {429, "rate_limited", true},
 	} {
 		postStatus.Store(tc.status)
-		step := engine.Reaction{UserID: auth.UserID, Service: "github", Capability: "issue.comment", IdempotencyKey: fmt.Sprintf("%s:test%d", run.ID, tc.status),
+		step := engine.Reaction{UserID: f.user, Service: "github", Capability: "issue.comment", IdempotencyKey: fmt.Sprintf("%s:test%d", run.ID, tc.status),
 			Parameters: map[string]any{"repository": repo, "number": 42, "body": "Triage " + issueURL}}
-		_, err := cfg.Connector.React(ctx, step)
+		_, err := f.cfg.Connector.React(ctx, step)
 		var failure *engine.NodeError
 		if !errors.As(err, &failure) || failure.Code != tc.code {
 			t.Fatal(tc, err)
 		}
 		postStatus.Store(201)
 		sent := posts.Load()
-		_, err = cfg.Connector.React(ctx, step)
+		_, err = f.cfg.Connector.React(ctx, step)
 		if tc.retry {
 			if err != nil || posts.Load() != sent+1 {
 				t.Fatal("refusal kept reservation", err)
@@ -177,7 +119,7 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 		}
 	}
 	sent := posts.Load()
-	before, err := events.Cursor(ctx, saved.ID)
+	before, err := f.events.Cursor(ctx, saved.ID)
 	if err != nil || before == "" {
 		t.Fatal("missing cursor", err)
 	}
@@ -186,7 +128,7 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 		code   string
 	}{{403, "insufficient_permissions"}, {403, "insufficient_permissions"}, {404, "repository_unavailable"}, {429, "rate_limited"}, {503, "github_unavailable"}, {401, "reconnect_required"}} {
 		status.Store(tc.status)
-		_, err := events.Poll(ctx, saved.ID, cfg.Pollers)
+		_, err := f.events.Poll(ctx, saved.ID, f.cfg.Pollers)
 		var failure *engine.NodeError
 		if !errors.As(err, &failure) || failure.Code != tc.code || strings.Contains(err.Error(), "private") {
 			t.Fatal(tc, err)
@@ -194,23 +136,23 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 		if failure.Permanent && tc.status != http.StatusUnauthorized {
 			// A permanent refusal suppresses further polls until the delay expires.
 			count := reads.Load()
-			if _, err := events.Poll(ctx, saved.ID, cfg.Pollers); err != nil || reads.Load() != count {
+			if _, err := f.events.Poll(ctx, saved.ID, f.cfg.Pollers); err != nil || reads.Load() != count {
 				t.Fatalf("poll during backoff: %v, reads %d", err, reads.Load()-count)
 			}
-			if _, err := pool.Exec(ctx, `UPDATE hook_poll_backoff SET retry_at=clock_timestamp()-interval '1 second' WHERE workflow_id=$1`, saved.ID); err != nil {
+			if _, err := f.pool.Exec(ctx, `UPDATE hook_poll_backoff SET retry_at=clock_timestamp()-interval '1 second' WHERE workflow_id=$1`, saved.ID); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if after, err := events.Cursor(ctx, saved.ID); err != nil || after != before {
+		if after, err := f.events.Cursor(ctx, saved.ID); err != nil || after != before {
 			t.Fatal("cursor changed", err)
 		}
 	}
-	runs, _, err = history.List(ctx, auth.UserID, saved.ID, 10, "")
+	runs, _, err = history.List(ctx, f.user, saved.ID, 10, "")
 	if err != nil || len(runs) != 6 || posts.Load() != sent {
 		t.Fatal(runs, err)
 	}
 	for _, r := range runs[:5] {
-		failed, err := history.Get(ctx, auth.UserID, r.ID)
+		failed, err := history.Get(ctx, f.user, r.ID)
 		if err != nil || failed.Status != "failed" || len(failed.Nodes) != 2 || failed.Nodes[0].Error == nil || failed.Nodes[1].Status != "skipped" {
 			t.Fatal(failed, err)
 		}

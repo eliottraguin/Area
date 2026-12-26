@@ -42,9 +42,14 @@ second can fall before the activation timestamp.
 
 Each page commits its cursor, events, runs and jobs together. A restart
 resumes from the last committed page. Scans overlap by a minute and use
-the GitHub issue ID per workflow to deduplicate. Offset pagination is not
-a snapshot. Deletion or transfer during pagination can shift entries, and
-issues removed before polling cannot be recovered.
+the GitHub issue ID per workflow to deduplicate. AREA accepts a single
+numeric next page in sequence. An ambiguous or unsupported pagination link
+fails the read with `invalid_issue_page`. AREA discards that page and retries it
+from the last committed cursor.
+
+Deleting or transferring an issue between requests shifts page boundaries.
+An issue that moves onto a page AREA already processed can be missed if it
+predates the overlap window. Issues removed before polling cannot be recovered.
 
 ## Delivery and failure history
 
@@ -64,8 +69,11 @@ It is visible in the Markdown source. The trigger removes a verified marker
 from the body and passes the trace privately to GitHub reactions. Creating
 an issue in a repository already visited by the chain fails with
 `workflow_loop_detected`. Chains are limited to 16 repositories. Protection
-depends on preserving the marker and using the same AREA key. Comments do
-not open issues.
+uses repository names and requires the same AREA key across workers.
+Renaming a repository can prevent a match against its previous name.
+Editing the text before the marker preserves the trace. Removing the marker,
+appending text after it or rotating the key starts a new trace. Ordinary HTML
+comments remain in the body. Comments do not open issues.
 
 ## Verification
 
@@ -82,6 +90,7 @@ bash scripts/test-github-issues.sh OWNER/INACCESSIBLE_REPO --denied
 ```
 
 With `AREA_TEST_DATABASE_URL` set to a disposable PostgreSQL 18 instance,
-run `go test -race -count=1 ./connectors -run TestGitHubIssueWorkflow` from
-`server/`. This test starts two successive River clients and verifies that
-the second read occurs. Only GitHub HTTP is simulated.
+run `go test -race -count=1 ./connectors ./connectors/github` from `server/`.
+The integration tests check cursor recovery after an invalid page, comment
+deduplication and a two-workflow loop across a River worker restart.
+The GitHub tests simulate the provider HTTP responses.
