@@ -35,6 +35,11 @@ func (c Reactions) createIssue(ctx context.Context, r engine.Reaction) (map[stri
 	if err != nil {
 		return nil, err
 	}
+	body, err := (issueTrace{c.Access.Key}).outbound(r.TriggerTrace, owner+"/"+repo, request.GetBody())
+	if err != nil {
+		return nil, err
+	}
+	request.Body = &body
 	return write(ctx, c, r, uncertainIssue, func(api *ghapi.Client) (*ghapi.Issue, *ghapi.Response, error) {
 		return api.Issues.Create(ctx, owner, repo, request)
 	}, issueOutput)

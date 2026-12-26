@@ -6,6 +6,7 @@ import (
 	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
 	"github.com/eliottraguin/area/server/connectors/internal/registration"
 	"github.com/eliottraguin/area/server/internal/connections"
+	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
 func Register() registration.Connector {
@@ -18,7 +19,7 @@ func Register() registration.Connector {
 			}
 			refresher, _ := provider.(connections.TokenRefresher)
 			access := oauthflow.Access{Pool: pool, Key: key, Service: Descriptor().ID, Host: APIHost, Refresher: refresher}
-			return registration.Workflow{Reaction: Reactions{Access: access}}
+			return registration.Workflow{Reaction: Reactions{Access: access}, Pollers: map[string]hooks.Poller{"issue.opened": issueSource{access}.poll}}
 		},
 	}
 }
