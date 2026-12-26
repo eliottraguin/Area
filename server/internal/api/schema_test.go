@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/getkin/kin-openapi/openapi3"
 )
 
@@ -67,5 +68,19 @@ func TestResponsesNarrowTheSharedSchemas(t *testing.T) {
 				t.Fatalf("valid = %t, want %t (%v)", err == nil, tc.valid, err)
 			}
 		})
+	}
+}
+
+func TestNodeJSONPreservesIntegerPrecision(t *testing.T) {
+	var node api.Node
+	data := []byte(`{"id":"comment","service_id":"github","capability_id":"issue.comment","parameters":{"number":9007199254740993,"decimal":42.0}}`)
+	if err := json.Unmarshal(data, &node); err != nil {
+		t.Fatal(err)
+	}
+	if node.Parameters["number"] != json.Number("9007199254740993") || node.Parameters["decimal"] != json.Number("42.0") {
+		t.Fatalf("parameters: %#v", node.Parameters)
+	}
+	if err := json.Unmarshal([]byte(`{"id":"comment","extra":true}`), &node); err == nil {
+		t.Fatal("unknown property accepted")
 	}
 }

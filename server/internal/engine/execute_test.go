@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/eliottraguin/area/server/connectors"
+	githubconnector "github.com/eliottraguin/area/server/connectors/github"
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/workflows"
 )
@@ -363,5 +364,19 @@ func TestTriggerTraceStaysWithItsService(t *testing.T) {
 	if len(receiver.effects) != 3 || receiver.effects[0].TriggerTrace != "" ||
 		receiver.effects[1].TriggerTrace != "" || receiver.effects[2].TriggerTrace != "opaque" {
 		t.Fatal("only the Gmail reaction should inherit the trace")
+	}
+}
+
+// A template can pass validation but render to whitespace; no external effect is sent.
+func TestEmptyRenderedGitHubComment(t *testing.T) {
+	store := memory{}
+	def := workflows.Definition{Name: "w", Trigger: workflows.Node{ID: "issue", Service: "github", Capability: "issue.opened"}, Reactions: []workflows.Node{{ID: "comment", Service: "github", Capability: "issue.comment", Parameters: map[string]any{"repository": "org/repo", "number": 42, "body": "{{ issue.title }}"}}}}
+	x := engine.Execution{RunID: "run-1", UserID: "user", Definition: def, Event: map[string]any{"title": "\u00a0\u2003"}}
+	err := newEngine(t, store, githubconnector.Reactions{}).Execute(t.Context(), x)
+	if got := code(t, err); got != engine.CodeInvalidValue {
+		t.Fatalf("got %s, want invalid_value", got)
+	}
+	if cp := store["comment"]; cp.Error == nil || !cp.Error.Permanent {
+		t.Fatalf("checkpoint: %+v", cp)
 	}
 }
