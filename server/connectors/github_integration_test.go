@@ -154,6 +154,7 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 		retry  bool
 	}{
 		{403, "insufficient_permissions", false}, {404, "repository_unavailable", false}, {422, "invalid_value", false},
+		{202, "comment_outcome_unknown", false},
 		{408, "comment_outcome_unknown", false}, {503, "comment_outcome_unknown", false}, {429, "rate_limited", true},
 	} {
 		postStatus.Store(tc.status)
@@ -189,6 +190,16 @@ func TestGitHubIssueWorkflow(t *testing.T) {
 		var failure *engine.NodeError
 		if !errors.As(err, &failure) || failure.Code != tc.code || strings.Contains(err.Error(), "private") {
 			t.Fatal(tc, err)
+		}
+		if failure.Permanent && tc.status != http.StatusUnauthorized {
+			// A permanent refusal suppresses further polls until the delay expires.
+			count := reads.Load()
+			if _, err := events.Poll(ctx, saved.ID, cfg.Pollers); err != nil || reads.Load() != count {
+				t.Fatalf("poll during backoff: %v, reads %d", err, reads.Load()-count)
+			}
+			if _, err := pool.Exec(ctx, `UPDATE hook_poll_backoff SET retry_at=clock_timestamp()-interval '1 second' WHERE workflow_id=$1`, saved.ID); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if after, err := events.Cursor(ctx, saved.ID); err != nil || after != before {
 			t.Fatal("cursor changed", err)
