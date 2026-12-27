@@ -69,6 +69,7 @@ const (
 	CodeForwardReference    = "forward_reference"
 	CodeUnreachableOutput   = "unreachable_output"
 	CodeNotSubscribed       = "not_subscribed"
+	CodeTriggerUnavailable  = "trigger_unavailable"
 )
 
 // branch says where a node sits.

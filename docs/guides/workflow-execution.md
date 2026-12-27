@@ -106,6 +106,11 @@ cursor, runs and jobs together. Gmail stores the pending message IDs from a
 provider page in the cursor and commits each message separately. Retries
 resume from the last committed cursor.
 
+For a shared grant, the worker checks the connection and the shared grant
+before polling and again before committing the page. Changing a trigger's
+service, capability or parameters starts polling from the edit time. Renaming
+a workflow or changing only its reactions preserves the polling cursor.
+
 A permanent trigger error is recorded in run history without advancing the
 cursor or scheduling reactions. Further attempts for the same trigger and
 grant are delayed by 2, 4, 8, 16, 32, 64, then at most 128 minutes. The delay
