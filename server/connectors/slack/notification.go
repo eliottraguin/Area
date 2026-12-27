@@ -2,6 +2,7 @@ package slack
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	slackapi "github.com/slack-go/slack"
@@ -11,6 +12,11 @@ import (
 // itself so even a lost receipt cannot turn an acknowledgement into a new
 // event. No workflow identifiers or credentials leave AREA.
 const notificationPrefix = "area_notification_"
+
+func isNotification(block slackapi.Block) bool {
+	id, marked := strings.CutPrefix(block.ID(), notificationPrefix)
+	return marked && uuid.Validate(id) == nil
+}
 
 func notificationBlocks(message string) []slackapi.Block {
 	// Slack limits a section to 3000 characters. Keep the complete fallback

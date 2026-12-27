@@ -21,7 +21,8 @@ import (
 	"github.com/eliottraguin/area/server/internal/platform/database/dbtest"
 )
 
-func TestReactionUsesOwnersGrant(t *testing.T) {
+func ownerGrant(t *testing.T) (oauthflow.Access, string, string) {
+	t.Helper()
 	_, runtimeURL := dbtest.New(t)
 	pool, err := database.Open(t.Context(), runtimeURL)
 	if err != nil {
@@ -45,6 +46,11 @@ func TestReactionUsesOwnersGrant(t *testing.T) {
 	if err := connections.StoreToken(t.Context(), pool, key, auth, "slack", token); err != nil {
 		t.Fatal(err)
 	}
+	return oauthflow.Access{Pool: pool, Key: key, Service: "slack", Host: APIHost, Refresher: testOAuth(t)}, auth.UserID, run
+}
+
+func TestReactionUsesOwnersGrant(t *testing.T) {
+	access, user, run := ownerGrant(t)
 	calls := 0
 	refreshCalls := 0
 	expectedToken := "owner-token"
@@ -72,9 +78,8 @@ func TestReactionUsesOwnersGrant(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(responseBody)), Request: req}, nil
 	})}
 	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, client)
-	provider := testOAuth(t)
-	c := Reactions{Access: oauthflow.Access{Pool: pool, Key: key, Service: "slack", Host: APIHost, Refresher: provider}}
-	reaction := engine.Reaction{UserID: auth.UserID, Capability: "message.post", IdempotencyKey: run + ":notify", Parameters: map[string]any{"channel": "C123", "message": "hello"}}
+	c := Reactions{Access: access}
+	reaction := engine.Reaction{UserID: user, Capability: "message.post", IdempotencyKey: run + ":notify", Parameters: map[string]any{"channel": "C123", "message": "hello"}}
 	output, err := c.React(ctx, reaction)
 	if err != nil || output["message_id"] != "123.456" || calls != 1 {
 		t.Fatalf("post failed: %v, calls=%d", err, calls)
@@ -101,8 +106,36 @@ func TestReactionUsesOwnersGrant(t *testing.T) {
 	if !errors.As(err, &failure) || failure.Code != "reconnect_required" {
 		t.Fatalf("revoked grant: %v", err)
 	}
-	status, err := connections.ListServices(ctx, pool, auth.UserID)
+	status, err := connections.ListServices(ctx, access.Pool, user)
 	if err != nil || len(status) != 1 || !status[0].ReconnectRequired {
 		t.Fatalf("revocation was not reflected in the connection: %v", err)
+	}
+}
+
+func TestRevokedDuringWrite(t *testing.T) {
+	access, user, run := ownerGrant(t)
+	var writes, refreshes int
+	client := &http.Client{Transport: oauthTransport(func(req *http.Request) (*http.Response, error) {
+		status, body := http.StatusUnauthorized, "private-data"
+		switch req.URL.Path {
+		case "/api/chat.postMessage":
+			writes++
+		case "/api/oauth.v2.access":
+			refreshes++
+			status, body = http.StatusOK, `{"ok":false,"error":"invalid_refresh_token"}`
+		default:
+			t.Fatal("unexpected Slack request")
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, client)
+	reaction := engine.Reaction{UserID: user, Capability: "message.post", IdempotencyKey: run + ":notify",
+		Parameters: map[string]any{"channel": "C123", "message": "hello"}}
+	for range 2 {
+		_, err := (Reactions{Access: access}).React(ctx, reaction)
+		checkSlackFailure(t, err, "reconnect_required", true)
+	}
+	if writes != 1 || refreshes != 1 {
+		t.Fatalf("expected one refused write and one failed renewal, got %d and %d", writes, refreshes)
 	}
 }

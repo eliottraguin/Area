@@ -11,7 +11,6 @@ import (
 	slackapi "github.com/slack-go/slack"
 
 	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
-	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
@@ -38,29 +37,12 @@ func (c Reactions) post(ctx context.Context, r engine.Reaction) (map[string]any,
 	if !errors.As(err, &failure) {
 		return output, err
 	}
-	rejected := api.transport.rejectedToken()
-	if rejected == "" {
-		return output, err
+	if failure.Code == "slack_token_expired" {
+		if err := attempts.release(ctx, run, node); err != nil {
+			return nil, err
+		}
 	}
-	switch failure.Code {
-	case "reconnect_required":
-		if err := connections.RejectToken(ctx, c.Access.Pool, c.Access.Key, r.UserID, c.Access.Service, rejected); err != nil {
-			return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not update Slack connection"}
-		}
-	case "slack_token_expired":
-		_, refreshErr := connections.RefreshRejected(ctx, c.Access.Pool, c.Access.Key, r.UserID, c.Access.Service, rejected, c.Access.Refresher)
-		if releaseErr := attempts.release(ctx, run, node); releaseErr != nil {
-			return nil, releaseErr
-		}
-		if errors.Is(refreshErr, connections.ErrReconnectRequired) || errors.Is(refreshErr, connections.ErrConnectionNotFound) {
-			return nil, &engine.NodeError{Code: "reconnect_required", Message: "Reconnect Slack", Permanent: true}
-		}
-		if refreshErr != nil {
-			return nil, &engine.NodeError{Code: oauthflow.CodeAccessRefreshFailed, Message: "Could not renew Slack access"}
-		}
-		return nil, &engine.NodeError{Code: oauthflow.CodeAccessRenewed, Message: "Slack access renewed; retry the request"}
-	}
-	return output, err
+	return nil, handleGrant(ctx, c.Access, r.UserID, api.transport.rejectedToken(), failure)
 }
 
 type reactionAttempts interface {
@@ -82,29 +64,20 @@ func sendReaction(ctx context.Context, attempts reactionAttempts, client message
 		return nil, attempts.rateLimited(ctx, run, node, rate.RetryAfter)
 	}
 	var failure *engine.NodeError
-	if errors.As(err, &failure) && (failure.Code == oauthflow.CodeAccessRenewed ||
-		failure.Code == oauthflow.CodeAccessRefreshFailed || failure.Code == oauthflow.CodeAccessUnavailable) {
-		if dbErr := attempts.release(ctx, run, node); dbErr != nil {
-			return nil, dbErr
-		}
-		return nil, failure
-	}
-	var slackErr slackapi.SlackErrorResponse
-	if errors.As(err, &slackErr) {
-		switch slackErr.Err {
-		case "token_expired":
-			return nil, &engine.NodeError{Code: "slack_token_expired", Message: "Slack access expired"}
-		case "invalid_auth", "token_revoked", "account_inactive":
-			return nil, &engine.NodeError{Code: "reconnect_required", Message: "Reconnect Slack", Permanent: true}
-		case "channel_not_found", "not_in_channel", "is_archived":
-			return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Slack channel is unavailable or inaccessible", Permanent: true}
-		case "missing_scope", "no_permission", "restricted_action":
-			return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Slack permission is missing", Permanent: true}
+	if errors.As(err, &failure) {
+		switch failure.Code {
+		case "reconnect_required":
+			// A refused HTTP request can invalidate the grant in the
+			// authorized transport before the SDK gets a Slack response.
+			return nil, failure
+		case oauthflow.CodeAccessRenewed, oauthflow.CodeAccessRefreshFailed, oauthflow.CodeAccessUnavailable:
+			if dbErr := attempts.release(ctx, run, node); dbErr != nil {
+				return nil, dbErr
+			}
+			return nil, failure
 		}
 	}
-	// Network errors, unrecognized provider errors, and malformed receipts may
-	// follow an accepted write. Keep the reservation to prevent a duplicate.
-	return nil, uncertainMessage()
+	return nil, writeFailure(err)
 }
 
 type messagePoster interface {
@@ -131,7 +104,7 @@ func postMessage(ctx context.Context, client messagePoster, channel, message str
 		return nil, err
 	}
 	if actualChannel == "" || timestamp == "" {
-		return nil, &engine.NodeError{Code: "message_outcome_unknown", Message: "Check the Slack channel before repeating this message", Permanent: true}
+		return nil, uncertainMessage()
 	}
 	return map[string]any{"channel": actualChannel, "message_id": timestamp}, nil
 }

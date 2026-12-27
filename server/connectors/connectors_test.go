@@ -7,6 +7,7 @@ import (
 
 	"github.com/eliottraguin/area/server/connectors"
 	"github.com/eliottraguin/area/server/internal/engine"
+	"github.com/eliottraguin/area/server/internal/hooks"
 )
 
 func TestOAuthProviders(t *testing.T) {
@@ -80,4 +81,27 @@ func TestWorkflowRegistration(t *testing.T) {
 	values["AREA_GITHUB_CLIENT_SECRET"] = "secret"
 	values["AREA_GITHUB_REDIRECT_URL"] = "http://localhost/callback"
 	check(true)
+}
+
+func TestSlackWorkflowRegistration(t *testing.T) {
+	values := map[string]string{
+		"AREA_OAUTH_STATE_KEY":     base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_OAUTH_TOKEN_KEY":     base64.StdEncoding.EncodeToString(make([]byte, 32)),
+		"AREA_OAUTH_RETURN_URL":    "http://localhost/services",
+		"AREA_SLACK_CLIENT_SECRET": "test-secret",
+		"AREA_SLACK_REDIRECT_URL":  "http://localhost/api/oauth/slack/callback",
+	}
+	for _, enabled := range []bool{false, true} {
+		if enabled {
+			values["AREA_SLACK_CLIENT_ID"] = "client"
+		}
+		cfg, err := connectors.WorkflowConfig(nil, func(k string) string { return values[k] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		poll := cfg.Pollers[hooks.Source{Service: "slack", Capability: "message.posted"}]
+		if (poll != nil) != enabled || (cfg.Connector.(engine.Connectors)["slack"] != nil) != enabled {
+			t.Fatal("Slack trigger and reaction must follow OAuth configuration")
+		}
+	}
 }
