@@ -156,7 +156,7 @@ a channel ID and message, posts as the connected Slack user, and returns
 `channel` and `message_id`. The user must have access to the channel. The
 message must be nonempty and contain at most 4,000 Unicode characters.
 
-Slack `message.posted` reads new posts from one public or private channel.
+[Slack `message.posted`](slack-messages.md) reads new posts from one public or private channel.
 Use a channel ID such as `C0123456789` and grant
 [Slack history access](development.md#slack-consent-on-the-web). The worker
 publishes `channel`, `message_id`, `user` and `text`. A Slack timestamp identifies
