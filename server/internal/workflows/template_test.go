@@ -53,3 +53,42 @@ func TestDetachLeavesOutAccountValues(t *testing.T) {
 		t.Errorf("services = %v", got)
 	}
 }
+
+func TestSlackMessageTrigger(t *testing.T) {
+	services, err := connectors.Catalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := workflows.Definition{
+		Name: "Acknowledge a report",
+		Trigger: workflows.Node{ID: "report", Service: "slack", Capability: "message.posted",
+			Parameters: map[string]any{"channel": "C123"}},
+		Reactions: []workflows.Node{{ID: "ack", Service: "slack", Capability: "message.post",
+			Parameters: map[string]any{"channel": "{{ report.channel }}", "message": "{{ report.user }} {{ report.message_id }} {{ report.text }}"}}},
+	}
+	if problems := workflows.Validate(def, services); len(problems) > 0 {
+		t.Fatal(problems)
+	}
+	template, slots := templates(t).Detach(def)
+	if len(slots) != 1 || slots[0] != (workflows.Slot{NodeID: "report", Name: "channel"}) ||
+		len(template.Trigger.Parameters) != 0 || template.Reactions[0].Parameters["channel"] != "{{ report.channel }}" {
+		t.Fatal("only the owner's channel ID should be detached")
+	}
+	for _, tc := range []struct {
+		channel any
+		code    string
+	}{
+		{nil, workflows.CodeRequired},
+		{" ", workflows.CodeRequired},
+		{123, workflows.CodeInvalidType},
+		{"#general", workflows.CodeInvalidFormat},
+		{"D123", workflows.CodeInvalidFormat},
+		{"{{ ack.channel }}", workflows.CodeForwardReference},
+	} {
+		def.Trigger.Parameters["channel"] = tc.channel
+		problems := workflows.Validate(def, services)
+		if len(problems) != 1 || problems[0].Field != "channel" || problems[0].Code != tc.code {
+			t.Errorf("channel %v: got %v, want %s", tc.channel, problems, tc.code)
+		}
+	}
+}

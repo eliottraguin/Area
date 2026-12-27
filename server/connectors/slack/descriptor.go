@@ -3,25 +3,31 @@ package slack
 
 import "github.com/eliottraguin/area/server/internal/catalog"
 
+const messagePosted = "message.posted"
+
 // Descriptor declares what the connector offers to workflows.
 func Descriptor() catalog.Service {
-	channel := catalog.Parameter{Name: "channel", Type: catalog.String, Required: true, AccountBound: true}
+	channel := catalog.Parameter{
+		Name: "channel", Type: catalog.String, Required: true, AccountBound: true,
+		Description: "Slack channel ID starting with C or G",
+	}
+	source := channel
+	source.Pattern = channelID
 	return catalog.Service{
 		ID:          "slack",
 		Name:        "Slack",
 		Description: "Messages in a Slack workspace",
-		// TODO: Actions are not yet implemented. They will be used to trigger workflows when a message is posted in a channel.
-		// Actions: []catalog.Capability{{
-		// 	ID:          "message.posted",
-		// 	Description: "A message was posted in a channel",
-		// 	Parameters:  []catalog.Parameter{channel},
-		// 	Outputs: map[string]catalog.ValueType{
-		// 		"message_id": catalog.String,
-		// 		"channel":    catalog.String,
-		// 		"user":       catalog.String,
-		// 		"text":       catalog.String,
-		// 	},
-		// }},
+		Actions: []catalog.Capability{{
+			ID:          messagePosted,
+			Description: "A message was posted in a channel",
+			Parameters:  []catalog.Parameter{source},
+			Outputs: map[string]catalog.ValueType{
+				"message_id": catalog.String,
+				"channel":    catalog.String,
+				"user":       catalog.String,
+				"text":       catalog.String,
+			},
+		}},
 		Reactions: []catalog.Capability{{
 			ID:          "message.post",
 			Description: "Post a message",

@@ -113,30 +113,33 @@ func TestServerAnswersLikeTheFixtures(t *testing.T) {
 }
 
 // The partial OpenAPI example and the complete client fixture must agree
-// on the trigger and both Gmail reactions.
-func TestGmailCatalogueExample(t *testing.T) {
+// on the message triggers and reactions.
+func TestMessageCatalogueExamples(t *testing.T) {
 	doc, _ := loadRouter(t)
 	response := declaredResponse(doc, "listServices", http.StatusOK)
 	example, err := json.Marshal(response.Content.Get("application/json").Example)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gmail := func(data []byte) api.Service {
+	lookup := func(data []byte, id string) api.Service {
 		t.Helper()
 		var catalogue api.ServiceCatalogue
 		if err := json.Unmarshal(data, &catalogue); err != nil {
 			t.Fatal(err)
 		}
 		for _, service := range catalogue.Services {
-			if service.Id == "gmail" {
+			if service.Id == id {
 				return service
 			}
 		}
-		t.Fatal("missing Gmail service")
+		t.Fatalf("missing %s service", id)
 		return api.Service{}
 	}
-	if !reflect.DeepEqual(gmail(example), gmail(readFixture(t, "listServices/200.json"))) {
-		t.Fatal("the documented Gmail catalogue differs from the client fixture")
+	fixture := readFixture(t, "listServices/200.json")
+	for _, id := range []string{"gmail", "slack"} {
+		if !reflect.DeepEqual(lookup(example, id), lookup(fixture, id)) {
+			t.Errorf("the documented %s catalogue differs from the client fixture", id)
+		}
 	}
 }
 

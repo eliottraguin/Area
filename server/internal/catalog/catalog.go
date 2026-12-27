@@ -49,6 +49,9 @@ type Parameter struct {
 	// AccountBound marks a value that names something of the owner's
 	// account, such as a repository: an exported workflow leaves it out.
 	AccountBound bool
+	// Pattern checks a literal string before saving. The connector must
+	// still validate the resolved value at execution time.
+	Pattern *regexp.Regexp
 }
 
 // Parameter names and output keys are written in {{ node.key }} references,

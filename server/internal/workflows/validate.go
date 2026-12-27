@@ -217,6 +217,10 @@ func (v *validator) checkValue(s step, p catalog.Parameter, value any) {
 			v.add(CodeInvalidType, s.ID, p.Name, "")
 			return
 		}
+		if p.Pattern != nil && !strings.Contains(text, "{{") && !strings.Contains(text, "}}") && !p.Pattern.MatchString(text) {
+			v.add(CodeInvalidFormat, s.ID, p.Name, "")
+			return
+		}
 		v.checkReferences(s.ID, s.order, s.branch, p.Name, text)
 		return
 	}
