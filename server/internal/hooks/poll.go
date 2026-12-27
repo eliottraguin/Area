@@ -31,6 +31,12 @@ type Page struct {
 	More        bool
 }
 
+// PollDeferred postpones a read without advancing the cursor or recording
+// a failed workflow. River reschedules the same unique job.
+type PollDeferred struct{ Delay time.Duration }
+
+func (*PollDeferred) Error() string { return "trigger poll deferred" }
+
 type Poller func(context.Context, PollRequest) (Page, error)
 type Pollers map[Source]Poller
 

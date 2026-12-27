@@ -84,6 +84,10 @@ func (w *scanWorker) Work(ctx context.Context, _ *river.Job[scanArgs]) error {
 func (w *pollWorker) Work(ctx context.Context, job *river.Job[pollArgs]) error {
 	more, err := w.events.Poll(ctx, job.Args.WorkflowID, w.pollers)
 	if err != nil {
+		var deferred *hooks.PollDeferred
+		if errors.As(err, &deferred) {
+			return river.JobSnooze(deferred.Delay)
+		}
 		var failure *engine.NodeError
 		if errors.As(err, &failure) {
 			if failure.RetryAfter > 0 {

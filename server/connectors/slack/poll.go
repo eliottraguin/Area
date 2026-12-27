@@ -23,6 +23,7 @@ type channelSource struct{ access oauthflow.Access }
 // committed, then resume above the newest timestamp seen during the scan.
 // All bounds use integer microseconds. A float can round two IDs together.
 type historyCursor struct {
+	Limit  int    `json:"limit,omitempty"`
 	After  int64  `json:"after"`
 	Before int64  `json:"before,omitempty"`
 	Newest int64  `json:"newest,omitempty"`
@@ -42,30 +43,49 @@ func (s channelSource) poll(ctx context.Context, req hooks.PollRequest) (hooks.P
 	if err != nil {
 		return hooks.Page{}, err
 	}
-	// Unlisted Slack apps may only request 15 messages at a time.
+	limit := pos.Limit
+	if limit == 0 {
+		limit = 15
+	}
 	params := &slackapi.GetConversationHistoryParameters{
-		ChannelID: channel, Limit: 15, Oldest: slackTime(pos.After), Latest: slackTime(pos.Before), Cursor: pos.Page,
+		ChannelID: channel, Limit: limit, Oldest: slackTime(pos.After), Latest: slackTime(pos.Before), Cursor: pos.Page,
 	}
-	for attempt := 0; ; attempt++ {
-		result, err := api.GetConversationHistoryContext(ctx, params)
-		if err == nil {
-			return pos.consume(req.Tenant, channel, result)
-		}
-		var refusal slackapi.SlackErrorResponse
-		if pos.Page != "" && errors.As(err, &refusal) && refusal.Err == "invalid_cursor" {
-			// Only empty pages need an opaque cursor. Restart at the last
-			// timestamp boundary if Slack expired it while AREA was offline.
-			pos.Page = ""
-			return pos.page(nil, true)
-		}
-		// A renewed credential is immediately usable for a read. Retry the
-		// same page once without recording a failed run for normal rotation.
-		err = s.readError(ctx, req.Owner, api.transport.rejectedToken(), err)
-		var failure *engine.NodeError
-		if attempt != 0 || !errors.As(err, &failure) || failure.Code != oauthflow.CodeAccessRenewed {
-			return hooks.Page{}, err
-		}
+
+	if err := s.reserveHistory(ctx, req.Tenant); err != nil {
+		return hooks.Page{}, err
 	}
+	result, err := api.GetConversationHistoryContext(ctx, params)
+	if err == nil {
+		return pos.consume(req.Tenant, channel, result)
+	}
+	// Commit only the smaller page size. Preserve the exact scan
+	// bounds across the quota wait, including a worker restart.
+	if errors.Is(err, errResponseTooLarge) && limit > 1 {
+		pos.Limit = limit / 2
+		pos.Page = ""
+		return pos.page(nil, true)
+	}
+	var refusal slackapi.SlackErrorResponse
+	if pos.Page != "" && errors.As(err, &refusal) && refusal.Err == "invalid_cursor" {
+		// Only empty pages need an opaque cursor. Restart at the last
+		// timestamp boundary if Slack expired it while AREA was offline.
+		pos.Page = ""
+		return pos.page(nil, true)
+	}
+	// Even a rejected request consumes a slot. Retry the same page
+	// through River after renewal without a false failed run.
+	err = s.readError(ctx, req.Owner, api.transport.rejectedToken(), err)
+	var failure *engine.NodeError
+	if !errors.As(err, &failure) {
+		return hooks.Page{}, err
+	}
+	if failure.Code == "rate_limited" {
+		return hooks.Page{}, s.deferHistory(ctx, req.Tenant, failure.RetryAfter)
+	}
+	if failure.Code == oauthflow.CodeAccessRenewed {
+		return hooks.Page{}, &hooks.PollDeferred{Delay: time.Minute}
+	}
+	return hooks.Page{}, err
 }
 
 func readCursor(req hooks.PollRequest) (historyCursor, error) {
@@ -78,7 +98,7 @@ func readCursor(req hooks.PollRequest) (historyCursor, error) {
 		return historyCursor{After: start}, nil
 	}
 	var pos historyCursor
-	if json.Unmarshal([]byte(req.Cursor), &pos) != nil || pos.After < start || pos.After > maxSlackMicros ||
+	if json.Unmarshal([]byte(req.Cursor), &pos) != nil || pos.Limit < 0 || pos.Limit > 15 || pos.After < start || pos.After > maxSlackMicros ||
 		pos.Newest > maxSlackMicros || strings.TrimSpace(pos.Page) != pos.Page ||
 		(pos.Before == 0 && pos.Newest != 0) || (pos.Before != 0 && (pos.Before <= pos.After || pos.Newest < pos.Before)) {
 		return historyCursor{}, invalidPage()
