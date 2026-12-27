@@ -46,6 +46,7 @@ func TestTransportRemovesEmptySDKToken(t *testing.T) {
 	}{
 		{"token=&channel=C123&text=hello", true},
 		{"token=unexpected&channel=C123&text=hello", false},
+		{"token=&token=unexpected&channel=C123&text=hello", false},
 	} {
 		req := httptest.NewRequest(http.MethodPost, "https://slack.com/api/chat.postMessage", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -59,5 +60,25 @@ func TestTransportRemovesEmptySDKToken(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("unexpected number of provider calls: %d", calls)
+	}
+}
+
+func TestHistoryFormErrors(t *testing.T) {
+	for _, body := range []io.ReadCloser{
+		nil, io.NopCloser(strings.NewReader("token=unexpected")),
+		io.NopCloser(strings.NewReader("channel=%ZZ")),
+		io.NopCloser(strings.NewReader(strings.Repeat("x", 1<<20+1))),
+	} {
+		req := httptest.NewRequest(http.MethodPost, "https://slack.com/api/conversations.history", nil)
+		req.Body = body
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if _, err := normalizeSlackForm(req); err == nil || strings.Contains(err.Error(), "unexpected") {
+			t.Fatal("invalid history form was accepted or leaked its contents")
+		}
+	}
+	response := &http.Response{}
+	normalizeRetryAfter(response)
+	if response.Header.Get("Retry-After") != "60" {
+		t.Fatal("no default delay when rate-limited without headers")
 	}
 }

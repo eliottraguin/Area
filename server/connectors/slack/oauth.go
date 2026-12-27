@@ -13,7 +13,7 @@ import (
 	"github.com/eliottraguin/area/server/internal/connections"
 )
 
-const userScopes = "chat:write"
+const userScopes = "chat:write,channels:history,groups:history"
 
 // oauthProvider requests a user grant, so messages are sent as the member who
 // authorized AREA.
@@ -43,9 +43,11 @@ func (p *oauthProvider) ExchangeCode(ctx context.Context, state, code string) (*
 	r, err := slackapi.GetOAuthV2ResponseContext(ctx, oauthflow.Client(ctx), p.Config.ClientID,
 		p.Config.ClientSecret, code, p.Config.RedirectURL, slackapi.OAuthOptionCodeVerifier(p.Verifier(state)))
 	if err != nil || r == nil || !r.Ok || r.Team.ID == "" || r.AuthedUser.ID == "" ||
-		r.AuthedUser.AccessToken == "" || r.AuthedUser.RefreshToken == "" || r.AuthedUser.ExpiresIn <= 0 ||
-		!hasUserScopes(r.AuthedUser.Scope) {
+		r.AuthedUser.AccessToken == "" || r.AuthedUser.RefreshToken == "" || r.AuthedUser.ExpiresIn <= 0 {
 		return nil, connections.ErrCodeExchange
+	}
+	if !hasUserScopes(r.AuthedUser.Scope) {
+		return nil, connections.ErrInsufficientScope
 	}
 	token := &oauth2.Token{AccessToken: r.AuthedUser.AccessToken, TokenType: "Bearer",
 		RefreshToken: r.AuthedUser.RefreshToken, Expiry: time.Now().Add(time.Duration(r.AuthedUser.ExpiresIn) * time.Second)}

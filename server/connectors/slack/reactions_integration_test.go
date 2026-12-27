@@ -3,6 +3,7 @@ package slack
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	slackapi "github.com/slack-go/slack"
 	"golang.org/x/oauth2"
 
 	"github.com/eliottraguin/area/server/connectors/internal/oauthflow"
@@ -61,6 +63,11 @@ func TestReactionUsesOwnersGrant(t *testing.T) {
 		}
 		if _, present := req.PostForm["token"]; present || req.PostForm.Get("channel") != "C123" || req.PostForm.Get("text") != "hello" {
 			t.Error("invalid request form")
+		}
+		var blocks slackapi.Blocks
+		if err := json.Unmarshal([]byte(req.PostForm.Get("blocks")), &blocks); err != nil || len(blocks.BlockSet) != 1 ||
+			!strings.HasPrefix(blocks.BlockSet[0].ID(), notificationPrefix) {
+			t.Error("missing notification marker on the delegated write")
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(responseBody)), Request: req}, nil
 	})}
