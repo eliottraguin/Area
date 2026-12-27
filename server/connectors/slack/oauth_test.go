@@ -50,10 +50,10 @@ func oauthContext(t *testing.T, response string, check func(*http.Request)) cont
 func TestUserOAuthExchange(t *testing.T) {
 	p := testOAuth(t)
 	authorization, err := url.Parse(p.AuthorizationURL("state"))
-	if err != nil || authorization.Query().Get("user_scope") != userScopes || authorization.Query().Get("scope") != "" {
+	if err != nil || authorization.Query().Get("user_scope") != "chat:write,channels:history,groups:history" || authorization.Query().Get("scope") != "" {
 		t.Fatalf("incorrect Slack authorization: %v", err)
 	}
-	response := `{"ok":true,"team":{"id":"T1"},"authed_user":{"id":"U1","scope":"chat:write","access_token":"user-token","refresh_token":"user-refresh","expires_in":43200}}`
+	response := `{"ok":true,"team":{"id":"T1"},"authed_user":{"id":"U1","scope":"groups:history, chat:write,channels:history","access_token":"user-token","refresh_token":"user-refresh","expires_in":43200}}`
 	ctx := oauthContext(t, response, func(req *http.Request) {
 		challenge := sha256.Sum256([]byte(req.Form.Get("code_verifier")))
 		if req.Form.Get("code") != "code" || authorization.Query().Get("code_challenge") != base64.RawURLEncoding.EncodeToString(challenge[:]) {
@@ -120,5 +120,28 @@ func TestRevokeToken(t *testing.T) {
 				t.Fatalf("revocation calls=%d, error=%v, want %v", calls, err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestUserOAuthRejectsPartialConsent(t *testing.T) {
+	p := testOAuth(t)
+	for _, scope := range []string{"", "chat:write", "channels:history,groups:history", "chat:write,channels:history", "chat:write,groups:history", "chat:write,groups:history,channels:history.extra"} {
+		response := `{"ok":true,"team":{"id":"T1"},"authed_user":{"id":"U1","scope":"` + scope + `","access_token":"access","refresh_token":"refresh","expires_in":43200}}`
+		ctx := oauthContext(t, response, func(*http.Request) {})
+		if token, err := p.ExchangeCode(ctx, "state", "code"); !errors.Is(err, connections.ErrInsufficientScope) || token != nil {
+			t.Errorf("scope %q: expected incomplete consent, got %v", scope, err)
+		}
+	}
+}
+
+func TestMissingSlackCredentials(t *testing.T) {
+	p := testOAuth(t)
+	for _, token := range []*oauth2.Token{nil, {}} {
+		if _, err := p.RefreshToken(t.Context(), token); !errors.Is(err, connections.ErrReconnectRequired) {
+			t.Fatalf("missing refresh token: %v", err)
+		}
+		if err := p.RevokeToken(t.Context(), token); !errors.Is(err, connections.ErrRevocationFailed) {
+			t.Fatalf("missing access token: %v", err)
+		}
 	}
 }

@@ -3,10 +3,13 @@ package slack
 import (
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 var errResponseTooLarge = errors.New("slack response too large")
@@ -20,7 +23,7 @@ type boundedTransport struct {
 }
 
 func (t *boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req, err := normalizeMessageForm(req)
+	req, err := normalizeSlackForm(req)
 	if err != nil {
 		return nil, err
 	}
@@ -29,15 +32,36 @@ func (t *boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		return nil, err
 	}
 	t.captureToken(response)
+	if response.StatusCode == http.StatusTooManyRequests {
+		normalizeRetryAfter(response)
+	}
 	response.Body = &boundedBody{ReadCloser: response.Body, remaining: 1 << 20}
 	return response, nil
 }
 
-func normalizeMessageForm(req *http.Request) (*http.Request, error) {
-	// slack-go builds chat.postMessage as a form and includes its client token.
+// slack-go multiplies the header by time.Second without checking for
+// overflow. Pass zero for invalid delays so reads and writes report the
+// same permanent error. Fall back to the polling interval if absent.
+func normalizeRetryAfter(res *http.Response) {
+	if res.Header == nil {
+		res.Header = make(http.Header)
+	}
+	raw := res.Header.Get("Retry-After")
+	if raw == "" {
+		res.Header.Set("Retry-After", "60")
+	} else if seconds, err := strconv.ParseUint(raw, 10, 64); err != nil || seconds > math.MaxInt64/uint64(time.Second) {
+		res.Header.Set("Retry-After", "0")
+	}
+}
+
+func normalizeSlackForm(req *http.Request) (*http.Request, error) {
+	// slack-go includes its client token in both message and history forms.
 	// AREA supplies the owner's token in the Authorization header instead, so
 	// remove the SDK's empty token field before handing the request to AREA.
-	if req.URL.Path != "/api/chat.postMessage" || !strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
+	if req.URL.Path != "/api/chat.postMessage" && req.URL.Path != "/api/conversations.history" {
+		return req, nil
+	}
+	if !strings.HasPrefix(req.Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
 		return req, nil
 	}
 	if req.Body == nil {
@@ -50,7 +74,7 @@ func normalizeMessageForm(req *http.Request) (*http.Request, error) {
 		return nil, errors.New("invalid slack request body")
 	}
 	values, err := url.ParseQuery(string(body))
-	if err != nil || values.Get("token") != "" {
+	if err != nil || len(values["token"]) > 1 || values.Get("token") != "" {
 		return nil, errors.New("invalid slack request token")
 	}
 	values.Del("token")

@@ -35,6 +35,9 @@ func TestPostMessageDoesNotRetryFailures(t *testing.T) {
 		failure  error
 	}{
 		{name: "slack denial", response: `{"ok":false,"error":"not_in_channel"}`},
+		{name: "missing timestamp", response: `{"ok":true,"channel":"C123"}`},
+		{name: "missing channel", response: `{"ok":true,"ts":"1730000000.000001"}`},
+		{name: "malformed receipt", response: `{`},
 		{name: "timeout", failure: context.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -85,5 +88,26 @@ func TestPostMessageUsesSlackClient(t *testing.T) {
 	out, err := postMessage(t.Context(), client, "C123", "Bug report")
 	if err != nil || calls != 1 || out["message_id"] != "123.456" || out["channel"] != "C123" {
 		t.Fatalf("post result: %v", err)
+	}
+}
+
+func TestNotificationBlocks(t *testing.T) {
+	for _, message := range []string{"hello", strings.Repeat("🐛", 3000), strings.Repeat("é", 4000)} {
+		var got strings.Builder
+		seen := map[string]bool{}
+		for _, block := range notificationBlocks(message) {
+			section := block.(*slackapi.SectionBlock)
+			if !strings.HasPrefix(block.ID(), notificationPrefix) || seen[block.ID()] {
+				t.Fatal("missing or repeated notification marker")
+			}
+			seen[block.ID()] = true
+			if len([]rune(section.Text.Text)) > 3000 || section.Text.Type != slackapi.MarkdownType {
+				t.Fatal("invalid section")
+			}
+			got.WriteString(section.Text.Text)
+		}
+		if got.String() != message {
+			t.Fatal("notification text changed")
+		}
 	}
 }

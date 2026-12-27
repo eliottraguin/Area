@@ -213,9 +213,9 @@ storing it. Do not treat them as one atomic transaction. Android callback
 handling is not implemented.
 
 Gmail requests `gmail.readonly` and `gmail.send` with offline access. GitHub
-requests `public_repo`. Slack requests the user scope `chat:write` and uses rotating
-user tokens. A Slack grant is identified by workspace and Slack user: AREA
-accounts connected to the same identity share the encrypted grant and its
+requests `public_repo`. Slack requests `chat:write`, `channels:history` and
+`groups:history` on rotating user tokens. The workspace and Slack user
+identify a grant. AREA accounts connected to the same identity share the encrypted grant and its
 refresh lock. Different Slack users or workspaces have separate grants. One
 AREA account can currently connect one Slack workspace at a time.
 
@@ -308,7 +308,12 @@ Connecting GitHub alone does not create issues.
 1. In the Slack app settings, add the callback configured in
    `AREA_SLACK_REDIRECT_URL`, for example
    `http://localhost:8000/api/oauth/slack/callback`. Enable PKCE and token
-   rotation, and add the user scope `chat:write`.
+   rotation. Under **User Token Scopes**, add `chat:write` to post,
+   `channels:history` to read public channels and `groups:history` to read
+   private channels the member can access. Reinstall the app after changing
+   scopes and reconnect existing posting-only grants. AREA requires all
+   three permissions on new consent. A partial grant leaves the previous
+   connection unchanged.
 2. Set `AREA_SLACK_CLIENT_ID`, `AREA_SLACK_CLIENT_SECRET` and
    `AREA_SLACK_REDIRECT_URL` in `.env`. Reuse the existing OAuth return URL
    and stable state and token encryption keys. Rebuild and start the API and

@@ -125,7 +125,8 @@ func messageParameters(parameters map[string]any) (string, string, error) {
 // postMessage sends one request; the caller must reserve the effect beforehand
 // and classify the outcome without blindly retrying a possibly accepted write.
 func postMessage(ctx context.Context, client messagePoster, channel, message string) (map[string]any, error) {
-	actualChannel, timestamp, err := client.PostMessageContext(ctx, channel, slackapi.MsgOptionText(message, false))
+	actualChannel, timestamp, err := client.PostMessageContext(ctx, channel,
+		slackapi.MsgOptionText(message, false), slackapi.MsgOptionBlocks(notificationBlocks(message)...))
 	if err != nil {
 		return nil, err
 	}
