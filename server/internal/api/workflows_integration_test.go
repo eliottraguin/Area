@@ -154,6 +154,22 @@ func TestWorkflowsHTTP(t *testing.T) {
 		}
 	})
 
+	t.Run("a Slack channel trigger needs a channel ID", func(t *testing.T) {
+		const body = `{"name":"acknowledge",
+		  "trigger":{"id":"report","service_id":"slack","capability_id":"message.posted","parameters":{"channel":"C123"}},
+		  "reactions":[{"id":"ack","service_id":"slack","capability_id":"message.post",
+		    "parameters":{"channel":"{{ report.channel }}","message":"Thanks {{ report.user }}"}}]}`
+		bad := strings.Replace(body, "C123", "#reports", 1)
+		rejected := decode(request(http.MethodPost, "/workflows", bad, ada, http.StatusUnprocessableEntity))
+		if got, _ := json.Marshal(rejected["errors"]); string(got) != `[{"code":"invalid_format","field":"channel","node_id":"report"}]` {
+			t.Fatalf("unexpected validation errors: %s", got)
+		}
+		created := decode(request(http.MethodPost, "/workflows", body, ada, http.StatusCreated))
+		if withoutIdentity(created) != canonical(body) {
+			t.Fatal("Slack trigger or reference changed")
+		}
+	})
+
 	t.Run("a linear chain keeps its order", func(t *testing.T) {
 		body := `{"name":"chain",
 		  "trigger":{"id":"issue","service_id":"github","capability_id":"issue.opened","parameters":{"repository":"area/area"}},
@@ -393,6 +409,14 @@ func TestWorkflowsHTTP(t *testing.T) {
 		enabled := decode(request(http.MethodPatch, path, `{"enabled":true}`, ada, http.StatusOK))
 		if enabled["enabled"] != true || enabled["trigger_availability"] != "waiting_worker" {
 			t.Fatal(enabled)
+		}
+		const unavailable = `{"name":"unavailable",
+		  "trigger":{"id":"report","service_id":"slack","capability_id":"message.posted","parameters":{"channel":"C123"}},
+		  "reactions":[{"id":"ack","service_id":"slack","capability_id":"message.post",
+		    "parameters":{"channel":"{{ report.channel }}","message":"Thanks"}}]}`
+		denied := decode(request(http.MethodPut, path, unavailable, ada, http.StatusUnprocessableEntity))
+		if got, _ := json.Marshal(denied["errors"]); string(got) != `[{"code":"trigger_unavailable","field":"capability_id","node_id":"report"}]` {
+			t.Fatalf("unexpected trigger validation errors: %s", got)
 		}
 		if _, err := pool.Exec(t.Context(), `INSERT INTO poll_worker_capabilities(worker_id,queues) VALUES (uuidv7(),$1)`, []string{source.Queue()}); err != nil {
 			t.Fatal(err)

@@ -163,6 +163,7 @@ export interface paths {
          *     the server, which then redirects to `return_url`. Read the consent
          *     result there and refresh the subscription list. Existing Gmail
          *     connections can renew consent to allow both reading and sending mail.
+         *     Reconnect Slack to grant channel history access to a posting-only connection.
          */
         put: operations["subscribeToService"];
         post?: never;
@@ -1078,12 +1079,15 @@ export interface components {
          *     `duplicate_id`, `empty_workflow`, `empty_branches`, `unknown_service`,
          *     `unknown_capability`, `wrong_capability_kind`, `unknown_parameter`,
          *     `unknown_field` (a property the contract does not describe, such as a
-         *     condition inside a branch), `invalid_type`, `invalid_operator`,
+         *     condition inside a branch), `invalid_type`, `invalid_format` (for example,
+         *     a Slack channel name instead of its ID), `invalid_operator`,
          *     `invalid_reference` (not `{{ node.output }}`), `unknown_reference` (no
          *     such node or output), `forward_reference` (the node runs later, or is
          *     the field's own node), `unreachable_output` (the node is on the other
-         *     branch) and `not_subscribed` (the user has not subscribed to the
-         *     service). An import also answers `invalid_template` (not a workflow
+         *     branch), `not_subscribed` (the user has not subscribed to the
+         *     service) and `trigger_unavailable` (the API cannot activate this
+         *     trigger when enabling or updating an enabled workflow).
+         *     An import also answers `invalid_template` (not a workflow
          *     template, or its services do not match its workflow),
          *     `unsupported_version` and `checksum_mismatch` (the file was altered).
          */
@@ -1496,6 +1500,54 @@ export interface operations {
                      *               "outputs": {
                      *                 "message_id": "string",
                      *                 "thread_id": "string"
+                     *               }
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "id": "slack",
+                     *           "name": "Slack",
+                     *           "description": "Messages in a Slack workspace",
+                     *           "actions": [
+                     *             {
+                     *               "id": "message.posted",
+                     *               "description": "A message was posted in a channel",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "channel",
+                     *                   "type": "string",
+                     *                   "required": true,
+                     *                   "description": "Slack channel ID starting with C or G"
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "channel": "string",
+                     *                 "message_id": "string",
+                     *                 "user": "string",
+                     *                 "text": "string"
+                     *               }
+                     *             }
+                     *           ],
+                     *           "reactions": [
+                     *             {
+                     *               "id": "message.post",
+                     *               "description": "Post a message",
+                     *               "parameters": [
+                     *                 {
+                     *                   "name": "channel",
+                     *                   "type": "string",
+                     *                   "required": true,
+                     *                   "description": "Slack channel ID starting with C or G"
+                     *                 },
+                     *                 {
+                     *                   "name": "message",
+                     *                   "type": "string",
+                     *                   "required": true
+                     *                 }
+                     *               ],
+                     *               "outputs": {
+                     *                 "channel": "string",
+                     *                 "message_id": "string"
                      *               }
                      *             }
                      *           ]

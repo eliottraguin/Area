@@ -147,7 +147,26 @@
       ]
     },
     {
-      "actions": [],
+      "actions": [
+        {
+          "description": "A message was posted in a channel",
+          "id": "message.posted",
+          "outputs": {
+            "channel": "string",
+            "message_id": "string",
+            "text": "string",
+            "user": "string"
+          },
+          "parameters": [
+            {
+              "description": "Slack channel ID starting with C or G",
+              "name": "channel",
+              "required": true,
+              "type": "string"
+            }
+          ]
+        }
+      ],
       "description": "Messages in a Slack workspace",
       "id": "slack",
       "name": "Slack",
@@ -161,6 +180,7 @@
           },
           "parameters": [
             {
+              "description": "Slack channel ID starting with C or G",
               "name": "channel",
               "required": true,
               "type": "string"

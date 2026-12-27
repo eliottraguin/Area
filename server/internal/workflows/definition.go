@@ -63,6 +63,7 @@ const (
 	CodeWrongCapabilityKind = "wrong_capability_kind"
 	CodeUnknownParameter    = "unknown_parameter"
 	CodeInvalidType         = "invalid_type"
+	CodeInvalidFormat       = "invalid_format"
 	CodeInvalidOperator     = "invalid_operator"
 	CodeInvalidReference    = "invalid_reference"
 	CodeUnknownReference    = "unknown_reference"

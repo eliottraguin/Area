@@ -382,3 +382,61 @@ test('replies to the triggering Gmail message with the GitHub issue link', async
     parameters: { message_id: '{{ trigger.message_id }}', body: 'Follow the issue {{ step1.url }}' },
   })
 })
+
+test('acknowledges a Slack message in the triggering channel', async () => {
+  const requests = renderEditor(() => Response.json({}, { status: 201 }))
+  await screen.findByLabelText('Name')
+  type('Name', 'Acknowledge Slack reports')
+  type('Trigger', 'slack/message.posted')
+  type('Channel', 'C123')
+  type('Reaction 1', 'slack/message.post')
+  const reply = within(screen.getByLabelText('Reaction 1').closest('fieldset')!)
+  fireEvent.click(reply.getByRole('button', { name: 'Insert Channel into Channel' }))
+  for (const field of ['Author', 'Message identifier', 'Text']) {
+    fireEvent.click(reply.getByRole('button', { name: `Insert ${field} into Message` }))
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('the list')
+  const sent = await requests[0].json()
+  expect(sent.trigger).toEqual({
+    id: 'trigger',
+    service_id: 'slack',
+    capability_id: 'message.posted',
+    parameters: { channel: 'C123' },
+  })
+  expect(sent.reactions[0].parameters).toEqual({
+    channel: '{{ trigger.channel }}',
+    message: '{{ trigger.user }} {{ trigger.message_id }} {{ trigger.text }}',
+  })
+})
+
+test('highlights only the invalid Slack trigger channel and keeps the reply', async () => {
+  renderEditor(() =>
+    Response.json(
+      {
+        title: 'Workflow validation failed',
+        status: 422,
+        errors: [{ code: 'invalid_format', field: 'channel', node_id: 'trigger' }],
+      },
+      { status: 422 },
+    ),
+  )
+  await screen.findByLabelText('Name')
+  type('Name', 'Report acknowledgements')
+  type('Trigger', 'slack/message.posted')
+  type('Channel', '#reports')
+  type('Reaction 1', 'slack/message.post')
+  const reply = within(screen.getByLabelText('Reaction 1').closest('fieldset')!)
+  fireEvent.click(reply.getByRole('button', { name: 'Insert Channel into Channel' }))
+  type('Message', 'Received')
+  fireEvent.click(screen.getByRole('button', { name: 'Save the workflow' }))
+
+  await screen.findByText('Check the format shown for this field.')
+  const [source, destination] = screen.getAllByLabelText<HTMLInputElement>('Channel')
+  expect(source.getAttribute('aria-invalid')).toBe('true')
+  expect(source.value).toBe('#reports')
+  expect(destination.getAttribute('aria-invalid')).not.toBe('true')
+  expect(destination.value).toBe('{Channel}')
+  expect(screen.getByLabelText<HTMLInputElement>('Message').value).toBe('Received')
+})

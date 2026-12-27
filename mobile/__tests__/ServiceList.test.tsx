@@ -32,6 +32,7 @@ test('lists the services and the identifiers of the catalogue', async () => {
     'github/issue.opened',
     'github/issue.create',
     'github/issue.comment',
+    'slack/message.posted',
     'slack/message.post',
   ]) {
     expect(screen.getByText(id)).toBeTruthy()
