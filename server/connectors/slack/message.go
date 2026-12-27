@@ -37,7 +37,9 @@ func (c Reactions) post(ctx context.Context, r engine.Reaction) (map[string]any,
 	if !errors.As(err, &failure) {
 		return output, err
 	}
-	if failure.Code == "slack_token_expired" {
+	// A refused Slack write is safe to retry if another worker has
+	// already replaced the rejected credential.
+	if failure.Code == "slack_token_expired" || (failure.Code == "reconnect_required" && api.transport.rejectedToken() != "") {
 		if err := attempts.release(ctx, run, node); err != nil {
 			return nil, err
 		}

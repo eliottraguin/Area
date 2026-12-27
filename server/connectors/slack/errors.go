@@ -43,6 +43,15 @@ func handleGrant(ctx context.Context, access oauthflow.Access, owner, rejected s
 		if err := connections.RejectToken(ctx, access.Pool, access.Key, owner, access.Service, rejected); err != nil {
 			return &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Could not update Slack connection"}
 		}
+		// A late rejection can refer to a token another worker has
+		// already replaced. Check the current grant after the guarded update.
+		current, err := connections.AccessToken(ctx, access.Pool, access.Key, owner, access.Service, access.Refresher)
+		if err == nil && current.AccessToken != rejected {
+			return &engine.NodeError{Code: oauthflow.CodeAccessRenewed, Message: "Slack access renewed. Retry the request"}
+		}
+		if err != nil && !errors.Is(err, connections.ErrReconnectRequired) && !errors.Is(err, connections.ErrConnectionNotFound) {
+			return &engine.NodeError{Code: oauthflow.CodeAccessUnavailable, Message: "Could not check Slack access"}
+		}
 	case "slack_token_expired":
 		_, err := connections.RefreshRejected(ctx, access.Pool, access.Key, owner, access.Service, rejected, access.Refresher)
 		if errors.Is(err, connections.ErrReconnectRequired) || errors.Is(err, connections.ErrConnectionNotFound) {
