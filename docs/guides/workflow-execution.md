@@ -156,6 +156,20 @@ a channel ID and message, posts as the connected Slack user, and returns
 `channel` and `message_id`. The user must have access to the channel. The
 message must be nonempty and contain at most 4,000 Unicode characters.
 
+Slack `message.posted` reads new posts from one public or private channel.
+Use a channel ID such as `C0123456789` and grant
+[Slack history access](development.md#slack-consent-on-the-web). The worker
+publishes `channel`, `message_id`, `user` and `text`. A Slack timestamp identifies
+the message within its channel. Deduplication also includes the workspace and
+workflow. AREA identifies its own posts by the Block Kit IDs attached when
+sending, so the connected member's manual posts still trigger the workflow.
+
+Migration 00028 coordinates Slack history reads in PostgreSQL. All workers
+share one request per minute per workspace for `conversations.history`.
+A longer Slack retry interval extends the wait. River reschedules deferred
+reads without creating failed runs. Oversized responses reduce the next
+page size while preserving the timestamp boundaries.
+
 Slack also reserves each write by run and node. An explicit rate-limit response
 releases the reservation and allows a retry within one hour of the first refusal.
 For a lost response or another uncertain outcome, the node fails with
