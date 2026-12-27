@@ -20,6 +20,7 @@ type Source struct {
 type PollRequest struct {
 	Parameters map[string]any
 	Owner      string
+	Tenant     string // Provider workspace of a shared grant, if any.
 	Since      time.Time
 	Cursor     string
 }
@@ -69,8 +70,9 @@ const activeTrigger = `
 	JOIN nodes n ON n.workflow_id=w.id AND n.kind='trigger'
 	JOIN users u ON u.id=w.user_id
 	JOIN connections c ON c.user_id=w.user_id AND c.service=n.service
+	LEFT JOIN shared_oauth_grants g ON g.id=c.shared_grant_id
 	WHERE w.enabled AND u.disabled_at IS NULL AND NOT c.reconnect_required
-	AND c.token_ciphertext IS NOT NULL`
+	AND (c.token_ciphertext IS NOT NULL OR NOT g.reconnect_required)`
 
 // Old backoff state does not apply after editing the trigger or renewing consent.
 const pollDue = ` AND NOT EXISTS (SELECT FROM hook_poll_backoff b WHERE b.workflow_id=w.id
@@ -89,9 +91,9 @@ func (s *Service) Poll(ctx context.Context, id string, pollers Pollers) (bool, e
 	var source Source
 	var version pollVersion
 	var key string
-	err := s.pool.QueryRow(ctx, `SELECT w.user_id, n.id, n.service, n.type,n.params,n.key,
+	err := s.pool.QueryRow(ctx, `SELECT w.user_id, n.id, n.service, n.type,n.params,n.key,COALESCE(g.tenant_id,''),
 		GREATEST(w.enabled_since,c.granted_at)`+activeTrigger+pollDue+` AND w.id=$1`, id).
-		Scan(&req.Owner, &version.node, &source.Service, &source.Capability, &req.Parameters, &key, &version.since)
+		Scan(&req.Owner, &version.node, &source.Service, &source.Capability, &req.Parameters, &key, &req.Tenant, &version.since)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && pollers[source] == nil) {
 		return false, nil
 	}
@@ -130,9 +132,17 @@ func (s *Service) Poll(ctx context.Context, id string, pollers Pollers) (bool, e
 }
 
 func (v pollVersion) check(ctx context.Context, tx pgx.Tx, id string) error {
-	var ok bool
-	err := tx.QueryRow(ctx, `SELECT true `+activeTrigger+` AND w.id=$1 AND n.id=$2
-		AND GREATEST(w.enabled_since,c.granted_at)=$3 FOR SHARE OF c,u`, id, v.node, v.since).Scan(&ok)
+	var grant *string
+	err := tx.QueryRow(ctx, `SELECT c.shared_grant_id::text `+activeTrigger+` AND w.id=$1 AND n.id=$2
+		AND GREATEST(w.enabled_since,c.granted_at)=$3 FOR SHARE OF c,u`, id, v.node, v.since).Scan(&grant)
+	// PostgreSQL cannot lock the nullable side of the outer join. Lock the
+	// grant after its connection, as refresh and disconnect do. Another
+	// owner may have revoked it while the provider request was in flight.
+	if err == nil && grant != nil {
+		var active bool
+		err = tx.QueryRow(ctx, `SELECT true FROM shared_oauth_grants
+			WHERE id=$1 AND NOT reconnect_required FOR SHARE`, *grant).Scan(&active)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrStaleCursor
 	}

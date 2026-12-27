@@ -92,13 +92,29 @@ func (s *Store) Replace(ctx context.Context, userID, id string, def Definition) 
 		if err != nil || len(problems) > 0 {
 			return problems, err
 		}
+		// A new source must not inherit another channel's cursor or import
+		// messages from before the edit. Preserve progress on reaction edits.
+		trigger := def.Trigger
+		if enabled {
+			if problems := s.checkTrigger(trigger); len(problems) > 0 {
+				return problems, nil
+			}
+		}
+		if trigger.Parameters == nil {
+			trigger.Parameters = map[string]any{}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE workflows SET name=$2, updated_at=clock_timestamp(),
+				enabled_since=CASE WHEN enabled AND NOT EXISTS (
+					SELECT FROM nodes WHERE workflow_id=$1 AND kind='trigger'
+						AND service=$3 AND type=$4 AND params=$5
+				) THEN clock_timestamp() ELSE enabled_since END
+			WHERE id=$1`, id, def.Name, trigger.Service, trigger.Capability, trigger.Parameters); err != nil {
+			return nil, fmt.Errorf("update workflow: %w", err)
+		}
 		// Deleting the nodes deletes their edges.
 		if _, err := tx.Exec(ctx, `DELETE FROM nodes WHERE workflow_id = $1`, id); err != nil {
 			return nil, fmt.Errorf("delete nodes: %w", err)
-		}
-		if _, err := tx.Exec(ctx,
-			`UPDATE workflows SET name = $2, updated_at = clock_timestamp() WHERE id = $1`, id, def.Name); err != nil {
-			return nil, fmt.Errorf("update workflow: %w", err)
 		}
 		saved = Workflow{ID: id, Enabled: enabled, Definition: def}
 		return nil, writeGraph(ctx, tx, id, def)

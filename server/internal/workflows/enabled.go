@@ -23,6 +23,13 @@ func LockEnabled(ctx context.Context, tx pgx.Tx, workflowID string) (bool, error
 	return enabled, nil
 }
 
+func (s *Store) checkTrigger(trigger Node) []Problem {
+	if s.pollers != nil && !s.pollers[PollerKey(trigger.Service, trigger.Capability)] {
+		return []Problem{{Code: CodeTriggerUnavailable, NodeID: trigger.ID, Field: "capability_id"}}
+	}
+	return nil
+}
+
 // SetEnabled checks ownership and subscriptions under the same lock used by
 // edits and event ingestion. Repeated requests preserve the polling boundary.
 func (s *Store) SetEnabled(ctx context.Context, userID, id string, enabled bool) (Workflow, []Problem, error) {
@@ -40,8 +47,8 @@ func (s *Store) SetEnabled(ctx context.Context, userID, id string, enabled bool)
 			return nil, err
 		}
 		if enabled {
-			if s.pollers != nil && !s.pollers[PollerKey(w.Trigger.Service, w.Trigger.Capability)] {
-				return []Problem{{Code: "trigger_unavailable", NodeID: w.Trigger.ID, Field: "capability_id"}}, nil
+			if problems := s.checkTrigger(w.Trigger); len(problems) > 0 {
+				return problems, nil
 			}
 			if problems, err := s.check(ctx, tx, userID, w.Definition); err != nil || len(problems) > 0 {
 				return problems, err
