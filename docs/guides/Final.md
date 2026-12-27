@@ -35,3 +35,13 @@ of workflows from returning to a repository it has already visited.
 
 The [GitHub issue workflow guide](github-issues.md) covers setup, limitations
 and the PostgreSQL-backed verification.
+
+## Slack channel workflows
+
+Issue #119 adds a background trigger for Slack channel messages. Workflows
+can use the channel, message ID, sender and text. AREA marks its own posts
+so an acknowledgement in the same channel cannot start another run.
+Reconnect existing Slack accounts to grant channel history access.
+
+The [Slack channel workflow guide](slack-messages.md) covers permissions,
+delivery, access errors and verification across worker restarts.

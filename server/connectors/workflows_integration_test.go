@@ -339,7 +339,7 @@ func testRuntime(t *testing.T, pool *pgxpool.Pool, key [32]byte) connectors.Runt
 		"AREA_OAUTH_STATE_KEY":  base64.StdEncoding.EncodeToString(make([]byte, 32)),
 		"AREA_OAUTH_RETURN_URL": "http://localhost/services",
 	}
-	for _, app := range []string{"AREA_GOOGLE", "AREA_GITHUB"} {
+	for _, app := range []string{"AREA_GOOGLE", "AREA_GITHUB", "AREA_SLACK"} {
 		config[app+"_CLIENT_ID"] = "client"
 		config[app+"_CLIENT_SECRET"] = "test-secret"
 		config[app+"_REDIRECT_URL"] = "http://localhost/callback"
