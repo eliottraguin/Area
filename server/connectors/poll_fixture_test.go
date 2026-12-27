@@ -64,7 +64,7 @@ func (f pollFixture) runUntil(t *testing.T, ctx context.Context, kind string, wa
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled)
+	done, cancel := jobs.Subscribe(river.EventKindJobCompleted, river.EventKindJobFailed, river.EventKindJobCancelled, river.EventKindJobSnoozed)
 	defer cancel()
 	if err := jobs.Start(ctx); err != nil {
 		t.Fatal(err)

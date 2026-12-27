@@ -73,8 +73,15 @@ while paging backwards and resumes above the newest observed timestamp
 when the scan completes. Each page commits the cursor, events, runs and
 jobs together. The workspace, channel and exact Slack timestamp identify
 one message per workflow across retries and restarts. Busy channels may take
-longer to catch up, especially for unlisted apps limited to one request per
-minute. Delivery order is not guaranteed.
+longer to catch up. Migration 00028 shares a single history read per minute
+across workers and workflows in each workspace, including for apps with a
+higher Slack allowance. A longer Retry-After extends the wait. River delays
+the job without recording a failed run. Delivery order is not guaranteed.
+
+When a history response exceeds 1 MiB, the next request uses 7, then 3,
+then 1 message with the same timestamp boundaries. A completed scan resets
+the limit to 15. A single oversized message still produces an error so AREA
+never silently skips it.
 
 The trigger accepts member posts including file shares, `/me` and replies
 broadcast to the channel. It skips bot posts, hidden and system events,
@@ -104,7 +111,6 @@ the [polling backoff](workflow-execution.md#delegated-workflows).
 | `insufficient_permissions` | Check channel and workspace restrictions with an administrator. |
 | `slack_missing_scope` | Add the history scopes, reinstall and reconnect. Existing posting access can still work. |
 | `reconnect_required` | Reconnect on Services. A rejected shared grant also appears as `reconnect_required` on `GET /subscriptions` for its other owners. |
-| `rate_limited` | The worker delays the next read using Slack's retry interval. |
 | `rate_limit_invalid` | Slack returned an invalid retry interval. AREA pauses polling before trying again. |
 | `access_refresh_failed` | AREA could not renew the token. Check Slack availability if retries keep failing. |
 | `slack_unavailable` or `invalid_slack_page` | The worker retries. Check Slack availability and whether the response exceeds the 1 MiB limit. |
@@ -131,7 +137,7 @@ and still creates only one run. Only provider HTTP is simulated.
 A separate test checks channel denial, missing
 scopes, revoked access, skipped reactions and subscription status.
 
-For a live check, run the local stack with an isolated worker, Bash, curl,
+For a live check, run the local Docker Compose stack with one worker, Bash, curl,
 jq and OpenSSL. Use a dedicated quiet channel and an AREA test account with
 Slack connected. From the repository root, replace the example channel IDs.
 
@@ -141,8 +147,11 @@ bash scripts/test-slack-messages.sh G0123456789 --denied
 ```
 
 The first command asks you to send a unique test message manually, then
-restart the worker after the acknowledgement. It checks the run count
-again after 75 seconds. Confirm exactly one acknowledgement in Slack.
+restart the worker after the acknowledgement. Run `docker compose restart worker`
+in another terminal. The script uses `docker compose exec` to query PostgreSQL
+for a new worker ID and a fresh cursor update covering the acknowledgement.
+It waits up to five minutes for this proof before checking the run count.
+Confirm exactly one acknowledgement in Slack.
 The second command needs a channel inaccessible to the connected member.
 It checks the failed trigger and skipped reaction. Both commands attempt
 to disable their workflow and close the test session on exit. The workflows,

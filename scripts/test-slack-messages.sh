@@ -28,6 +28,61 @@ api() {
     curl -fsS --max-time 15 -H @- -H 'Content-Type: application/json' "$base$1" "${@:2}"
 }
 
+# The live check runs on a dedicated local Compose stack. Read only the
+# worker identity and cursor progress, never tokens or message bodies.
+probe() {
+  docker compose exec -T db psql -XqAt -U postgres -d area -v ON_ERROR_STOP=1 "$@"
+}
+
+worker_snapshot() {
+  probe <<'SQL'
+SELECT min(worker_id::text), clock_timestamp()
+FROM poll_worker_capabilities
+WHERE beat_at > clock_timestamp() - interval '15 seconds'
+HAVING count(*) = 1;
+SQL
+}
+
+verify_restart() {
+  local previous current snapshot started ack progress deadline
+  ack=$(jq -er '.nodes[] | select(.node_id=="ack") | .outputs.message_id' <<<"$result")
+  snapshot=$(worker_snapshot)
+  previous=${snapshot%%|*}
+  if [[ -z $previous ]]; then
+    printf 'Expected one active polling worker before restart.\n' >&2
+    return 1
+  fi
+  read -rp 'Restart the isolated worker, then press Enter to verify a new read. ' _
+  deadline=$((SECONDS + 300))
+  current=
+  while (( SECONDS < deadline )); do
+    if [[ -z $current ]]; then
+      snapshot=$(worker_snapshot)
+      if [[ -n $snapshot && ${snapshot%%|*} != "$previous" ]]; then
+        current=${snapshot%%|*}
+        started=${snapshot#*|}
+      fi
+    fi
+    if [[ -n $current ]]; then
+      progress=$(probe -v worker="$current" -v workflow="$workflow" -v started="$started" -v ack="$ack" <<'SQL'
+SELECT EXISTS (
+  SELECT FROM hook_cursors c, poll_worker_capabilities w
+  WHERE w.worker_id=:'worker'::uuid AND w.beat_at > clock_timestamp() - interval '15 seconds'
+    AND c.workflow_id=:'workflow'::uuid AND c.updated_at > :'started'::timestamptz
+    AND (c.cursor::jsonb->>'after')::bigint >= (:'ack'::numeric * 1000000)
+);
+SQL
+)
+      if [[ $progress == t ]]; then
+        return 0
+      fi
+    fi
+    sleep 5
+  done
+  printf 'No verified Slack read through the acknowledgement by a restarted worker.\n' >&2
+  return 1
+}
+
 workflow=
 cleanup() {
   if [[ -n $workflow ]]; then
@@ -82,10 +137,9 @@ while (( SECONDS < deadline )); do
       ($post.message_id|length)>0 and $ack.channel==$channel and
       ($ack.message_id|length)>0 and $ack.message_id!=$post.message_id' <<<"$result" >/dev/null
     printf 'Run %s acknowledged the message.\n' "$id"
-    read -rp 'Restart the isolated worker, then press Enter to check for duplicates. ' _
-    sleep 75
+    verify_restart
     runs | jq -e --arg id "$id" '.next_cursor==null and [.runs[].id]==[$id]' >/dev/null
-    printf 'Exactly one run after the restart window. Check Slack for one acknowledgement.\n'
+    printf 'Exactly one run after a verified post-restart read. Check Slack for one acknowledgement.\n'
     exit 0
   fi
   sleep 5

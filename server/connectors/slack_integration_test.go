@@ -21,6 +21,7 @@ import (
 	"github.com/eliottraguin/area/server/internal/api"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
+	"github.com/eliottraguin/area/server/internal/hooks"
 	"github.com/eliottraguin/area/server/internal/platform/health"
 )
 
@@ -85,6 +86,15 @@ func (w slackWorkflow) latestRun(t *testing.T, count int) api.Run {
 	return run
 }
 
+// Simulate the next minute without sleeping in the River restart tests.
+func (w slackWorkflow) advanceHistorySlot(t *testing.T) {
+	t.Helper()
+	tag, err := w.pool.Exec(t.Context(), "UPDATE slack_history_quota SET next_read_at=now() WHERE workspace='T1'")
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("missing history quota", err)
+	}
+}
+
 func slackResponse(req *http.Request, body string) *http.Response {
 	return &http.Response{Request: req, StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body))}
 }
@@ -143,12 +153,14 @@ func testSlackDelivery(t *testing.T, sender string, loseReceipt bool) {
 		wantJob = river.EventKindJobCancelled
 	}
 	w.runUntil(t, ctx, "workflow_run", wantJob)
+	w.advanceHistorySlot(t)
 	w.runUntil(t, ctx, "poll_trigger", river.EventKindJobCompleted)
 
 	// A full replay reaches the unique constraint even without the cursor.
 	if _, err := w.pool.Exec(ctx, `DELETE FROM hook_cursors WHERE workflow_id=$1`, w.id); err != nil {
 		t.Fatal(err)
 	}
+	w.advanceHistorySlot(t)
 	if more, err := w.events.Poll(ctx, w.id, w.cfg.Pollers); err != nil || more {
 		t.Fatal(more, err)
 	}
@@ -191,6 +203,13 @@ func TestSlackTriggerAccessStatus(t *testing.T) {
 	if err != nil || before == "" {
 		t.Fatal("missing initial cursor", err)
 	}
+	var wait *hooks.PollDeferred
+	if err := poll(); !errors.As(err, &wait) || reads != 1 {
+		t.Fatal("quota did not defer the second read", err)
+	}
+	if after, err := w.events.Cursor(ctx, w.id); err != nil || after != before {
+		t.Fatal("deferred poll moved cursor")
+	}
 	for _, tc := range []struct {
 		reason, code string
 		count        int
@@ -201,6 +220,7 @@ func TestSlackTriggerAccessStatus(t *testing.T) {
 		{"missing_scope", "slack_missing_scope", 2, false},
 		{"token_revoked", "reconnect_required", 3, true},
 	} {
+		w.advanceHistorySlot(t)
 		body = fmt.Sprintf(`{"ok":false,"error":%q,"detail":"private-data"}`, tc.reason)
 		var failure *engine.NodeError
 		if err := poll(); !errors.As(err, &failure) || failure.Code != tc.code || !failure.Permanent {
@@ -228,5 +248,33 @@ func TestSlackTriggerAccessStatus(t *testing.T) {
 	}
 	if targets, err := w.events.PollTargets(ctx); err != nil || len(targets) != 0 {
 		t.Fatal("revoked grant still scheduled")
+	}
+}
+
+func TestSlackRateLimitDefersRiverJob(t *testing.T) {
+	w := newSlackWorkflow(t)
+	var reads atomic.Int32
+	client := &http.Client{Transport: roundTrip(func(req *http.Request) (*http.Response, error) {
+		reads.Add(1)
+		res := slackResponse(req, "")
+		res.StatusCode = http.StatusTooManyRequests
+		res.Header.Set("Retry-After", "125")
+		return res, nil
+	})}
+	ctx := context.WithValue(t.Context(), oauth2.HTTPClient, client)
+	w.runUntil(t, ctx, "poll_trigger", river.EventKindJobSnoozed)
+	var delayed bool
+	err := w.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM river_job WHERE kind='poll_trigger'
+     AND state='scheduled' AND scheduled_at>clock_timestamp()+interval '100 seconds')`).Scan(&delayed)
+	if err != nil || !delayed || reads.Load() != 1 {
+		t.Fatal("missing scheduled retry", err)
+	}
+	var list api.RunList
+	w.request(t, http.MethodGet, "/workflows/"+w.id+"/runs", "", http.StatusOK, &list)
+	if len(list.Runs) != 0 {
+		t.Fatal("quota created a failed run")
+	}
+	if cursor, err := w.events.Cursor(ctx, w.id); err != nil || cursor != "" {
+		t.Fatal("quota changed cursor", err)
 	}
 }
