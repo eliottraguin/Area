@@ -156,6 +156,10 @@ export const en = {
   },
   catalogue: {
     outputs: {
+      openai: { summary: 'Summary', draft: 'Draft' },
+      claude: { summary: 'Summary', draft: 'Draft' },
+      gemini: { summary: 'Summary', draft: 'Draft' },
+      ollama: { summary: 'Summary', draft: 'Draft' },
       gmail: {
         subject: 'Mail subject',
         body: 'Mail body',
@@ -178,11 +182,19 @@ export const en = {
       },
     },
     services: {
+      openai: 'Text generation with OpenAI',
+      claude: 'Text generation with Claude',
+      gemini: 'Text generation with Gemini',
+      ollama: 'Text generation with Ollama',
       gmail: 'Mails of a Gmail mailbox',
       github: 'Issues of a GitHub repository',
       slack: 'Messages in a Slack workspace',
     },
     capabilities: {
+      openai: { summarize: 'Summarize a text', draft_reply: 'Draft a reply' },
+      claude: { summarize: 'Summarize a text', draft_reply: 'Draft a reply' },
+      gemini: { summarize: 'Summarize a text', draft_reply: 'Draft a reply' },
+      ollama: { summarize: 'Summarize a text', draft_reply: 'Draft a reply' },
       gmail: {
         mail_response: 'Reply in the original Gmail conversation',
         mail_send: 'Send an email',
@@ -198,6 +210,7 @@ export const en = {
       },
     },
     parameters: {
+      text: { label: 'Text' },
       message_id: { label: 'Original mail identifier', hint: 'Use the mail identifier from the Gmail trigger.' },
       to: { label: 'Recipient' },
       subject: { label: 'Subject' },
