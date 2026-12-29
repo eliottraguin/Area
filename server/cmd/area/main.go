@@ -94,7 +94,7 @@ func httpAddr() string {
 }
 
 func runAPI(ctx context.Context, logger *slog.Logger) error {
-	catalogue, err := connectors.Catalogue()
+	catalogue, err := connectors.EnabledCatalogue(os.Getenv)
 	if err != nil {
 		return err
 	}
