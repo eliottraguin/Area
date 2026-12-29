@@ -15,7 +15,7 @@
   "dependencies": {
     "@area/api-client": "workspace:*",
     "@area/i18n": "workspace:*",
-    "@fontsource-variable/martian-mono": "^5.3.1",
+    "@fontsource-variable/martian-mono": "^6.0.0",
     "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
