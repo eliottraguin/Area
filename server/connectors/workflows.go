@@ -19,8 +19,15 @@ import (
 // OAuthConfig loads the same providers and encryption key in both roles.
 func OAuthConfig(getenv func(string) string) (map[string]connections.OAuthProvider, [32]byte, error) {
 	providers, err := OAuthProviders(getenv)
-	if err != nil || len(providers) == 0 {
-		return providers, [32]byte{}, err
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	models, err := ai.Enabled(getenv)
+	if err != nil {
+		return nil, [32]byte{}, err
+	}
+	if len(providers) == 0 && len(models) == 0 {
+		return providers, [32]byte{}, nil
 	}
 	raw, err := base64.StdEncoding.DecodeString(getenv("AREA_OAUTH_TOKEN_KEY"))
 	if err != nil || len(raw) != 32 {

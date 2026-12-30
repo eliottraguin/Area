@@ -2,6 +2,7 @@ package connectors_test
 
 import (
 	"context"
+	"encoding/base64"
 	"maps"
 	"testing"
 
@@ -11,8 +12,14 @@ import (
 	"github.com/eliottraguin/area/server/internal/workflows"
 )
 
+// environment has the grant encryption key every enabled provider needs.
 func environment(values map[string]string) func(string) string {
-	return func(key string) string { return values[key] }
+	return func(key string) string {
+		if value, set := values[key]; set || key != "AREA_OAUTH_TOKEN_KEY" {
+			return value
+		}
+		return base64.StdEncoding.EncodeToString(make([]byte, 32))
+	}
 }
 
 func TestEnabledCatalogue(t *testing.T) {
@@ -41,6 +48,7 @@ func TestEnabledCatalogue(t *testing.T) {
 	for _, bad := range []map[string]string{
 		{"AREA_AI_PROVIDERS": "mistral"},
 		{"AREA_AI_OFFLINE": "yes please"},
+		{"AREA_AI_PROVIDERS": "claude", "AREA_OAUTH_TOKEN_KEY": ""},
 	} {
 		if _, err := connectors.WorkflowConfig(nil, environment(bad)); err == nil {
 			t.Errorf("accepted %v", bad)

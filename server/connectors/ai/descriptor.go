@@ -10,11 +10,15 @@ import (
 	"github.com/eliottraguin/area/server/internal/catalog"
 )
 
-var providers = []struct{ id, name string }{
-	{"openai", "OpenAI"},
-	{"claude", "Claude"},
-	{"gemini", "Gemini"},
-	{"ollama", "Ollama"},
+var providers = []struct {
+	id, name   string
+	connection catalog.Connection
+}{
+	{"openai", "OpenAI", catalog.ConnectionAPIKey},
+	{"claude", "Claude", catalog.ConnectionAPIKey},
+	{"gemini", "Gemini", catalog.ConnectionAPIKey},
+	// The instance's own server: there is no account to connect.
+	{"ollama", "Ollama", catalog.ConnectionNone},
 }
 
 // tasks are the actions every provider offers. Each has one declared output.
@@ -49,12 +53,21 @@ func Enabled(getenv func(string) string) ([]catalog.Service, error) {
 	return services, nil
 }
 
+// Services lists every provider, enabled or not.
+func Services() []string {
+	ids := make([]string, 0, len(providers))
+	for _, p := range providers {
+		ids = append(ids, p.id)
+	}
+	return ids
+}
+
 func descriptor(id string) (catalog.Service, bool) {
 	for _, p := range providers {
 		if p.id != id {
 			continue
 		}
-		service := catalog.Service{ID: p.id, Name: p.name, Description: "Text generation with " + p.name}
+		service := catalog.Service{ID: p.id, Name: p.name, Description: "Text generation with " + p.name, Connection: p.connection}
 		for _, t := range tasks {
 			service.Reactions = append(service.Reactions, catalog.Capability{
 				ID:          t.id,

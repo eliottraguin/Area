@@ -35,7 +35,13 @@ func (s *Server) GetAbout(ctx context.Context, _ GetAboutRequestObject) (GetAbou
 func (s *Server) ListServices(context.Context, ListServicesRequestObject) (ListServicesResponseObject, error) {
 	services := make([]Service, 0, len(s.catalogue))
 	for _, service := range s.catalogue {
+		var connection *ServiceConnection
+		if service.Connection != "" {
+			value := ServiceConnection(service.Connection)
+			connection = &value
+		}
 		services = append(services, Service{
+			Connection:  connection,
 			Id:          service.ID,
 			Name:        service.Name,
 			Description: service.Description,
