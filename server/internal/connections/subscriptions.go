@@ -2,6 +2,7 @@ package connections
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"time"
@@ -78,6 +79,34 @@ func Disconnect(ctx context.Context, pool *pgxpool.Pool, key *[32]byte, userID, 
 		}
 		return nil
 	})
+}
+
+// StoreKey subscribes the session's user to a service that has no consent page.
+// The secret is encrypted as any grant; it has no expiry and is never refreshed.
+func StoreKey(ctx context.Context, pool *pgxpool.Pool, key [32]byte, sessionToken, service, secret string) error {
+	hash := sha256.Sum256([]byte(sessionToken))
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		var authorization Authorization
+		err := tx.QueryRow(ctx, `SELECT s.user_id::text, s.id::text FROM sessions s JOIN users u ON u.id = s.user_id
+			WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > clock_timestamp()
+			AND u.disabled_at IS NULL FOR SHARE OF s, u`, hash[:]).Scan(&authorization.UserID, &authorization.SessionID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrInvalidState
+		}
+		if err != nil {
+			return fmt.Errorf("load session: %w", err)
+		}
+		return storeToken(ctx, tx, key, authorization, service, &oauth2.Token{AccessToken: secret}, true)
+	})
+}
+
+// DeleteKey erases a subscription made with StoreKey. There is no grant to
+// revoke at the provider, and no key is needed to forget a secret.
+func DeleteKey(ctx context.Context, pool *pgxpool.Pool, userID, service string) error {
+	if _, err := pool.Exec(ctx, `DELETE FROM connections WHERE user_id = $1 AND service = $2`, userID, service); err != nil {
+		return fmt.Errorf("delete service connection: %w", err)
+	}
+	return nil
 }
 
 // ServiceStatus is the last known state of a stored service grant.
