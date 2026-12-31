@@ -44,6 +44,8 @@ type Runtime struct {
 	Pollers        hooks.Pollers
 	OAuthProviders map[string]connections.OAuthProvider
 	OAuthTokenKey  [32]byte
+	// ModelPreview gives what a model node would send, without sending it.
+	ModelPreview func(serviceID, capability, text string) (string, model.Request, bool)
 }
 
 // WorkflowConfig binds each connector to its own grants. Only the worker
@@ -82,7 +84,19 @@ func WorkflowConfig(pool *pgxpool.Pool, getenv func(string) string) (Runtime, er
 	return Runtime{
 		Config:  engine.Config{Services: services, Connector: reactions, Triggers: triggers},
 		Pollers: pollers, OAuthProviders: providers, OAuthTokenKey: key,
+		ModelPreview: modelPreview(reactions),
 	}, nil
+}
+
+func modelPreview(reactions engine.Connectors) func(string, string, string) (string, model.Request, bool) {
+	return func(serviceID, capability, text string) (string, model.Request, bool) {
+		connector, ok := reactions[serviceID].(ai.Reactions)
+		if !ok {
+			return "", model.Request{}, false
+		}
+		request, ok := ai.Request(capability, text)
+		return connector.Model, request, ok
+	}
 }
 
 // registerModels binds each enabled provider to its adapter, or to the offline

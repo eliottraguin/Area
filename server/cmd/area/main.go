@@ -131,6 +131,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		checker := health.NewChecker(checks...)
 		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).WithOIDC(oidc).
 			WithWorkflows(pool).WithWorkflowPollers(runtime.Pollers).
+			WithModelPreview(runtime.ModelPreview).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
 		server.WithKeyServices(connectors.KeyServices())
 		// Zero when nothing on this instance stores a grant.

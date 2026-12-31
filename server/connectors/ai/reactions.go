@@ -57,6 +57,16 @@ func (c Reactions) generate(ctx context.Context, userID string, request model.Re
 // be loaded first, often needs more than the default limit.
 func (Reactions) Timeout() time.Duration { return 2 * time.Minute }
 
+// Request is what a node sends to the model, false for an unknown action.
+func Request(capability, text string) (model.Request, bool) {
+	for _, t := range tasks {
+		if t.id == capability {
+			return model.Request{Task: t.id, Instructions: t.instructions, Input: text}, true
+		}
+	}
+	return model.Request{}, false
+}
+
 // React implements engine.Connector.
 func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any, error) {
 	for _, t := range tasks {
@@ -67,7 +77,7 @@ func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any
 		if strings.TrimSpace(text) == "" {
 			return nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Expected a non-empty text", Permanent: true}
 		}
-		request := model.Request{Task: t.id, Instructions: t.instructions, Input: text}
+		request, _ := Request(t.id, text)
 		if c.Key != nil {
 			key, err := c.Key(ctx, r.UserID)
 			if errors.Is(err, connections.ErrConnectionNotFound) || errors.Is(err, connections.ErrReconnectRequired) {

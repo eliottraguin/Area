@@ -100,6 +100,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/services/{service_id}/reactions/{capability_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+                /** @description Identifier of a REAction of this service */
+                capability_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show what a model REAction would send, without sending it
+         * @description Only for the enabled model services. Nothing is called, stored or
+         *     counted, and no API key is involved. `text` is used as written:
+         *     references to other nodes are not expanded.
+         */
+        post: operations["previewReaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/oauth/{service_id}/callback": {
         parameters: {
             query?: never;
@@ -773,6 +800,16 @@ export interface components {
             right: string;
             then: components["schemas"]["Node"][];
             else: components["schemas"]["Node"][];
+        };
+        PreviewRequest: {
+            text: string;
+        };
+        ModelRequestPreview: {
+            /** @description The model the administrator chose, `offline` without one */
+            model: string;
+            /** @description Fixed by the server, sent apart from the input */
+            instructions: string;
+            input: string;
         };
         SubscriptionList: {
             subscriptions: components["schemas"]["Subscription"][];
@@ -1483,6 +1520,50 @@ export interface operations {
                 };
             };
             default: components["responses"]["Problem"];
+        };
+    };
+    previewReaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifier of a service, as listed by `GET /services` */
+                service_id: components["parameters"]["ServiceId"];
+                /** @description Identifier of a REAction of this service */
+                capability_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "text": "The sign-in button does nothing on Firefox."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description What the provider would receive */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "model": "claude-opus-5-6",
+                     *       "instructions": "Summarize the bug report for a support team in a few sentences.",
+                     *       "input": "The sign-in button does nothing on Firefox."
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ModelRequestPreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     completeServiceAuthorization: {

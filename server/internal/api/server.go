@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/eliottraguin/area/server/internal/ai"
 	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
@@ -39,6 +40,17 @@ type Server struct {
 	workflowPollers   hooks.Pollers
 	workflowPool      *pgxpool.Pool
 	keyServices       []string
+	modelPreview      ModelPreview
+}
+
+// ModelPreview gives the model and the request of a model node, false for
+// anything else.
+type ModelPreview func(serviceID, capability, text string) (string, ai.Request, bool)
+
+// WithModelPreview enables previewing the model actions.
+func (s *Server) WithModelPreview(preview ModelPreview) *Server {
+	s.modelPreview = preview
+	return s
 }
 
 // WithKeyServices names the services connected without consent, including the
