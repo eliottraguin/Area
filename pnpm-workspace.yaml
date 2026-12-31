@@ -19,3 +19,9 @@ peerDependencyRules:
 # Jest still pulls in parse5 7 through jsdom 26 (GHSA-wp8c-jm64-5g84).
 overrides:
   "parse5@>=7.0.0 <8.1.1": "8.1.1"
+# Advisories in ws and js-yaml, pulled in by Expo, React Native, Jest and
+# Redocly. Remove each line once those resolve a patched version themselves.
+  "ws@>=7.0.0 <7.5.16": "7.5.16"
+  "ws@>=8.0.0 <8.23.4": "8.23.4"
+  "js-yaml@>=3.0.0 <3.15.3": "3.15.3"
+  "js-yaml@>=4.0.0 <4.3.3": "4.3.3"
