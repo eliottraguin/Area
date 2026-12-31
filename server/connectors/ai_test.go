@@ -123,13 +123,25 @@ func TestOfflineAIWorkflowIsRepeatable(t *testing.T) {
 	}
 }
 
-// Without offline mode no adapter exists yet: nothing may pretend to answer.
-func TestAIWithoutAdapterIsUnavailable(t *testing.T) {
-	cfg, err := connectors.WorkflowConfig(nil, environment(map[string]string{"AREA_AI_PROVIDERS": "ollama"}))
+func TestAIProviderConfiguration(t *testing.T) {
+	for _, values := range []map[string]string{
+		{"AREA_AI_PROVIDERS": "openai"},
+		{"AREA_AI_PROVIDERS": "gemini"},
+		{"AREA_AI_PROVIDERS": "ollama", "AREA_AI_OLLAMA_MODEL": "m"},
+		{"AREA_AI_PROVIDERS": "ollama", "AREA_AI_OLLAMA_URL": "http://ollama:11434"},
+		{"AREA_AI_PROVIDERS": "ollama", "AREA_AI_OLLAMA_MODEL": "m", "AREA_AI_OLLAMA_URL": "ollama:11434"},
+	} {
+		if _, err := connectors.WorkflowConfig(nil, environment(values)); err == nil {
+			t.Errorf("%v was accepted", values)
+		}
+	}
+	cfg, err := connectors.WorkflowConfig(nil, environment(map[string]string{
+		"AREA_AI_PROVIDERS": "ollama", "AREA_AI_OLLAMA_MODEL": "m", "AREA_AI_OLLAMA_URL": "http://ollama:11434",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Connector.(engine.Connectors)["ollama"] != nil {
-		t.Fatal("a provider without adapter was registered")
+	if cfg.Connector.(engine.Connectors)["ollama"] == nil {
+		t.Fatal("ollama has no adapter")
 	}
 }
