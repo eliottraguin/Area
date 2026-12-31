@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/eliottraguin/area/server/connectors/ai"
+	model "github.com/eliottraguin/area/server/internal/ai"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
@@ -35,7 +39,7 @@ type Runtime struct {
 // WorkflowConfig binds each connector to its own grants. Only the worker
 // resolves the owner's credentials, after loading a job's run ID.
 func WorkflowConfig(pool *pgxpool.Pool, getenv func(string) string) (Runtime, error) {
-	services, err := Catalogue()
+	services, err := EnabledCatalogue(getenv)
 	if err != nil {
 		return Runtime{}, err
 	}
@@ -62,8 +66,35 @@ func WorkflowConfig(pool *pgxpool.Pool, getenv func(string) string) (Runtime, er
 			triggers[id] = workflow.Trigger
 		}
 	}
+	if err := registerModels(reactions, getenv); err != nil {
+		return Runtime{}, err
+	}
 	return Runtime{
 		Config:  engine.Config{Services: services, Connector: reactions, Triggers: triggers},
 		Pollers: pollers, OAuthProviders: providers, OAuthTokenKey: key,
 	}, nil
+}
+
+// registerModels answers every enabled provider offline when AREA_AI_OFFLINE is
+// set. Provider adapters are not written yet: without it, a model node fails.
+func registerModels(reactions engine.Connectors, getenv func(string) string) error {
+	raw := getenv("AREA_AI_OFFLINE")
+	if raw == "" {
+		return nil
+	}
+	offline, err := strconv.ParseBool(raw)
+	if err != nil {
+		return fmt.Errorf("AREA_AI_OFFLINE: expected true or false, got %q", raw)
+	}
+	if !offline {
+		return nil
+	}
+	models, err := ai.Enabled(getenv)
+	if err != nil {
+		return err
+	}
+	for _, service := range models {
+		reactions[service.ID] = ai.Reactions{Provider: model.Deterministic{}}
+	}
+	return nil
 }

@@ -5,6 +5,7 @@ package connectors
 import (
 	"fmt"
 
+	"github.com/eliottraguin/area/server/connectors/ai"
 	"github.com/eliottraguin/area/server/connectors/github"
 	"github.com/eliottraguin/area/server/connectors/gmail"
 	"github.com/eliottraguin/area/server/connectors/internal/registration"
@@ -24,6 +25,20 @@ func Catalogue() ([]catalog.Service, error) {
 	for _, connector := range registry() {
 		services = append(services, connector.Descriptor())
 	}
+	return services, catalog.Validate(services)
+}
+
+// EnabledCatalogue adds the services this instance turned on by configuration.
+func EnabledCatalogue(getenv func(string) string) ([]catalog.Service, error) {
+	services, err := Catalogue()
+	if err != nil {
+		return nil, err
+	}
+	models, err := ai.Enabled(getenv)
+	if err != nil {
+		return nil, err
+	}
+	services = append(services, models...)
 	return services, catalog.Validate(services)
 }
 

@@ -29,6 +29,11 @@ x-server: &server
   security_opt: [no-new-privileges:true]
   networks: [backend]
 
+# Model providers offered by this instance, in both roles.
+x-ai: &ai
+  AREA_AI_PROVIDERS: ${AREA_AI_PROVIDERS:-}
+  AREA_AI_OFFLINE: ${AREA_AI_OFFLINE:-}
+
 x-oauth: &oauth
   AREA_GOOGLE_CLIENT_ID: ${AREA_GOOGLE_CLIENT_ID:-}
   AREA_GOOGLE_CLIENT_SECRET: ${AREA_GOOGLE_CLIENT_SECRET:-}
@@ -93,7 +98,7 @@ services:
         required: false
     restart: unless-stopped
     environment:
-      <<: *oauth
+      <<: [*oauth, *ai]
       AREA_HTTP_ADDR: :${AREA_API_PORT:-8080}
       AREA_DATABASE_URL: postgres://area_app:${AREA_APP_PASSWORD}@db:5432/area
       AREA_TRUST_PROXY_HEADERS: "true"
@@ -113,7 +118,7 @@ services:
     command: ["worker"]
     restart: unless-stopped
     environment:
-      <<: *oauth
+      <<: [*oauth, *ai]
       # Health endpoint for `area healthcheck`; never published.
       AREA_HTTP_ADDR: :8081
       AREA_WORKER_CONCURRENCY: ${AREA_WORKER_CONCURRENCY:-10}

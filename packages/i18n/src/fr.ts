@@ -158,6 +158,10 @@ export const fr: typeof en = {
   },
   catalogue: {
     outputs: {
+      openai: { summary: 'Résumé', draft: 'Brouillon' },
+      claude: { summary: 'Résumé', draft: 'Brouillon' },
+      gemini: { summary: 'Résumé', draft: 'Brouillon' },
+      ollama: { summary: 'Résumé', draft: 'Brouillon' },
       gmail: {
         subject: 'Objet du mail',
         body: 'Corps du mail',
@@ -180,11 +184,19 @@ export const fr: typeof en = {
       },
     },
     services: {
+      openai: 'Génération de texte avec OpenAI',
+      claude: 'Génération de texte avec Claude',
+      gemini: 'Génération de texte avec Gemini',
+      ollama: 'Génération de texte avec Ollama',
       gmail: 'Les mails d’une boîte Gmail',
       github: 'Les issues d’un dépôt GitHub',
       slack: 'Les messages d’un espace Slack',
     },
     capabilities: {
+      openai: { summarize: 'Résumer un texte', draft_reply: 'Rédiger une réponse' },
+      claude: { summarize: 'Résumer un texte', draft_reply: 'Rédiger une réponse' },
+      gemini: { summarize: 'Résumer un texte', draft_reply: 'Rédiger une réponse' },
+      ollama: { summarize: 'Résumer un texte', draft_reply: 'Rédiger une réponse' },
       gmail: {
         mail_response: 'Répondre dans la conversation Gmail d’origine',
         mail_send: 'Envoyer un mail',
@@ -200,6 +212,7 @@ export const fr: typeof en = {
       },
     },
     parameters: {
+      text: { label: 'Texte' },
       message_id: { label: 'Identifiant du mail d’origine', hint: 'Utilisez l’identifiant du mail fourni par le déclencheur Gmail.' },
       to: { label: 'Destinataire' },
       subject: { label: 'Objet' },
