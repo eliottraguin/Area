@@ -93,3 +93,49 @@ func TestReactionUsesTheOwnersKeyAndReportsFailures(t *testing.T) {
 		t.Fatal("a user without connection reached the provider:", err)
 	}
 }
+
+type memoryCache map[string]string
+
+func (m memoryCache) Get(_ context.Context, userID string, key []byte) (string, bool, error) {
+	answer, found := m[userID+string(key)]
+	return answer, found, nil
+}
+
+func (m memoryCache) Put(_ context.Context, userID string, key []byte, answer string) error {
+	m[userID+string(key)] = answer
+	return nil
+}
+
+type brokenCache struct{}
+
+func (brokenCache) Get(context.Context, string, []byte) (string, bool, error) {
+	return "", false, errors.New("down")
+}
+
+func (brokenCache) Put(context.Context, string, []byte, string) error { return errors.New("down") }
+
+func TestReactionServesRepeatedWorkFromCache(t *testing.T) {
+	model := &provider{answer: "short"}
+	connector := ai.Reactions{Provider: model, Service: "claude", Model: "m", Cache: memoryCache{}}
+	react := func(userID, capability, text string) {
+		t.Helper()
+		out, err := connector.React(t.Context(), engine.Reaction{UserID: userID, Capability: capability, Parameters: map[string]any{"text": text}})
+		if err != nil || len(out) != 1 {
+			t.Fatal(out, err)
+		}
+	}
+	react("a", "summarize", "bug")
+	react("a", "summarize", "bug")
+	if len(model.requests) != 1 {
+		t.Fatal("repeated work called the model", len(model.requests))
+	}
+	react("b", "summarize", "bug")
+	react("a", "draft_reply", "bug")
+	react("a", "summarize", "another bug")
+	if len(model.requests) != 4 {
+		t.Fatal("other work was served from the cache", len(model.requests))
+	}
+	// An answer already paid for is not lost when the cache fails.
+	connector.Cache = brokenCache{}
+	react("a", "summarize", "bug")
+}

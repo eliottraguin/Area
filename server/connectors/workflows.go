@@ -100,16 +100,19 @@ func registerModels(reactions engine.Connectors, pool *pgxpool.Pool, key [32]byt
 		return err
 	}
 	for _, service := range models {
-		if offline {
-			reactions[service.ID] = ai.Reactions{Provider: model.Deterministic{}}
-			continue
+		// An offline answer is never served once the real model is used.
+		connector := ai.Reactions{Provider: model.Deterministic{}, Service: service.ID, Model: "offline"}
+		if !offline {
+			var err error
+			if connector.Provider, connector.Model, err = modelProvider(service.ID, getenv); err != nil {
+				return err
+			}
 		}
-		provider, err := modelProvider(service.ID, getenv)
-		if err != nil {
-			return err
+		// Only the configuration checks run without a database.
+		if pool != nil {
+			connector.Cache = model.Cache{Pool: pool}
 		}
-		connector := ai.Reactions{Provider: provider}
-		if service.Connection == catalog.ConnectionAPIKey {
+		if !offline && service.Connection == catalog.ConnectionAPIKey {
 			connector.Key = func(ctx context.Context, userID string) (string, error) {
 				token, err := connections.AccessToken(ctx, pool, key, userID, service.ID, nil)
 				if err != nil {
@@ -125,7 +128,7 @@ func registerModels(reactions engine.Connectors, pool *pgxpool.Pool, key [32]byt
 
 // modelProvider reads what the administrator chose: users never give an
 // address nor a model.
-func modelProvider(id string, getenv func(string) string) (model.Provider, error) {
+func modelProvider(id string, getenv func(string) string) (model.Provider, string, error) {
 	required := func(name string) (string, error) {
 		value := getenv(name)
 		if value == "" {
@@ -138,28 +141,28 @@ func modelProvider(id string, getenv func(string) string) (model.Provider, error
 		if name == "" {
 			name = model.DefaultClaudeModel
 		}
-		return model.Claude{Model: name}, nil
+		return model.Claude{Model: name}, name, nil
 	}
 	name, err := required("AREA_AI_" + strings.ToUpper(id) + "_MODEL")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	switch id {
 	case "openai":
-		return model.Compatible{BaseURL: "https://api.openai.com/v1", Model: name}, nil
+		return model.Compatible{BaseURL: "https://api.openai.com/v1", Model: name}, name, nil
 	case "gemini":
-		return model.Compatible{BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", Model: name}, nil
+		return model.Compatible{BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", Model: name}, name, nil
 	case "ollama":
 		raw, err := required("AREA_AI_OLLAMA_URL")
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		address, err := url.Parse(raw)
 		if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" {
-			return nil, errors.New("AREA_AI_OLLAMA_URL: expected an http or https address")
+			return nil, "", errors.New("AREA_AI_OLLAMA_URL: expected an http or https address")
 		}
-		return model.Compatible{BaseURL: strings.TrimSuffix(raw, "/") + "/v1", Model: name}, nil
+		return model.Compatible{BaseURL: strings.TrimSuffix(raw, "/") + "/v1", Model: name}, name, nil
 	default:
-		return nil, fmt.Errorf("no adapter for provider %q", id)
+		return nil, "", fmt.Errorf("no adapter for provider %q", id)
 	}
 }

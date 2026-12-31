@@ -186,7 +186,7 @@ func TestMigrateUpOnEmptyDatabaseTwice(t *testing.T) {
 
 	for _, table := range []string{
 		"users", "external_identities", "oidc_flows", "oidc_tickets", "sessions", "connections", "workflows",
-		"nodes", "edges", "hook_events", "hook_cursors", "runs", "run_checkpoints", "worker_heartbeat", "river_job",
+		"nodes", "edges", "hook_events", "hook_cursors", "runs", "run_checkpoints", "worker_heartbeat", "river_job", "ai_cache",
 	} {
 		if !scalar[bool](t, owner, `SELECT to_regclass($1) IS NOT NULL`, "public."+table) {
 			t.Errorf("table %s is missing", table)
