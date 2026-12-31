@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { createApiClient, toResult, type Schemas } from '@area/api-client'
 import { useTranslation } from '@area/i18n'
+import Field from './Field'
 import { useSession } from './session'
 import { useSubmit } from './useSubmit'
 import type { Subscription } from './useSubscriptions'
@@ -30,6 +31,8 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
   const { pending, problem, submit } = useSubmit()
   const [consent, setConsent] = useState<{ url: string; blocked: boolean; renewal: boolean }>()
   const [confirming, setConfirming] = useState(false)
+  // Undefined while the key form is closed. The key is forgotten with it.
+  const [apiKey, setApiKey] = useState<string>()
   const status = subscription?.status
   const waitingForConsent = consent && (status !== 'active' || consent.renewal)
 
@@ -89,6 +92,33 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
     })
   }
 
+  // A service without consent page is active as soon as the server answers.
+  async function subscribe(body: Schemas['SubscriptionRequest']) {
+    const done = await submit(async () => {
+      const result = await toResult(
+        client.PUT('/subscriptions/{service_id}', { params: { path }, body, headers }),
+        { isValid: (data) => 'status' in data && data.status === 'active' },
+      )
+      refusedToken(result)
+      return result
+    })
+    if (done) {
+      setApiKey(undefined)
+      onChanged()
+    }
+  }
+
+  function saveKey(event: FormEvent) {
+    event.preventDefault()
+    void subscribe({ api_key: (apiKey ?? '').trim() })
+  }
+
+  function start() {
+    if (service.connection === 'api_key') setApiKey('')
+    else if (service.connection === 'none') void subscribe({})
+    else void connect()
+  }
+
   async function disconnect() {
     const done = await submit(async () => {
       const result = await toResult(
@@ -106,6 +136,7 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
   }
 
   const failure = problem?.form
+  const keyError = problem?.fields.api_key
 
   return (
     <div>
@@ -128,12 +159,35 @@ export default function ServiceConnection({ service, subscription, apiBaseUrl, o
         </div>
       )}
       {/* Renew consent in place so a declined permission never discards the old grant. */}
-      {!confirming && (
-        <button type="button" disabled={pending} onClick={connect}>
+      {!confirming && apiKey === undefined && !(service.connection === 'none' && status === 'active') && (
+        <button type="button" disabled={pending} onClick={start}>
           {pending
             ? t('connection.working')
             : t(status ? 'connection.reconnect' : 'connection.connect', { name })}
         </button>
+      )}
+      {apiKey !== undefined && (
+        <form onSubmit={saveKey} aria-busy={pending}>
+          <Field
+            label={t('connection.apiKey', { name })}
+            hint={t('connection.apiKeyHint')}
+            type="password"
+            name="api_key"
+            autoComplete="off"
+            autoFocus
+            required
+            maxLength={512}
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            error={keyError && t(keyError)}
+          />
+          <button type="submit" disabled={pending}>
+            {pending ? t('connection.working') : t('connection.saveKey')}
+          </button>{' '}
+          <button type="button" disabled={pending} onClick={() => setApiKey(undefined)}>
+            {t('connection.cancel')}
+          </button>
+        </form>
       )}
       {waitingForConsent && (
         <p role="status">
