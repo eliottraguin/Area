@@ -91,6 +91,11 @@ func TestAPIKeySubscriptions(t *testing.T) {
 	if err != nil || token.AccessToken != secret || strings.Contains(string(ciphertext), secret) {
 		t.Fatal("the key is not stored encrypted", err)
 	}
+	// The worker reads the key back for the run's owner: it never expires.
+	read, err := connections.AccessToken(t.Context(), pool, key, userID, "claude", nil)
+	if err != nil || read.AccessToken != secret {
+		t.Fatal("the worker cannot read the key", err)
+	}
 	listed = call(t, handler, http.MethodGet, "/subscriptions", "", http.StatusOK)
 	if !strings.Contains(listed, `"claude"`) || !strings.Contains(listed, `"ollama"`) || strings.Contains(listed, secret) {
 		t.Fatal(listed)

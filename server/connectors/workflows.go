@@ -133,6 +133,13 @@ func modelProvider(id string, getenv func(string) string) (model.Provider, error
 		}
 		return value, nil
 	}
+	if id == "claude" {
+		name := getenv("AREA_AI_CLAUDE_MODEL")
+		if name == "" {
+			name = model.DefaultClaudeModel
+		}
+		return model.Claude{Model: name}, nil
+	}
 	name, err := required("AREA_AI_" + strings.ToUpper(id) + "_MODEL")
 	if err != nil {
 		return nil, err

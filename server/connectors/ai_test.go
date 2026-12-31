@@ -145,3 +145,13 @@ func TestAIProviderConfiguration(t *testing.T) {
 		t.Fatal("ollama has no adapter")
 	}
 }
+
+func TestClaudeNeedsNoConfiguration(t *testing.T) {
+	cfg, err := connectors.WorkflowConfig(nil, environment(map[string]string{"AREA_AI_PROVIDERS": "claude"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Connector.(engine.Connectors)["claude"] == nil {
+		t.Fatal("claude has no adapter")
+	}
+}
