@@ -207,7 +207,11 @@ func (r *run) reaction(ctx context.Context, node workflows.Node, position int) e
 }
 
 func (r *run) react(ctx context.Context, reaction Reaction) (map[string]any, error) {
-	ctx, cancel := context.WithTimeout(ctx, reactionTimeout)
+	limit := reactionTimeout
+	if connectors, ok := r.Connector.(Connectors); ok {
+		limit = connectors.timeout(reaction.Service)
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	return r.Connector.React(ctx, reaction)
 }

@@ -51,6 +51,19 @@ func (c Connectors) React(ctx context.Context, reaction Reaction) (map[string]an
 	return connector.React(ctx, reaction)
 }
 
+// Slow is a connector whose calls may last longer than the default limit.
+type Slow interface {
+	Timeout() time.Duration
+}
+
+// timeout is the limit of one call to the connector of a service.
+func (c Connectors) timeout(service string) time.Duration {
+	if slow, ok := c[service].(Slow); ok {
+		return slow.Timeout()
+	}
+	return reactionTimeout
+}
+
 // The codes of NodeError that the engine sets itself.
 const (
 	CodeMissingValue        = "missing_value"

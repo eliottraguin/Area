@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	model "github.com/eliottraguin/area/server/internal/ai"
 	"github.com/eliottraguin/area/server/internal/connections"
@@ -17,6 +18,10 @@ type Reactions struct {
 	// provider needs none.
 	Key func(ctx context.Context, userID string) (string, error)
 }
+
+// Timeout implements engine.Slow: a model, above all a local one that has to
+// be loaded first, often needs more than the default limit.
+func (Reactions) Timeout() time.Duration { return 2 * time.Minute }
 
 // React implements engine.Connector.
 func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any, error) {
