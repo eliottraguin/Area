@@ -54,7 +54,8 @@ own external-effect guarantees. GitHub issue creation and Slack message
 delivery reserve the write durably: an uncertain outcome stops the run for
 manual verification instead of automatically repeating that write.
 
-A call to a connector is given 30 seconds, and an attempt of a run 10 minutes.
+A call to a connector is given 30 seconds (2 minutes for a model node), and an
+attempt of a run 10 minutes.
 
 ## Worker outages and capacity
 
