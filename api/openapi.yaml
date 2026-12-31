@@ -203,6 +203,49 @@ paths:
                           thread_id: string
         default:
           $ref: "#/components/responses/Problem"
+  /services/{service_id}/reactions/{capability_id}/preview:
+    parameters:
+      - $ref: "#/components/parameters/ServiceId"
+      - name: capability_id
+        in: path
+        required: true
+        description: Identifier of a REAction of this service
+        schema:
+          type: string
+          example: summarize
+    post:
+      operationId: previewReaction
+      summary: Show what a model REAction would send, without sending it
+      description: |
+        Only for the enabled model services. Nothing is called, stored or
+        counted, and no API key is involved. `text` is used as written:
+        references to other nodes are not expanded.
+      tags: [services]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewRequest"
+            example:
+              text: The sign-in button does nothing on Firefox.
+      responses:
+        "200":
+          description: What the provider would receive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelRequestPreview"
+              example:
+                model: claude-opus-5-6
+                instructions: Summarize the bug report for a support team in a few sentences.
+                input: The sign-in button does nothing on Firefox.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
   /oauth/{service_id}/callback:
     get:
       operationId: completeServiceAuthorization
@@ -1503,6 +1546,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Node"
+    PreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+    ModelRequestPreview:
+      type: object
+      additionalProperties: false
+      required: [model, instructions, input]
+      properties:
+        model:
+          type: string
+          description: The model the administrator chose, `offline` without one
+        instructions:
+          type: string
+          description: Fixed by the server, sent apart from the input
+        input:
+          type: string
     SubscriptionList:
       type: object
       additionalProperties: false
