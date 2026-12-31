@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -17,6 +18,39 @@ type Reactions struct {
 	// Key returns the API key of the user who owns the run. Nil when the
 	// provider needs none.
 	Key func(ctx context.Context, userID string) (string, error)
+	// Cache serves repeated work of a user without a call, none when nil.
+	// Service and Model tell apart the answers of different models.
+	Cache          Cache
+	Service, Model string
+}
+
+// Cache keeps the answers already given to each user.
+type Cache interface {
+	Get(ctx context.Context, userID string, key []byte) (string, bool, error)
+	Put(ctx context.Context, userID string, key []byte, answer string) error
+}
+
+// generate asks the model, unless this user already got the answer. A failing
+// cache only costs a call: it never fails the node.
+func (c Reactions) generate(ctx context.Context, userID string, request model.Request) (string, error) {
+	if c.Cache == nil {
+		return c.Provider.Generate(ctx, request)
+	}
+	key := model.CacheKey(c.Service, c.Model, request.Instructions, request.Input)
+	answer, found, err := c.Cache.Get(ctx, userID, key)
+	if err != nil {
+		slog.WarnContext(ctx, "model cache unavailable", "error", err)
+	} else if found {
+		return answer, nil
+	}
+	answer, err = c.Provider.Generate(ctx, request)
+	if err != nil || strings.TrimSpace(answer) == "" {
+		return answer, err
+	}
+	if err := c.Cache.Put(ctx, userID, key, answer); err != nil {
+		slog.WarnContext(ctx, "answer not cached", "error", err)
+	}
+	return answer, nil
 }
 
 // Timeout implements engine.Slow: a model, above all a local one that has to
@@ -44,7 +78,7 @@ func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any
 			}
 			request.APIKey = key
 		}
-		answer, err := c.Provider.Generate(ctx, request)
+		answer, err := c.generate(ctx, r.UserID, request)
 		var failure model.Failure
 		if errors.As(err, &failure) {
 			return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "No answer: " + string(failure), Permanent: failure.Permanent()}
