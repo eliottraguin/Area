@@ -38,6 +38,14 @@ type Server struct {
 	oauthTokenKey     *[32]byte
 	workflowPollers   hooks.Pollers
 	workflowPool      *pgxpool.Pool
+	keyServices       []string
+}
+
+// WithKeyServices names the services connected without consent, including the
+// ones missing from the catalogue, so they can still be disconnected.
+func (s *Server) WithKeyServices(ids []string) *Server {
+	s.keyServices = ids
+	return s
 }
 
 // WithOAuthTokenKey enables encrypted storage of service grants.

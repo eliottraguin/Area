@@ -163,6 +163,7 @@ export interface paths {
          *     the server, which then redirects to `return_url`. Read the consent
          *     result there and refresh the subscription list. Existing Gmail
          *     connections can renew consent to allow both reading and sending mail.
+         *     A service whose `connection` is `api_key` or `none` is active at once.
          */
         put: operations["subscribeToService"];
         post?: never;
@@ -799,6 +800,12 @@ export interface components {
              * @example http://localhost/services
              */
             return_url?: string;
+            /**
+             * @description Required when the service's `connection` is `api_key`, refused
+             *     otherwise. Stored encrypted and never returned. It is not checked
+             *     with the provider.
+             */
+            api_key?: string;
         };
         Consent: {
             /**
@@ -853,6 +860,13 @@ export interface components {
              */
             name: string;
             description: string;
+            /**
+             * @description How to subscribe when the provider asks for no consent: `api_key`
+             *     sends the user's secret, `none` needs nothing. Absent when the
+             *     user consents on the provider's page.
+             * @enum {string}
+             */
+            connection?: "api_key" | "none";
             actions: components["schemas"]["Capability"][];
             reactions: components["schemas"]["Capability"][];
         };

@@ -132,7 +132,9 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 		server = api.NewServer(checker, catalogue, logger).WithAccounts(pool, enqueue).WithOIDC(oidc).
 			WithWorkflows(pool).WithWorkflowPollers(runtime.Pollers).
 			WithTrustedProxyHeaders(os.Getenv("AREA_TRUST_PROXY_HEADERS") == "true")
-		if len(runtime.OAuthProviders) > 0 {
+		server.WithKeyServices(connectors.KeyServices())
+		// Zero when nothing on this instance stores a grant.
+		if runtime.OAuthTokenKey != ([32]byte{}) {
 			server.WithOAuthTokenKey(runtime.OAuthTokenKey)
 		}
 		for serviceID, provider := range runtime.OAuthProviders {

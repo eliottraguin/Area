@@ -285,6 +285,7 @@ paths:
         the server, which then redirects to `return_url`. Read the consent
         result there and refresh the subscription list. Existing Gmail
         connections can renew consent to allow both reading and sending mail.
+        A service whose `connection` is `api_key` or `none` is active at once.
       tags: [subscriptions]
       requestBody:
         required: true
@@ -1540,6 +1541,14 @@ components:
             Where to send the user after consent. Required when the service
             needs consent. Must be one of the addresses the server allows.
           example: http://localhost/services
+        api_key:
+          type: string
+          writeOnly: true
+          maxLength: 512
+          description: |
+            Required when the service's `connection` is `api_key`, refused
+            otherwise. Stored encrypted and never returned. It is not checked
+            with the provider.
     Consent:
       type: object
       additionalProperties: false
@@ -1632,6 +1641,13 @@ components:
           example: GitHub
         description:
           type: string
+        connection:
+          type: string
+          enum: [api_key, none]
+          description: |
+            How to subscribe when the provider asks for no consent: `api_key`
+            sends the user's secret, `none` needs nothing. Absent when the
+            user consents on the provider's page.
         actions:
           type: array
           items:

@@ -29,7 +29,20 @@ type Service struct {
 	Description string
 	Actions     []Capability
 	Reactions   []Capability
+	// Connection says how a user subscribes: by the provider's consent page
+	// when empty.
+	Connection Connection
 }
+
+// Connection is a way to subscribe to a service other than consent.
+type Connection string
+
+const (
+	// ConnectionAPIKey is a secret the user copies from their account.
+	ConnectionAPIKey Connection = "api_key"
+	// ConnectionNone needs no account at all.
+	ConnectionNone Connection = "none"
+)
 
 // Capability is an Action or a REAction.
 type Capability struct {

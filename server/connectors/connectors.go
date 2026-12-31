@@ -42,6 +42,12 @@ func EnabledCatalogue(getenv func(string) string) ([]catalog.Service, error) {
 	return services, catalog.Validate(services)
 }
 
+// KeyServices lists the services connected without consent, enabled or not: a
+// user can always disconnect one the administrator turned off.
+func KeyServices() []string {
+	return ai.Services()
+}
+
 // OAuthProviders loads the configured authorization flows for connectors.
 func OAuthProviders(getenv func(string) string) (map[string]connections.OAuthProvider, error) {
 	providers := make(map[string]connections.OAuthProvider)

@@ -6,7 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
+	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/connections"
 )
 
@@ -52,6 +55,14 @@ func (s *Server) ListSubscriptions(ctx context.Context, _ ListSubscriptionsReque
 
 // SubscribeToService starts a configured service's authorization flow.
 func (s *Server) SubscribeToService(ctx context.Context, req SubscribeToServiceRequestObject) (SubscribeToServiceResponseObject, error) {
+	for _, service := range s.catalogue {
+		if service.ID == req.ServiceId && service.Connection != "" {
+			return s.subscribeWithoutConsent(ctx, req, service.Connection)
+		}
+	}
+	if req.Body != nil && req.Body.ApiKey != nil {
+		return SubscribeToService422ApplicationProblemPlusJSONResponse{invalidField("api_key", "unexpected_api_key")}, nil
+	}
 	provider, configured := s.oauthProviders[req.ServiceId]
 	if !configured {
 		for _, service := range s.catalogue {
@@ -85,11 +96,60 @@ func (s *Server) SubscribeToService(ctx context.Context, req SubscribeToServiceR
 	}}, nil
 }
 
+const maxAPIKeyBytes = 512
+
+// A key is later sent in an HTTP header: refuse spaces and control characters.
+func validAPIKey(key string) bool {
+	return key != "" && len(key) <= maxAPIKeyBytes &&
+		strings.IndexFunc(key, func(r rune) bool { return r <= ' ' || r > '~' }) < 0
+}
+
+// subscribeWithoutConsent is active at once. The key is not checked with the
+// provider: a wrong one fails the first node that uses it.
+func (s *Server) subscribeWithoutConsent(ctx context.Context, req SubscribeToServiceRequestObject, kind catalog.Connection) (SubscribeToServiceResponseObject, error) {
+	session, ok := ctx.Value(principalKey{}).(principal)
+	if !ok {
+		return SubscribeToService401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	if s.accounts == nil || s.oauthTokenKey == nil {
+		return SubscribeToServicedefaultApplicationProblemPlusJSONResponse{Body: Problem{Title: http.StatusText(http.StatusServiceUnavailable), Status: http.StatusServiceUnavailable}, StatusCode: http.StatusServiceUnavailable}, nil
+	}
+	var secret string
+	if req.Body != nil && req.Body.ApiKey != nil {
+		secret = *req.Body.ApiKey
+	}
+	switch {
+	case kind == catalog.ConnectionAPIKey && secret == "":
+		return SubscribeToService422ApplicationProblemPlusJSONResponse{invalidField("api_key", "required")}, nil
+	case kind == catalog.ConnectionAPIKey && !validAPIKey(secret):
+		return SubscribeToService422ApplicationProblemPlusJSONResponse{invalidField("api_key", "invalid_api_key")}, nil
+	case kind == catalog.ConnectionNone && secret != "":
+		return SubscribeToService422ApplicationProblemPlusJSONResponse{invalidField("api_key", "unexpected_api_key")}, nil
+	case kind == catalog.ConnectionNone:
+		// The stored grant only records the subscription.
+		secret = "none"
+	}
+	err := connections.StoreKey(ctx, s.accounts.pool, *s.oauthTokenKey, session.token, req.ServiceId, secret)
+	if errors.Is(err, connections.ErrInvalidState) {
+		return SubscribeToService401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	if err != nil {
+		return nil, errors.New("store service subscription failed")
+	}
+	return SubscribeToService200JSONResponse{ServiceId: req.ServiceId, Status: Active}, nil
+}
+
 // UnsubscribeFromService revokes and removes the signed-in user's grant.
 func (s *Server) UnsubscribeFromService(ctx context.Context, req UnsubscribeFromServiceRequestObject) (UnsubscribeFromServiceResponseObject, error) {
 	session, ok := ctx.Value(principalKey{}).(principal)
 	if !ok || s.accounts == nil {
 		return UnsubscribeFromService401ApplicationProblemPlusJSONResponse{unauthorized()}, nil
+	}
+	if slices.Contains(s.keyServices, req.ServiceId) {
+		if err := connections.DeleteKey(ctx, s.accounts.pool, session.userID, req.ServiceId); err != nil {
+			return nil, errors.New("disconnect service failed")
+		}
+		return UnsubscribeFromService204Response{}, nil
 	}
 	provider, configured := s.oauthProviders[req.ServiceId]
 	known := configured

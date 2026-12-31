@@ -27,6 +27,9 @@ export const en = {
     },
   },
   connection: {
+    apiKey: '{{name}} API key',
+    apiKeyHint: 'Copied from your account at the provider. It is stored encrypted and never shown again.',
+    saveKey: 'Save the key',
     connect: 'Connect {{name}}',
     reconnect: 'Reconnect {{name}}',
     disconnect: 'Disconnect {{name}}',

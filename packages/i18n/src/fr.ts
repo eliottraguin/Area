@@ -29,6 +29,9 @@ export const fr: typeof en = {
     },
   },
   connection: {
+    apiKey: 'Clé API {{name}}',
+    apiKeyHint: 'Copiée depuis votre compte chez le fournisseur. Elle est chiffrée et n’est plus jamais affichée.',
+    saveKey: 'Enregistrer la clé',
     connect: 'Connecter {{name}}',
     reconnect: 'Reconnecter {{name}}',
     disconnect: 'Déconnecter {{name}}',
