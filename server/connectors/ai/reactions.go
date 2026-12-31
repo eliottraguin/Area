@@ -2,15 +2,20 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	model "github.com/eliottraguin/area/server/internal/ai"
+	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
 // Reactions runs the model actions of one service with its provider.
 type Reactions struct {
 	Provider model.Provider
+	// Key returns the API key of the user who owns the run. Nil when the
+	// provider needs none.
+	Key func(ctx context.Context, userID string) (string, error)
 }
 
 // React implements engine.Connector.
@@ -23,7 +28,22 @@ func (c Reactions) React(ctx context.Context, r engine.Reaction) (map[string]any
 		if strings.TrimSpace(text) == "" {
 			return nil, &engine.NodeError{Code: engine.CodeInvalidValue, Message: "Expected a non-empty text", Permanent: true}
 		}
-		answer, err := c.Provider.Generate(ctx, model.Request{Task: t.id, Instructions: t.instructions, Input: text})
+		request := model.Request{Task: t.id, Instructions: t.instructions, Input: text}
+		if c.Key != nil {
+			key, err := c.Key(ctx, r.UserID)
+			if errors.Is(err, connections.ErrConnectionNotFound) || errors.Is(err, connections.ErrReconnectRequired) {
+				return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "Connect this service again", Permanent: true}
+			}
+			if err != nil {
+				return nil, err
+			}
+			request.APIKey = key
+		}
+		answer, err := c.Provider.Generate(ctx, request)
+		var failure model.Failure
+		if errors.As(err, &failure) {
+			return nil, &engine.NodeError{Code: engine.CodeReactionFailed, Message: "No answer: " + string(failure), Permanent: failure.Permanent()}
+		}
 		if err != nil {
 			return nil, err
 		}

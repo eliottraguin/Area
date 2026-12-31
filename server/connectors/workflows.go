@@ -5,12 +5,15 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/eliottraguin/area/server/connectors/ai"
 	model "github.com/eliottraguin/area/server/internal/ai"
+	"github.com/eliottraguin/area/server/internal/catalog"
 	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 	"github.com/eliottraguin/area/server/internal/hooks"
@@ -73,7 +76,7 @@ func WorkflowConfig(pool *pgxpool.Pool, getenv func(string) string) (Runtime, er
 			triggers[id] = workflow.Trigger
 		}
 	}
-	if err := registerModels(reactions, getenv); err != nil {
+	if err := registerModels(reactions, pool, key, getenv); err != nil {
 		return Runtime{}, err
 	}
 	return Runtime{
@@ -82,26 +85,74 @@ func WorkflowConfig(pool *pgxpool.Pool, getenv func(string) string) (Runtime, er
 	}, nil
 }
 
-// registerModels answers every enabled provider offline when AREA_AI_OFFLINE is
-// set. Provider adapters are not written yet: without it, a model node fails.
-func registerModels(reactions engine.Connectors, getenv func(string) string) error {
-	raw := getenv("AREA_AI_OFFLINE")
-	if raw == "" {
-		return nil
-	}
-	offline, err := strconv.ParseBool(raw)
-	if err != nil {
-		return fmt.Errorf("AREA_AI_OFFLINE: expected true or false, got %q", raw)
-	}
-	if !offline {
-		return nil
+// registerModels binds each enabled provider to its adapter, or to the offline
+// one when AREA_AI_OFFLINE is set.
+func registerModels(reactions engine.Connectors, pool *pgxpool.Pool, key [32]byte, getenv func(string) string) error {
+	offline := false
+	if raw := getenv("AREA_AI_OFFLINE"); raw != "" {
+		var err error
+		if offline, err = strconv.ParseBool(raw); err != nil {
+			return fmt.Errorf("AREA_AI_OFFLINE: expected true or false, got %q", raw)
+		}
 	}
 	models, err := ai.Enabled(getenv)
 	if err != nil {
 		return err
 	}
 	for _, service := range models {
-		reactions[service.ID] = ai.Reactions{Provider: model.Deterministic{}}
+		if offline {
+			reactions[service.ID] = ai.Reactions{Provider: model.Deterministic{}}
+			continue
+		}
+		provider, err := modelProvider(service.ID, getenv)
+		if err != nil {
+			return err
+		}
+		connector := ai.Reactions{Provider: provider}
+		if service.Connection == catalog.ConnectionAPIKey {
+			connector.Key = func(ctx context.Context, userID string) (string, error) {
+				token, err := connections.AccessToken(ctx, pool, key, userID, service.ID, nil)
+				if err != nil {
+					return "", err
+				}
+				return token.AccessToken, nil
+			}
+		}
+		reactions[service.ID] = connector
 	}
 	return nil
+}
+
+// modelProvider reads what the administrator chose: users never give an
+// address nor a model.
+func modelProvider(id string, getenv func(string) string) (model.Provider, error) {
+	required := func(name string) (string, error) {
+		value := getenv(name)
+		if value == "" {
+			return "", fmt.Errorf("%s is required when AREA_AI_PROVIDERS contains %s", name, id)
+		}
+		return value, nil
+	}
+	name, err := required("AREA_AI_" + strings.ToUpper(id) + "_MODEL")
+	if err != nil {
+		return nil, err
+	}
+	switch id {
+	case "openai":
+		return model.Compatible{BaseURL: "https://api.openai.com/v1", Model: name}, nil
+	case "gemini":
+		return model.Compatible{BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", Model: name}, nil
+	case "ollama":
+		raw, err := required("AREA_AI_OLLAMA_URL")
+		if err != nil {
+			return nil, err
+		}
+		address, err := url.Parse(raw)
+		if err != nil || (address.Scheme != "http" && address.Scheme != "https") || address.Host == "" {
+			return nil, errors.New("AREA_AI_OLLAMA_URL: expected an http or https address")
+		}
+		return model.Compatible{BaseURL: strings.TrimSuffix(raw, "/") + "/v1", Model: name}, nil
+	default:
+		return nil, fmt.Errorf("no adapter for provider %q", id)
+	}
 }

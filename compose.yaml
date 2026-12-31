@@ -33,6 +33,10 @@ x-server: &server
 x-ai: &ai
   AREA_AI_PROVIDERS: ${AREA_AI_PROVIDERS:-}
   AREA_AI_OFFLINE: ${AREA_AI_OFFLINE:-}
+  AREA_AI_OPENAI_MODEL: ${AREA_AI_OPENAI_MODEL:-}
+  AREA_AI_GEMINI_MODEL: ${AREA_AI_GEMINI_MODEL:-}
+  AREA_AI_OLLAMA_MODEL: ${AREA_AI_OLLAMA_MODEL:-}
+  AREA_AI_OLLAMA_URL: ${AREA_AI_OLLAMA_URL:-}
 
 x-oauth: &oauth
   AREA_GOOGLE_CLIENT_ID: ${AREA_GOOGLE_CLIENT_ID:-}
@@ -117,6 +121,8 @@ services:
     <<: *server
     command: ["worker"]
     restart: unless-stopped
+    # Lets AREA_AI_OLLAMA_URL name a server of the host, on Linux too.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       <<: [*oauth, *ai]
       # Health endpoint for `area healthcheck`; never published.

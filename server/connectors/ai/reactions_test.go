@@ -8,6 +8,7 @@ import (
 
 	"github.com/eliottraguin/area/server/connectors/ai"
 	model "github.com/eliottraguin/area/server/internal/ai"
+	"github.com/eliottraguin/area/server/internal/connections"
 	"github.com/eliottraguin/area/server/internal/engine"
 )
 
@@ -55,5 +56,40 @@ func TestRefusedReactions(t *testing.T) {
 	p.answer = "  "
 	if _, err := (ai.Reactions{Provider: p}).React(t.Context(), engine.Reaction{Capability: "summarize", Parameters: map[string]any{"text": "report"}}); err == nil {
 		t.Fatal("empty answer accepted")
+	}
+}
+
+type failing struct{ err error }
+
+func (f failing) Generate(_ context.Context, r model.Request) (string, error) {
+	if r.APIKey != "sk-owner" {
+		return "", errors.New("wrong key")
+	}
+	return "", f.err
+}
+
+func TestReactionUsesTheOwnersKeyAndReportsFailures(t *testing.T) {
+	key := func(_ context.Context, userID string) (string, error) {
+		if userID != "owner" {
+			return "", connections.ErrConnectionNotFound
+		}
+		return "sk-owner", nil
+	}
+	reaction := engine.Reaction{UserID: "owner", Capability: "summarize", Parameters: map[string]any{"text": "bug"}}
+	for failure, permanent := range map[model.Failure]bool{
+		model.KeyRejected: true, model.BadRequest: true, model.Refused: true, model.Truncated: true,
+		model.RateLimited: false, model.Unavailable: false,
+	} {
+		_, err := ai.Reactions{Provider: failing{failure}, Key: key}.React(t.Context(), reaction)
+		var node *engine.NodeError
+		if !errors.As(err, &node) || node.Permanent != permanent || !strings.Contains(node.Message, string(failure)) {
+			t.Errorf("%s: %v", failure, err)
+		}
+	}
+	reaction.UserID = "other"
+	_, err := ai.Reactions{Provider: failing{}, Key: key}.React(t.Context(), reaction)
+	var node *engine.NodeError
+	if !errors.As(err, &node) || !node.Permanent {
+		t.Fatal("a user without connection reached the provider:", err)
 	}
 }

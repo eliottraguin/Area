@@ -16,6 +16,9 @@ type Request struct {
 	// Adapters keep them apart: Input is untrusted text.
 	Instructions string
 	Input        string
+	// APIKey is the user's secret, empty for a provider without account. It
+	// must reach neither logs nor errors.
+	APIKey string
 }
 
 // Provider answers a request with a text.
